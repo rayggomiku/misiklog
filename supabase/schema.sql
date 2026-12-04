@@ -1,0 +1,118 @@
+-- misiklog 3단계: 핵심 테이블 4개 + 자동 가입 트리거 + 별점 뷰 + RLS
+-- Supabase SQL Editor에서 한 번 실행한다. (이미 실행했다면 다시 실행하지 말 것)
+
+-- 1. 유저 테이블 (users)
+create table public.users (
+  id uuid references auth.users on delete cascade not null primary key,
+  nickname text unique,
+  avatar_url text,
+  agreed_terms boolean default false not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- 소셜 로그인 최초 가입 시 public.users에 자동 생성하는 트리거
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.users (id, avatar_url)
+  values (new.id, new.raw_user_meta_data->>'avatar_url');
+  return new;
+end;
+$$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+-- 2. 식당 테이블 (places)
+create table public.places (
+  id uuid default gen_random_uuid() primary key,
+  name text not null,
+  category text not null default '기타',
+  address text,
+  road_address text,
+  lat double precision not null,
+  lng double precision not null,
+  is_user_created boolean default false not null,
+  created_by uuid references public.users(id) on delete set null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create index places_lat_lng_idx on public.places (lat, lng);
+create index places_name_idx on public.places (name);
+
+-- 3. 리뷰 테이블 (reviews)
+create table public.reviews (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid references public.users(id) on delete cascade not null,
+  place_id uuid references public.places(id) on delete cascade not null,
+  rating numeric(2,1) not null check (rating >= 0.5 and rating <= 5.0),
+  comment text,
+  photo_url text,
+  visited_at date default current_date not null,
+  visit_count integer default 1 not null check (visit_count >= 1),
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create index reviews_place_id_idx on public.reviews (place_id);
+create index reviews_user_id_idx on public.reviews (user_id);
+
+-- 4. 가고 싶은 곳 북마크 테이블 (bookmarks)
+create table public.bookmarks (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid references public.users(id) on delete cascade not null,
+  place_id uuid references public.places(id) on delete cascade not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(user_id, place_id)
+);
+
+-- 5. 식당별 공식 별점 계산 뷰 (1인당 가장 최근 별점 1개만 반영 + 3명 미만 시 null)
+create or replace view public.place_stats
+with (security_invoker = on) as
+with latest_user_reviews as (
+  select distinct on (place_id, user_id)
+    place_id,
+    user_id,
+    rating
+  from public.reviews
+  order by place_id, user_id, visited_at desc, created_at desc
+)
+select
+  place_id,
+  count(*)::int as reviewer_count,
+  case
+    when count(*) >= 3 then round(avg(rating), 2)
+    else null
+  end as avg_rating
+from latest_user_reviews
+group by place_id;
+
+-- 6. 보안 규칙 (RLS) 활성화 및 권한 설정
+alter table public.users enable row level security;
+alter table public.places enable row level security;
+alter table public.reviews enable row level security;
+alter table public.bookmarks enable row level security;
+
+-- users 권한
+create policy "누구나 유저 프로필 조회 가능" on public.users for select using (true);
+create policy "본인 프로필만 수정 가능" on public.users for update using (auth.uid() = id);
+
+-- places 권한
+create policy "누구나 식당 조회 가능" on public.places for select using (true);
+create policy "로그인 유저만 신규 식당 등록 가능" on public.places for insert with check (auth.role() = 'authenticated');
+create policy "본인이 등록한 식당만 수정 가능" on public.places for update using (auth.uid() = created_by);
+
+-- reviews 권한
+create policy "누구나 리뷰 조회 가능" on public.reviews for select using (true);
+create policy "본인 리뷰만 작성 가능" on public.reviews for insert with check (auth.uid() = user_id);
+create policy "본인 리뷰만 수정 가능" on public.reviews for update using (auth.uid() = user_id);
+create policy "본인 리뷰만 삭제 가능" on public.reviews for delete using (auth.uid() = user_id);
+
+-- bookmarks 권한
+create policy "본인 북마크만 조회 가능" on public.bookmarks for select using (auth.uid() = user_id);
+create policy "본인 북마크만 추가 가능" on public.bookmarks for insert with check (auth.uid() = user_id);
+create policy "본인 북마크만 삭제 가능" on public.bookmarks for delete using (auth.uid() = user_id);

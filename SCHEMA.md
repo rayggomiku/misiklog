@@ -1,0 +1,95 @@
+# misiklog DB 스키마 (Supabase)
+
+> DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql`
+
+## 테이블
+
+### users — 유저 프로필
+소셜 로그인으로 `auth.users`에 가입되면 트리거(`on_auth_user_created`)가 자동으로 한 줄을 만든다. 앱에서 직접 insert 하지 않는다.
+
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, `auth.users.id` 참조 (유저 삭제 시 함께 삭제) |
+| nickname | text | unique, 가입 직후에는 null |
+| avatar_url | text | 소셜 프로필 이미지 |
+| agreed_terms | boolean | 기본 false, not null |
+| created_at | timestamptz | 기본 now() |
+
+### places — 식당
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| name | text | not null, 인덱스 |
+| category | text | not null, 기본 '기타' |
+| address | text | 지번 주소 |
+| road_address | text | 도로명 주소 |
+| lat | double precision | not null, (lat, lng) 인덱스 |
+| lng | double precision | not null |
+| is_user_created | boolean | 유저가 직접 등록한 식당이면 true (기본 false) |
+| created_by | uuid | `users.id` 참조, 유저 삭제 시 null |
+| created_at | timestamptz | 기본 now() |
+
+### reviews — 리뷰 (같은 식당에 여러 번 작성 가능)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| user_id | uuid | not null, `users.id` 참조 (cascade) |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| rating | numeric(2,1) | not null, 0.5 ~ 5.0 |
+| comment | text | |
+| photo_url | text | `review-photos` 버킷의 공개 URL |
+| visited_at | date | not null, 기본 오늘 |
+| visit_count | integer | not null, 기본 1, 1 이상 |
+| created_at | timestamptz | 기본 now() |
+
+### bookmarks — 가고 싶은 곳
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| user_id | uuid | not null, `users.id` 참조 (cascade) |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| created_at | timestamptz | 기본 now() |
+
+`(user_id, place_id)` unique — 같은 식당을 두 번 북마크할 수 없다.
+
+## 뷰
+
+### place_stats — 식당별 공식 별점 (읽기 전용)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| place_id | uuid | |
+| reviewer_count | int | 리뷰를 남긴 서로 다른 유저 수 |
+| avg_rating | numeric | 평균 별점(소수 둘째 자리). **reviewer_count가 3 미만이면 null** → 화면에는 "평가 중"으로 표시 |
+
+- 한 유저가 같은 식당에 리뷰를 여러 개 남겨도 **가장 최근 것 1개만** 반영된다 (`visited_at` → `created_at` 순으로 최신).
+- 리뷰가 하나도 없는 식당은 이 뷰에 행이 없다. 조회 시 left join 하거나 없으면 "평가 중"으로 처리한다.
+
+## 스토리지
+
+- 버킷: `review-photos` (public)
+- 누구나 조회, 로그인 유저만 업로드, 본인이 올린 파일만 삭제 가능
+- 업로드 경로 권장: `{user_id}/{uuid}.jpg`
+
+## 보안 규칙 (RLS) 요약
+
+| 테이블 | 조회 | 추가 | 수정 | 삭제 |
+| --- | --- | --- | --- | --- |
+| users | 누구나 | (트리거만) | 본인 | 불가 |
+| places | 누구나 | 로그인 유저 | 본인이 등록한 것 | 불가 |
+| reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 |
+| bookmarks | 본인 | 본인 | 불가 | 본인 |
+
+## 환경변수
+
+```
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+```
+
+## 연결 유틸
+
+- 파일 위치: `lib/supabase/client.ts`, `lib/supabase/server.ts`
+- 클라이언트 컴포넌트: `import { createClient } from "@/lib/supabase/client"`
+- 서버 컴포넌트 / Route Handler / Server Action: `import { createClient } from "@/lib/supabase/server"` (`await createClient()`)
+- `.env.local`은 GitHub에 올라가지 않는다. 키는 팀 단톡방에서 공유받아 각자 만든다.
