@@ -76,6 +76,10 @@ PK `(follower_id, following_id)` — 같은 사람을 두 번 팔로우할 수 �
 PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에는 좋아요 불가** (RLS 추가 규칙).
 좋아요 수는 `review_id`별로 행 개수를 센다.
 
+> ⚠️ 이 테이블 때문에 reviews ↔ users 가 두 갈래(작성자 / 좋아요 누른 사람)로 이어진다.
+> reviews 에서 작성자를 붙일 때는 반드시 외래키 이름을 지정한다: `user:users!reviews_user_id_fkey(nickname, avatar_url)`
+> (그냥 `users(...)` 로 쓰면 PGRST201 에러로 리뷰 목록 전체가 실패한다.) follows 에서 붙일 때도 `users!follows_follower_id_fkey` / `users!follows_following_id_fkey` 로 지정한다.
+
 ## 뷰
 
 ### place_stats — 식당별 공식 별점 (읽기 전용)

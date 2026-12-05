@@ -68,7 +68,11 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
       supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", place.id).maybeSingle(),
       supabase
         .from("reviews")
-        .select("id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users(nickname, avatar_url)")
+        // users 는 reviews.user_id(작성자) 말고도 review_likes 를 거쳐(좋아요 누른 사람) 이어져 있어서,
+        // 외래키 이름을 지정하지 않으면 Supabase 가 PGRST201(모호한 관계) 에러로 거절한다
+        .select(
+          "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users!reviews_user_id_fkey(nickname, avatar_url)",
+        )
         .eq("place_id", place.id)
         .order("visited_at", { ascending: false })
         .order("created_at", { ascending: false })
@@ -76,6 +80,9 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         .overrideTypes<Review[], { merge: false }>(),
     ]).then(([sessionRes, statsRes, reviewsRes]) => {
       if (cancelled) return;
+      // supabase-js 는 실패해도 throw 하지 않으므로 원인을 콘솔에 직접 남긴다
+      if (statsRes.error) console.error("[PlaceSheet] place_stats 조회 실패", statsRes.error);
+      if (reviewsRes.error) console.error("[PlaceSheet] reviews 조회 실패", reviewsRes.error);
       if (statsRes.error || reviewsRes.error) setLoadError(true);
       setStats(statsRes.data ?? { reviewer_count: 0, avg_rating: null });
       const list = reviewsRes.data ?? [];
@@ -92,7 +99,8 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         .select("user_id")
         .in("user_id", userIds)
         .limit(5000)
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) console.error("[PlaceSheet] 작성자 리뷰 수 조회 실패", error);
           if (cancelled || !data) return;
           const counts = new Map<string, number>();
           data.forEach((row) => counts.set(row.user_id, (counts.get(row.user_id) ?? 0) + 1));
@@ -106,7 +114,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
           setLikeCounts(counts);
           setLikedIds(mine);
         })
-        .catch(() => {});
+        .catch((error) => console.error("[PlaceSheet] review_likes 조회 실패", error));
 
       // 이 작성자들 중 내가 팔로우한 사람 = 친구
       if (me) {
@@ -116,7 +124,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             setFollowingIds(ids);
             setFriendOrderIds(ids);
           })
-          .catch(() => {});
+          .catch((error) => console.error("[PlaceSheet] follows 조회 실패", error));
       }
     });
     return () => {
