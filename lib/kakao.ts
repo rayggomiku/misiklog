@@ -17,6 +17,7 @@ export interface KakaoMap {
   panTo(latlng: KakaoLatLng): void;
   setLevel(level: number, options?: { animate?: boolean }): void;
   getLevel(): number;
+  getCenter(): KakaoLatLng;
   getBounds(): KakaoLatLngBounds;
   relayout(): void;
 }

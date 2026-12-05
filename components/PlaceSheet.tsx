@@ -1,0 +1,205 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Bookmark, MapPin, PenLine, Star, UserRound, X } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+
+type Review = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  photo_url: string | null;
+  visited_at: string;
+  visit_count: number;
+  user: { nickname: string | null; avatar_url: string | null } | null;
+};
+type Stats = { reviewer_count: number; avg_rating: number | null };
+
+type Props = {
+  place: Place;
+  bookmarked: boolean;
+  bookmarkBusy: boolean;
+  onToggleBookmark: () => void;
+  onClose: () => void;
+};
+
+/**
+ * 식당 상세 바텀시트. place 가 바뀌면 key 로 다시 마운트해 상태를 초기화한다.
+ * 별점: place_stats 뷰 기준 (유저당 최신 리뷰 1개, 3명 미만이면 avg_rating = null → '평가 중')
+ */
+export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBookmark, onClose }: Props) {
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [reviews, setReviews] = useState<Review[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const supabase = createClient();
+    Promise.all([
+      supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", place.id).maybeSingle(),
+      supabase
+        .from("reviews")
+        .select("id, rating, comment, photo_url, visited_at, visit_count, user:users(nickname, avatar_url)")
+        .eq("place_id", place.id)
+        .order("visited_at", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(20)
+        .overrideTypes<Review[], { merge: false }>(),
+    ]).then(([statsRes, reviewsRes]) => {
+      if (cancelled) return;
+      if (statsRes.error || reviewsRes.error) setLoadError(true);
+      setStats(statsRes.data ?? { reviewer_count: 0, avg_rating: null });
+      setReviews(reviewsRes.data ?? []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [place.id]);
+
+  const address = place.road_address ?? place.address;
+
+  return (
+    <>
+      {/* 배경: 탭하면 닫기 */}
+      <button type="button" aria-label="상세 닫기" onClick={onClose} className="absolute inset-0 z-30 cursor-default bg-black/20" />
+
+      <section
+        role="dialog"
+        aria-label={`${place.name} 상세`}
+        className="absolute inset-x-0 bottom-0 z-40 flex max-h-[78%] animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
+      >
+        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden />
+
+        {/* 헤더 */}
+        <div className="flex items-start gap-2 px-5 pt-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-orange-500">{place.category}</p>
+            <h2 className="mt-0.5 text-xl font-bold leading-snug">{place.name}</h2>
+            {address && (
+              <p className="mt-1 flex items-start gap-1 text-sm text-gray-500">
+                <MapPin size={14} className="mt-0.5 shrink-0" />
+                <span>{address}</span>
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onToggleBookmark}
+            disabled={bookmarkBusy}
+            aria-pressed={bookmarked}
+            aria-label={bookmarked ? "가고 싶은 곳에서 빼기" : "가고 싶은 곳에 저장"}
+            className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-full active:bg-gray-100 disabled:opacity-50"
+          >
+            <Bookmark size={22} className={bookmarked ? "fill-orange-500 text-orange-500" : "text-gray-400"} />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
+          >
+            <X size={22} />
+          </button>
+        </div>
+
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+          {/* 별점 */}
+          <div className="flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
+            {stats === null ? (
+              <p className="text-sm text-gray-400">불러오는 중…</p>
+            ) : stats.avg_rating !== null ? (
+              <>
+                <Star size={22} className="fill-orange-500 text-orange-500" />
+                <span className="text-2xl font-bold">{Number(stats.avg_rating).toFixed(1)}</span>
+                <span className="text-sm text-gray-500">{stats.reviewer_count}명 평가</span>
+              </>
+            ) : (
+              <>
+                <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-orange-600">평가 중</span>
+                <span className="text-xs leading-snug text-gray-500">
+                  {stats.reviewer_count}명 기록 · 3명 이상 기록하면 별점이 공개돼요
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* 외부 지도 */}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <a
+              href={kakaoMapUrl(place)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
+            >
+              카카오맵 길찾기
+            </a>
+            <a
+              href={naverMapUrl(place)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-11 items-center justify-center rounded-xl bg-[#03C75A] text-sm font-semibold text-white active:brightness-95"
+            >
+              네이버 지도
+            </a>
+          </div>
+
+          {/* 리뷰 목록 */}
+          <h3 className="mt-6 text-sm font-semibold text-gray-700">
+            스푼마크 기록 {reviews && reviews.length > 0 ? reviews.length : ""}
+          </h3>
+          {loadError && <p className="mt-2 text-sm text-red-500">정보를 일부 불러오지 못했어요.</p>}
+          {reviews === null ? (
+            <p className="mt-3 text-sm text-gray-400">불러오는 중…</p>
+          ) : reviews.length === 0 ? (
+            <div className="mt-3 rounded-2xl border border-dashed border-gray-200 px-4 py-6 text-center">
+              <p className="text-sm text-gray-500">아직 남겨진 기록이 없어요</p>
+              <p className="mt-1 text-xs text-gray-400">첫 번째 기록을 남겨 보세요!</p>
+            </div>
+          ) : (
+            <ul className="mt-2 divide-y divide-gray-100">
+              {reviews.map((r) => (
+                <li key={r.id} className="py-3">
+                  <div className="flex items-center gap-2">
+                    {r.user?.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.user.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
+                    ) : (
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gray-100">
+                        <UserRound size={14} className="text-gray-400" />
+                      </span>
+                    )}
+                    <span className="text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
+                    <span className="flex items-center gap-0.5 text-sm font-semibold text-orange-500">
+                      <Star size={13} className="fill-orange-500" />
+                      {Number(r.rating).toFixed(1)}
+                    </span>
+                    <span className="ml-auto text-xs text-gray-400">
+                      {r.visited_at} · {r.visit_count}번째 방문
+                    </span>
+                  </div>
+                  {r.comment && <p className="mt-2 text-sm leading-relaxed text-gray-700">{r.comment}</p>}
+                  {r.photo_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={r.photo_url} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* 기록 남기기 (8단계 /write 에서 placeId 로 매장을 미리 선택) */}
+        <div className="shrink-0 border-t border-gray-100 px-5 py-3">
+          <Link
+            href={`/write?placeId=${place.id}`}
+            className="flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
+          >
+            <PenLine size={18} />이 곳에 기록 남기기
+          </Link>
+        </div>
+      </section>
+    </>
+  );
+}

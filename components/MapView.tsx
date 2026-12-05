@@ -1,21 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LocateFixed, Search, Store, X } from "lucide-react";
+import { LocateFixed, Plus, Search, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { createPinElement, type PinKind } from "@/lib/mapPin";
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
+import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import PlaceSheet from "@/components/PlaceSheet";
+import AddPlacePanel, { type NewPlaceInput } from "@/components/AddPlacePanel";
+import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 
-type Place = {
-  id: string;
-  name: string;
-  category: string;
-  road_address: string | null;
-  address: string | null;
-  lat: number;
-  lng: number;
-};
 type MapPlace = Place & { kind: PinKind };
 type Filter = "전체" | Category;
 type Mode = "records" | "all";
@@ -29,20 +24,9 @@ const ALL_MODE_MAX_LEVEL = 4;
 const NEAREST_COUNT = 50;
 /** 한 번 조회할 때 가져오는 최대 행 수 */
 const FETCH_CAP = 300;
-const PLACE_COLUMNS = "id, name, category, road_address, address, lat, lng";
 
 /** ilike 검색어의 특수문자(%, _) 이스케이프 */
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-
-const pickPlace = (row: Place): Place => ({
-  id: row.id,
-  name: row.name,
-  category: row.category,
-  road_address: row.road_address,
-  address: row.address,
-  lat: row.lat,
-  lng: row.lng,
-});
 
 const inBox = (p: Place, b: Box) => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng;
 
@@ -77,7 +61,16 @@ export default function MapView() {
 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[]>([]);
+  /** results 가 어떤 검색어의 결과인지 (0건 안내를 정확히 띄우기 위해) */
+  const [searchedQuery, setSearchedQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+
+  /** 내 북마크 매장 id (바텀시트 버튼 상태용, bookmarksRef 와 항상 같이 갱신) */
+  const [bookmarkIds, setBookmarkIds] = useState<Set<string>>(new Set());
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  /** 장소 직접 등록 모드 (null 이면 꺼짐, 문자열은 미리 채울 상호명) */
+  const [addingName, setAddingName] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -181,6 +174,7 @@ export default function MapView() {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
       bookmarksRef.current = [];
+      setBookmarkIds(new Set());
       return;
     }
     const { data } = await supabase
@@ -189,7 +183,114 @@ export default function MapView() {
       .eq("user_id", session.user.id)
       .overrideTypes<{ place: Place | null }[], { merge: false }>();
     bookmarksRef.current = (data ?? []).flatMap((row) => (row.place ? [pickPlace(row.place)] : []));
+    setBookmarkIds(new Set(bookmarksRef.current.map((p) => p.id)));
   }, []);
+
+  /** 북마크 저장/해제 → DB 반영 후 지도 핀(별 핀)도 바로 갱신 */
+  const toggleBookmark = useCallback(
+    async (place: Place) => {
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setLoginPrompt("가고 싶은 곳을 저장하려면 로그인해 주세요.");
+        return;
+      }
+      const userId = session.user.id;
+      const wasBookmarked = bookmarksRef.current.some((p) => p.id === place.id);
+      setBookmarkBusy(true);
+
+      const { error } = wasBookmarked
+        ? await supabase.from("bookmarks").delete().eq("user_id", userId).eq("place_id", place.id)
+        : await supabase.from("bookmarks").insert({ user_id: userId, place_id: place.id });
+      setBookmarkBusy(false);
+      // 23505: 이미 저장돼 있음 → 저장 성공으로 취급
+      if (error && error.code !== "23505") {
+        showToast("저장하지 못했어요. 다시 시도해 주세요.");
+        return;
+      }
+
+      bookmarksRef.current = wasBookmarked
+        ? bookmarksRef.current.filter((p) => p.id !== place.id)
+        : [...bookmarksRef.current, pickPlace(place)];
+      setBookmarkIds(new Set(bookmarksRef.current.map((p) => p.id)));
+      showToast(wasBookmarked ? "가고 싶은 곳에서 뺐어요" : "가고 싶은 곳에 저장했어요");
+      refresh();
+    },
+    [refresh, showToast]
+  );
+
+  /** 장소 직접 등록 시작 (로그인 필요) */
+  const startAddPlace = useCallback(async (initialName: string) => {
+    const { data: { session } } = await createClient().auth.getSession();
+    setSearchOpen(false);
+    if (!session) {
+      setLoginPrompt("장소를 직접 등록하려면 로그인해 주세요.");
+      return;
+    }
+    setSelected(null);
+    setAddingName(initialName);
+  }, []);
+
+  /** 지도 가운데 좌표로 places 에 저장 → 그 위치로 이동해 상세 시트 열기 */
+  const submitNewPlace = useCallback(
+    async (input: NewPlaceInput): Promise<string | null> => {
+      const map = mapRef.current;
+      if (!map) return "지도가 아직 준비되지 않았어요.";
+      const supabase = createClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setAddingName(null);
+        setLoginPrompt("장소를 직접 등록하려면 로그인해 주세요.");
+        return null;
+      }
+      const center = map.getCenter();
+      const lat = center.getLat();
+      const lng = center.getLng();
+
+      // 같은 이름의 매장이 이미 근처(약 50m)에 있으면 새로 만들지 않고 그 매장을 연다
+      const { data: dup } = await supabase
+        .from("places")
+        .select(PLACE_COLUMNS)
+        .eq("name", input.name)
+        .gte("lat", lat - 0.00045)
+        .lte("lat", lat + 0.00045)
+        .gte("lng", lng - 0.00057)
+        .lte("lng", lng + 0.00057)
+        .limit(1)
+        .overrideTypes<Place[], { merge: false }>();
+
+      let place: Place;
+      if (dup && dup.length > 0) {
+        place = pickPlace(dup[0]);
+        showToast("이미 등록된 매장이 있어 그 매장을 보여드려요");
+      } else {
+        const { data, error } = await supabase
+          .from("places")
+          .insert({
+            name: input.name,
+            category: input.category,
+            address: input.address || null,
+            lat,
+            lng,
+            is_user_created: true,
+            created_by: session.user.id,
+          })
+          .select(PLACE_COLUMNS)
+          .single()
+          .overrideTypes<Place, { merge: false }>();
+        if (error || !data) return "등록하지 못했어요. 다시 시도해 주세요.";
+        place = pickPlace(data);
+        showToast("새 장소를 등록했어요");
+      }
+
+      setAddingName(null);
+      setSelected(place);
+      const kakao = kakaoRef.current;
+      if (kakao) map.setCenter(new kakao.LatLng(place.lat, place.lng));
+      return null;
+    },
+    [showToast]
+  );
 
   /** 내 위치로 이동 (실패하면 서울시청) */
   const locate = useCallback(
@@ -291,6 +392,7 @@ export default function MapView() {
         .limit(20)
         .overrideTypes<Place[], { merge: false }>();
       setResults(data ?? []);
+      setSearchedQuery(q);
     }, 300);
     return () => clearTimeout(timer);
   }, [query]);
@@ -319,10 +421,14 @@ export default function MapView() {
     map.setCenter(new kakao.LatLng(place.lat, place.lng));
   }
 
-  const visibleResults = query.trim() ? results : [];
-  const resultsOpen = searchOpen && visibleResults.length > 0;
-  const showEmptyRecords = mode === "records" && loaded && places.length === 0 && !toast;
-  const showZoomHint = mode === "all" && tooFar && !toast;
+  const trimmedQuery = query.trim();
+  const visibleResults = trimmedQuery ? results : [];
+  // 검색어가 있고 그 검색어의 결과가 도착했으면 (0건이어도) 결과 패널을 연다
+  const resultsOpen = searchOpen && trimmedQuery !== "" && searchedQuery === trimmedQuery;
+  const adding = addingName !== null;
+  const sheetOpen = selected !== null && !adding;
+  const showEmptyRecords = mode === "records" && loaded && places.length === 0 && !toast && !sheetOpen && !adding;
+  const showZoomHint = mode === "all" && tooFar && !toast && !sheetOpen && !adding;
 
   return (
     <div className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full overflow-hidden">
@@ -334,8 +440,33 @@ export default function MapView() {
         </div>
       )}
 
+      {/* 등록 모드: 상단 안내 + 지도 가운데 고정 핀 (이 핀의 끝이 등록 위치) */}
+      {adding && (
+        <>
+          <div className="absolute inset-x-4 top-3 z-20 rounded-2xl bg-gray-900/85 px-4 py-3 text-center text-sm text-white">
+            지도를 움직여 핀을 가게 위치에 맞춰 주세요
+          </div>
+          <div
+            className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-full"
+            style={{ filter: "drop-shadow(0 3px 3px rgba(0,0,0,0.35))" }}
+            aria-hidden
+          >
+            <svg width="40" height="53" viewBox="0 0 24 32">
+              <path
+                d="M12 30.5C12 30.5 2.5 20.6 2.5 12a9.5 9.5 0 0 1 19 0c0 8.6-9.5 18.5-9.5 18.5z"
+                fill="#c2410c"
+                stroke="#fff"
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+              <path d="M12 7.5v8M8 11.5h8" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      )}
+
       {/* 상단: 검색창 + 전체 매장 토글 + 카테고리 칩 */}
-      <div className="absolute inset-x-0 top-0 z-20 px-4 pt-3">
+      <div className={`absolute inset-x-0 top-0 z-20 px-4 pt-3 ${adding ? "hidden" : ""}`}>
         <div className="relative">
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
@@ -366,6 +497,9 @@ export default function MapView() {
 
         {resultsOpen && (
           <ul className="mt-2 max-h-[50dvh] overflow-y-auto rounded-2xl bg-white shadow-lg">
+            {visibleResults.length === 0 && (
+              <li className="px-4 pb-1 pt-4 text-sm text-gray-500">&lsquo;{trimmedQuery}&rsquo; 검색 결과가 없어요</li>
+            )}
             {visibleResults.map((p) => (
               <li key={p.id}>
                 <button
@@ -383,6 +517,18 @@ export default function MapView() {
                 </button>
               </li>
             ))}
+            {/* 장소 직접 등록 진입점 */}
+            <li className="border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => startAddPlace(trimmedQuery)}
+                className="flex w-full items-center gap-2 px-4 py-3.5 text-left text-sm active:bg-gray-50"
+              >
+                <Plus size={16} className="text-orange-500" />
+                <span className="text-gray-500">찾는 식당이 없나요?</span>
+                <span className="font-semibold text-orange-600">직접 등록하기</span>
+              </button>
+            </li>
           </ul>
         )}
 
@@ -435,24 +581,60 @@ export default function MapView() {
           </button>
         </div>
       ) : (
-        (toast || showZoomHint) && (
+        showZoomHint && (
           <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center px-20">
-            <p className="rounded-full bg-gray-900/80 px-4 py-2 text-center text-xs text-white">
-              {toast ?? "지도를 확대하면 매장이 보여요"}
-            </p>
+            <p className="rounded-full bg-gray-900/80 px-4 py-2 text-center text-xs text-white">지도를 확대하면 매장이 보여요</p>
           </div>
         )
       )}
 
-      {/* 내 위치 버튼 */}
-      <button
-        type="button"
-        aria-label="내 위치"
-        onClick={() => locate()}
-        className="absolute bottom-4 right-4 z-10 flex h-12 w-12 items-center justify-center rounded-full bg-white text-gray-700 shadow-md active:bg-gray-50"
-      >
-        <LocateFixed size={22} />
-      </button>
+      {/* 토스트: 시트·등록 패널이 열려 있으면 위쪽에, 아니면 아래쪽에 */}
+      {toast && (
+        <div
+          className={`pointer-events-none absolute inset-x-0 z-[55] flex justify-center px-16 ${
+            sheetOpen || adding ? "top-20" : "bottom-5"
+          }`}
+        >
+          <p className="rounded-full bg-gray-900/85 px-4 py-2 text-center text-xs text-white">{toast}</p>
+        </div>
+      )}
+
+      {/* 장소 등록 + 내 위치 버튼 */}
+      <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-2">
+        <button
+          type="button"
+          aria-label="장소 직접 등록"
+          onClick={() => startAddPlace(trimmedQuery)}
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-orange-500 shadow-md active:bg-gray-50"
+        >
+          <Plus size={24} />
+        </button>
+        <button
+          type="button"
+          aria-label="내 위치"
+          onClick={() => locate()}
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-gray-700 shadow-md active:bg-gray-50"
+        >
+          <LocateFixed size={22} />
+        </button>
+      </div>
+
+      {sheetOpen && (
+        <PlaceSheet
+          key={selected.id}
+          place={selected}
+          bookmarked={bookmarkIds.has(selected.id)}
+          bookmarkBusy={bookmarkBusy}
+          onToggleBookmark={() => toggleBookmark(selected)}
+          onClose={() => setSelected(null)}
+        />
+      )}
+
+      {adding && (
+        <AddPlacePanel initialName={addingName} onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />
+      )}
+
+      {loginPrompt && <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />}
     </div>
   );
 }

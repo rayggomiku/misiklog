@@ -103,7 +103,9 @@ create policy "본인 프로필만 수정 가능" on public.users for update usi
 
 -- places 권한
 create policy "누구나 식당 조회 가능" on public.places for select using (true);
-create policy "로그인 유저만 신규 식당 등록 가능" on public.places for insert with check (auth.role() = 'authenticated');
+-- created_by 는 본인(auth.uid()) 또는 null 만 허용 (다른 사람 이름으로 등록 방지)
+create policy "로그인 유저만 신규 식당 등록 가능" on public.places for insert
+  with check (auth.role() = 'authenticated' and (created_by is null or created_by = auth.uid()));
 create policy "본인이 등록한 식당만 수정 가능" on public.places for update using (auth.uid() = created_by);
 
 -- reviews 권한
