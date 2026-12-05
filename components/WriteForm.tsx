@@ -18,6 +18,16 @@ import {
   type FiveStarPlace,
   type FiveStarSlots,
 } from "@/lib/ratingGuide";
+import {
+  MENU_NAME_MAX,
+  PRICE_RANGES,
+  REVIEW_COMMENT_MAX,
+  fetchPlaceMenus,
+  isMissingSchema,
+  normalizeMenuName,
+  type PlaceMenu,
+  type PriceRange,
+} from "@/lib/placeMenus";
 import StarRatingInput from "@/components/StarRatingInput";
 import RatingGuideDialog, { RatingGuideLine } from "@/components/RatingGuideDialog";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
@@ -47,6 +57,11 @@ export default function WriteForm() {
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
+  /** 선택한 매장의 메뉴 (추천 메뉴 칩) */
+  const [placeMenus, setPlaceMenus] = useState<PlaceMenu[]>([]);
+  const [recommendedMenu, setRecommendedMenu] = useState("");
+  const [priceRange, setPriceRange] = useState<PriceRange | null>(null);
+  const menuPlaceRef = useRef<string | null>(null);
   // 오늘 날짜는 브라우저에서만 계산 (cacheComponents 사전 렌더링 중 new Date() 금지)
   const [todayStr, setTodayStr] = useState("");
   const [visitedAt, setVisitedAt] = useState(""); // YYYY-MM-DD
@@ -84,6 +99,11 @@ export default function WriteForm() {
     setPlaceResults([]);
     setPreviousCount(null);
     setLastVisit(null);
+    setRecommendedMenu("");
+    setPlaceMenus([]);
+    menuPlaceRef.current = next.id;
+    // 그 사이 다른 매장으로 바꿨으면 늦게 온 결과는 버린다
+    fetchPlaceMenus(createClient(), next.id).then((list) => menuPlaceRef.current === next.id && setPlaceMenus(list));
     const { data, count } = await createClient()
       .from("reviews")
       .select("visited_at, visited_precision", { count: "exact" })
@@ -184,6 +204,9 @@ export default function WriteForm() {
     setPlace(null);
     setRating(0);
     setComment("");
+    setPlaceMenus([]);
+    setRecommendedMenu("");
+    setPriceRange(null);
     const now = today();
     setVisitedAt(now);
     setVisitedMonth(now.slice(0, 7));
@@ -255,7 +278,8 @@ export default function WriteForm() {
       photoUrl = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(photoPath).data.publicUrl;
     }
 
-    // 2) 리뷰 저장
+    // 2) 리뷰 저장 (추천 메뉴·가격대는 고른 경우에만 보낸다)
+    const menuName = recommendedMenu.trim().replace(/\s+/g, " ");
     const { error: insertError } = await supabase.from("reviews").insert({
       user_id: userId,
       place_id: place.id,
@@ -265,13 +289,27 @@ export default function WriteForm() {
       visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
       visited_precision: monthOnly ? "month" : "day",
       visit_count: visitCount,
+      ...(menuName ? { recommended_menu: menuName } : {}),
+      ...(priceRange ? { price_range: priceRange } : {}),
     });
     if (insertError) {
+      console.error("[WriteForm] 리뷰 저장 실패", insertError);
       if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
       await undoSwap();
-      setError("기록을 저장하지 못했어요. 다시 시도해 주세요.");
+      setError(
+        isMissingSchema(insertError)
+          ? "추천 메뉴·가격대 기능이 아직 준비 중이에요. 두 항목을 비우고 저장해 주세요."
+          : "기록을 저장하지 못했어요. 다시 시도해 주세요.",
+      );
       setSaving(false);
       return;
+    }
+
+    // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록 (가격 미정) — 실패해도 리뷰는 저장된 것
+    if (menuName && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menuName))) {
+      const { error: menuError } = await supabase.from("place_menus").insert({ place_id: place.id, name: menuName });
+      // 23505: 그 사이 누가 같은 메뉴를 등록함 → 괜찮음
+      if (menuError && menuError.code !== "23505") console.error("[WriteForm] 추천 메뉴 자동 등록 실패", menuError);
     }
 
     // 3) 지도로 이동 → 그 매장 상세 시트가 열리고 기록 매장 핀으로 표시됨
@@ -406,14 +444,77 @@ export default function WriteForm() {
       {/* 3. 한 줄 평 */}
       <div className="mt-8">
         <h2 className="mb-2 text-sm font-semibold text-gray-700">한 줄 평 (선택)</h2>
-        <input
+        <textarea
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          maxLength={100}
+          maxLength={REVIEW_COMMENT_MAX}
+          rows={3}
           placeholder="어떤 점이 좋았나요?"
-          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
+          className="w-full resize-none rounded-xl border border-gray-300 px-4 py-3 text-base leading-relaxed outline-none focus:border-orange-500"
         />
-        <p className="mt-1 text-right text-xs text-gray-400">{comment.length}/100</p>
+        <p className="mt-1 text-right text-xs text-gray-400">
+          {comment.length}/{REVIEW_COMMENT_MAX}
+        </p>
+      </div>
+
+      {/* 3-1. 추천 메뉴 (매장 메뉴 칩 선택 또는 직접 입력) */}
+      <div className="mt-4">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">추천 메뉴 (선택)</h2>
+        {placeMenus.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {placeMenus.slice(0, 20).map((m) => {
+              const on = !!recommendedMenu.trim() && normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setRecommendedMenu(on ? "" : m.name)}
+                  className={`h-9 max-w-full truncate rounded-full px-3 text-sm transition-colors ${
+                    on ? "bg-orange-500 font-semibold text-white" : "border border-gray-300 bg-white text-gray-700 active:bg-gray-50"
+                  }`}
+                >
+                  {m.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <input
+          value={recommendedMenu}
+          onChange={(e) => setRecommendedMenu(e.target.value)}
+          maxLength={MENU_NAME_MAX}
+          disabled={!place}
+          placeholder={placeMenus.length > 0 ? "목록에 없으면 직접 입력" : "메뉴 이름 직접 입력 (예: 김치찌개)"}
+          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500 disabled:bg-gray-50"
+        />
+        {recommendedMenu.trim() &&
+          !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu)) && (
+            <p className="mt-1 text-xs text-gray-400">새 메뉴예요. 저장하면 이 가게 메뉴에도 함께 등록돼요.</p>
+          )}
+      </div>
+
+      {/* 3-2. 1인당 가격대 */}
+      <div className="mt-6">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">1인당 가격대 (선택)</h2>
+        <div className="flex flex-wrap gap-1.5">
+          {PRICE_RANGES.map((range) => {
+            const on = priceRange === range;
+            return (
+              <button
+                key={range}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setPriceRange(on ? null : range)}
+                className={`h-9 rounded-full px-3.5 text-sm transition-colors ${
+                  on ? "bg-orange-500 font-semibold text-white" : "border border-gray-300 bg-white text-gray-700 active:bg-gray-50"
+                }`}
+              >
+                {range}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 4. 방문 날짜 (기본 연·월·일, 기억 안 나면 월까지만) */}

@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql`
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (메뉴·가격 추가분만 따로: `supabase/menus.sql`)
 
 ## 테이블
 
@@ -38,12 +38,28 @@
 | user_id | uuid | not null, `users.id` 참조 (cascade) |
 | place_id | uuid | not null, `places.id` 참조 (cascade) |
 | rating | numeric(2,1) | not null, 0.5 ~ 5.0 |
-| comment | text | |
+| comment | text | 최대 500자 |
 | photo_url | text | `review-photos` 버킷의 공개 URL |
 | visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일) |
 | visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 → 화면 표시 "2026.12.05" / "2026.12" |
 | visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
+| recommended_menu | text | 추천 메뉴명 (선택, 최대 30자). place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
+| price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
 | created_at | timestamptz | 기본 now() |
+
+### place_menus — 매장 메뉴 (유저 직접 등록)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| name | text | not null, 1~30자 |
+| price | integer | 원 단위, 0 이상. 모르면 null → "가격 정보 없음" |
+| note | text | 짧은 메모, 최대 50자 |
+| created_by | uuid | 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null |
+| created_at | timestamptz | 기본 now() |
+
+같은 매장 안에서 **공백 제거 + 소문자 기준 같은 이름은 한 번만** (unique index `place_menus_place_name_key`, 중복 시 에러 23505).
+메뉴의 '추천 N' 은 그 매장 reviews.recommended_menu 를 같은 기준(공백 제거·소문자)으로 세어 화면에서 계산한다.
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
@@ -108,6 +124,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
+| place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 | 본인이 등록한 것 |
 
 ## 환경변수
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Heart, Star } from "lucide-react";
+import { Heart, Star, ThumbsUp, Wallet } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { userTag } from "@/lib/nickname";
 import { fetchFollowingIds, fetchReviewLikes, setFollow, setReviewLike } from "@/lib/social";
 import FollowButton from "@/components/FollowButton";
 import { UserAvatar } from "@/components/UserListItem";
+import { isMissingSchema } from "@/lib/placeMenus";
 
 type Review = {
   id: string;
@@ -18,21 +19,30 @@ type Review = {
   visited_at: string;
   visited_precision: VisitPrecision;
   visit_count: number;
+  /** menus.sql 실행 전 DB 에는 없음 → undefined */
+  recommended_menu?: string | null;
+  price_range?: string | null;
   user: { nickname: string | null; avatar_url: string | null } | null;
 };
 
+const BASE_COLUMNS =
+  "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users!reviews_user_id_fkey(nickname, avatar_url)";
+
 /**
  * 매장 리뷰 목록 (지도 요약 시트 · 가게 상세 페이지 공용).
- * '팔로잉' 친구 배지 · 친구 리뷰 상단 정렬 · '친구 리뷰만' 필터 · 좋아요(하트) · 작성자 팔로우.
+ * '팔로잉' 친구 배지 · 친구 리뷰 상단 정렬 · '친구 리뷰만' 필터 · 좋아요(하트) · 작성자 팔로우 · 추천 메뉴 · 가격대.
  * 로그인이 필요한 동작은 onRequireLogin(안내 문구) 으로 부모가 팝업을 띄운다.
+ * preview: 상세 페이지 [홈] 탭의 최신 리뷰 미리보기 (제목·친구 필터 없이 최신순)
  */
 export default function PlaceReviews({
   placeId,
   limit = 20,
+  preview = false,
   onRequireLogin,
 }: {
   placeId: string;
   limit?: number;
+  preview?: boolean;
   onRequireLogin: (message: string) => void;
 }) {
   const [reviews, setReviews] = useState<Review[] | null>(null);
@@ -56,21 +66,23 @@ export default function PlaceReviews({
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
-    Promise.all([
-      supabase.auth.getSession(),
+    // users 는 reviews.user_id(작성자) 말고도 review_likes 를 거쳐(좋아요 누른 사람) 이어져 있어서,
+    // 외래키 이름을 지정하지 않으면 Supabase 가 PGRST201(모호한 관계) 에러로 거절한다
+    const query = (columns: string) =>
       supabase
         .from("reviews")
-        // users 는 reviews.user_id(작성자) 말고도 review_likes 를 거쳐(좋아요 누른 사람) 이어져 있어서,
-        // 외래키 이름을 지정하지 않으면 Supabase 가 PGRST201(모호한 관계) 에러로 거절한다
-        .select(
-          "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users!reviews_user_id_fkey(nickname, avatar_url)",
-        )
+        .select(columns)
         .eq("place_id", placeId)
         .order("visited_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(limit)
-        .overrideTypes<Review[], { merge: false }>(),
-    ]).then(([sessionRes, reviewsRes]) => {
+        .overrideTypes<Review[], { merge: false }>();
+    const loadReviews = async () => {
+      const res = await query(`${BASE_COLUMNS}, recommended_menu, price_range`);
+      // menus.sql 실행 전이면 새 컬럼 없이 다시 조회 (기존 화면이 깨지지 않도록)
+      return isMissingSchema(res.error) ? query(BASE_COLUMNS) : res;
+    };
+    Promise.all([supabase.auth.getSession(), loadReviews()]).then(([sessionRes, reviewsRes]) => {
       if (cancelled) return;
       // supabase-js 는 실패해도 throw 하지 않으므로 원인을 콘솔에 직접 남긴다
       if (reviewsRes.error) {
@@ -176,13 +188,14 @@ export default function PlaceReviews({
   const showFriendsOnly = friendsOnly && friendReviewCount > 0;
   const visibleReviews = (reviews ?? [])
     .filter((r) => !showFriendsOnly || followingIds.has(r.user_id))
-    .map((r, i) => ({ r, i, friend: friendOrderIds.has(r.user_id) }))
+    // 미리보기는 순수 최신순
+    .map((r, i) => ({ r, i, friend: !preview && friendOrderIds.has(r.user_id) }))
     .sort((a, b) => Number(b.friend) - Number(a.friend) || a.i - b.i)
     .map(({ r }) => r);
 
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
+      <div className={preview ? "hidden" : "flex items-center justify-between gap-2"}>
         <h3 className="text-sm font-semibold text-gray-700">
           스푼마크 기록 {reviews && reviews.length > 0 ? reviews.length : ""}
         </h3>
@@ -251,7 +264,30 @@ export default function PlaceReviews({
                     </span>
                   </div>
                 </div>
-                {r.comment && <p className="mt-2 text-sm leading-relaxed text-gray-700">{r.comment}</p>}
+                {r.comment && (
+                  <p
+                    className={`mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-gray-700 ${
+                      preview ? "line-clamp-3" : ""
+                    }`}
+                  >
+                    {r.comment}
+                  </p>
+                )}
+                {/* 추천 메뉴 · 1인당 가격대 */}
+                {(r.recommended_menu || r.price_range) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {r.recommended_menu && (
+                      <span className="flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-700">
+                        <ThumbsUp size={12} /> {r.recommended_menu}
+                      </span>
+                    )}
+                    {r.price_range && (
+                      <span className="flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600">
+                        <Wallet size={12} /> 1인 {r.price_range}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {r.photo_url && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={r.photo_url} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />

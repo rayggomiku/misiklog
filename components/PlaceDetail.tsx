@@ -1,34 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, Copy, ExternalLink, MapPin, PenLine, Sparkles, Star, UtensilsCrossed } from "lucide-react";
+import { ArrowLeft, Bookmark, PenLine, Sparkles, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { PLACE_COLUMNS, kakaoMapUrl, naverMapUrl, pickPlace, type Place } from "@/lib/places";
-import { loadKakaoMaps } from "@/lib/kakao";
-import { createPinElement } from "@/lib/mapPin";
+import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import {
+  countRecommendations,
+  fetchPlaceMenus,
+  isMissingSchema,
+  mostCommonPriceRange,
+  sortMenus,
+  type PlaceMenu,
+} from "@/lib/placeMenus";
 import PlaceReviews from "@/components/PlaceReviews";
+import PlaceHomeTab from "@/components/place/PlaceHomeTab";
+import PlaceMenuTab from "@/components/place/PlaceMenuTab";
+import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
-type Extra = { heroPhoto: string | null; fiveStarCount: number };
+/** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
+type ReviewRow = {
+  user_id: string;
+  rating: number;
+  photo_url: string | null;
+  recommended_menu?: string | null;
+  price_range?: string | null;
+};
+type Tab = "home" | "menu" | "review" | "photo";
+
+const HEADER_HEIGHT = 56; // h-14
 
 /**
  * 가게 상세 페이지 (/places/[id]).
- * 헤더(뒤로 · 매장명 · 북마크) → 대표 사진 → 기본 정보·평점 → 기록 남기기 → 메뉴 → 위치·길찾기 → 리뷰 목록
+ * 헤더(뒤로 · 매장명 · 북마크) → 요약(사진 · 별점 · 5.0 배지 · 기록 남기기) → 상단 고정 탭 [홈][메뉴][리뷰][사진]
  */
 export default function PlaceDetail({ id }: { id: string }) {
   const router = useRouter();
   const [place, setPlace] = useState<Place | null | undefined>(undefined); // undefined = 불러오는 중, null = 없음
+  const [isUserCreated, setIsUserCreated] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [extra, setExtra] = useState<Extra>({ heroPhoto: null, fiveStarCount: 0 });
+  const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [menus, setMenus] = useState<PlaceMenu[]>([]);
   const [myId, setMyId] = useState<string | null | undefined>(undefined);
   const [bookmarked, setBookmarked] = useState(false);
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>("home");
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -45,17 +68,28 @@ export default function PlaceDetail({ id }: { id: string }) {
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
+    const reviewQuery = (columns: string) =>
+      supabase
+        .from("reviews")
+        .select(columns)
+        .eq("place_id", id)
+        .order("created_at", { ascending: false })
+        .limit(1000)
+        .overrideTypes<ReviewRow[], { merge: false }>();
     (async () => {
-      const [placeRes, statsRes, reviewRes, sessionRes] = await Promise.all([
-        supabase.from("places").select(PLACE_COLUMNS).eq("id", id).maybeSingle().overrideTypes<Place, { merge: false }>(),
-        supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", id).maybeSingle(),
-        // 5.0점 배지 · 최신 리뷰 사진용 (필요한 컬럼만)
+      const [placeRes, statsRes, reviewRes, menuList, sessionRes] = await Promise.all([
         supabase
-          .from("reviews")
-          .select("user_id, rating, photo_url, created_at")
-          .eq("place_id", id)
-          .order("created_at", { ascending: false })
-          .limit(1000),
+          .from("places")
+          .select(`${PLACE_COLUMNS}, is_user_created`)
+          .eq("id", id)
+          .maybeSingle()
+          .overrideTypes<Place & { is_user_created: boolean | null }, { merge: false }>(),
+        supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", id).maybeSingle(),
+        reviewQuery("user_id, rating, photo_url, recommended_menu, price_range").then((res) =>
+          // menus.sql 실행 전이면 새 컬럼 없이 다시 조회
+          isMissingSchema(res.error) ? reviewQuery("user_id, rating, photo_url") : res,
+        ),
+        fetchPlaceMenus(supabase, id),
         supabase.auth.getSession(),
       ]);
       if (cancelled) return;
@@ -64,12 +98,10 @@ export default function PlaceDetail({ id }: { id: string }) {
       if (reviewRes.error) console.error("[PlaceDetail] reviews 조회 실패", reviewRes.error);
 
       setPlace(placeRes.data ? pickPlace(placeRes.data) : null);
+      setIsUserCreated(!!placeRes.data?.is_user_created);
       setStats(statsRes.data ?? { reviewer_count: 0, avg_rating: null });
-      const rows = reviewRes.data ?? [];
-      setExtra({
-        heroPhoto: rows.find((r) => r.photo_url)?.photo_url ?? null,
-        fiveStarCount: new Set(rows.filter((r) => Number(r.rating) === 5).map((r) => r.user_id)).size,
-      });
+      setRows(reviewRes.data ?? []);
+      setMenus(menuList);
 
       const me = sessionRes.data.session?.user.id ?? null;
       setMyId(me);
@@ -87,10 +119,36 @@ export default function PlaceDetail({ id }: { id: string }) {
     };
   }, [id]);
 
+  // 리뷰에서 계산하는 값들
+  const recommendCounts = useMemo(() => countRecommendations(rows), [rows]);
+  const sortedMenus = useMemo(() => sortMenus(menus, recommendCounts), [menus, recommendCounts]);
+  const priceRange = useMemo(() => mostCommonPriceRange(rows), [rows]);
+  const fiveStarCount = useMemo(
+    () => new Set(rows.filter((r) => Number(r.rating) === 5).map((r) => r.user_id)).size,
+    [rows],
+  );
+  const placeImage = place?.image_url ?? null;
+  const photos = useMemo<PlacePhoto[]>(() => {
+    const list: PlacePhoto[] = [];
+    if (placeImage) list.push({ url: placeImage, label: "매장 사진" });
+    rows.forEach((r) => r.photo_url && list.push({ url: r.photo_url, label: "리뷰 사진" }));
+    return list;
+  }, [placeImage, rows]);
+  const heroPhoto = photos[0]?.url ?? null;
+
   function goBack() {
     // 다른 화면에서 들어왔으면 뒤로, 주소로 바로 열었으면 지도로
     if (window.history.length > 1) router.back();
     else router.push("/map");
+  }
+
+  /** 탭 전환: 내용이 바뀌므로 탭 바로 아래부터 보이게 스크롤 */
+  function selectTab(next: Tab) {
+    setTab(next);
+    const el = tabsRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - HEADER_HEIGHT;
+    if (window.scrollY > top) window.scrollTo({ top });
   }
 
   async function toggleBookmark() {
@@ -122,7 +180,12 @@ export default function PlaceDetail({ id }: { id: string }) {
     }
   }
 
-  const photo = place?.image_url ?? extra.heroPhoto;
+  const tabs: { key: Tab; label: string; count?: number }[] = [
+    { key: "home", label: "홈" },
+    { key: "menu", label: "메뉴", count: menus.length },
+    { key: "review", label: "리뷰", count: rows.length },
+    { key: "photo", label: "사진", count: photos.length },
+  ];
 
   return (
     <div className="min-h-full bg-white">
@@ -165,71 +228,108 @@ export default function PlaceDetail({ id }: { id: string }) {
         </div>
       ) : (
         <>
-          {/* 대표 사진 (매장 사진 → 없으면 최신 리뷰 사진) */}
-          {photo && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={photo} alt={`${place.name} 대표 사진`} className="aspect-[4/3] w-full object-cover" />
+          {/* 요약: 대표 사진 (매장 사진 → 없으면 최신 리뷰 사진) */}
+          {heroPhoto && (
+            <button type="button" onClick={() => selectTab("photo")} className="block w-full" aria-label="사진 모아보기">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={heroPhoto} alt={`${place.name} 대표 사진`} className="aspect-[16/10] w-full object-cover" />
+            </button>
           )}
 
-          <div className="px-5 pb-8">
-            {/* 기본 정보 & 평점 */}
-            <section className="pt-5">
-              <p className="text-sm font-medium text-orange-500">{place.category}</p>
-              <h2 className="mt-0.5 text-2xl font-bold leading-snug">{place.name}</h2>
-              <div className="mt-3 flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
-                {stats === null ? (
-                  <p className="text-sm text-gray-400">불러오는 중…</p>
-                ) : stats.avg_rating !== null ? (
-                  <>
-                    <Star size={24} className="fill-orange-500 text-orange-500" />
-                    <span className="text-3xl font-bold">{Number(stats.avg_rating).toFixed(1)}</span>
-                    <span className="text-sm text-gray-500">{stats.reviewer_count}명 평가</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="shrink-0 rounded-full bg-white px-3 py-1 text-sm font-semibold text-orange-600">평가 중</span>
-                    <span className="text-xs leading-snug text-gray-500">
-                      {stats.reviewer_count}명 기록 · 3명 이상 기록하면 별점이 공개돼요
-                    </span>
-                  </>
-                )}
-              </div>
-              {extra.fiveStarCount > 0 && (
-                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white">
-                  <Sparkles size={14} className="text-orange-400" />
-                  {extra.fiveStarCount}명이 아껴둔 5.0점을 쓴 곳
-                </p>
+          <section className="px-5 pb-5 pt-5">
+            <p className="text-sm font-medium text-orange-500">{place.category}</p>
+            <h2 className="mt-0.5 text-2xl font-bold leading-snug">{place.name}</h2>
+            <div className="mt-3 flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
+              {stats === null ? (
+                <p className="text-sm text-gray-400">불러오는 중…</p>
+              ) : stats.avg_rating !== null ? (
+                <>
+                  <Star size={24} className="fill-orange-500 text-orange-500" />
+                  <span className="text-3xl font-bold">{Number(stats.avg_rating).toFixed(1)}</span>
+                  <span className="text-sm text-gray-500">{stats.reviewer_count}명 평가</span>
+                </>
+              ) : (
+                <>
+                  <span className="shrink-0 rounded-full bg-white px-3 py-1 text-sm font-semibold text-orange-600">평가 중</span>
+                  <span className="text-xs leading-snug text-gray-500">
+                    {stats.reviewer_count}명 기록 · 3명 이상 기록하면 별점이 공개돼요
+                  </span>
+                </>
               )}
-            </section>
-
-            {/* 액션 */}
+            </div>
+            {fiveStarCount > 0 && (
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white">
+                <Sparkles size={14} className="text-orange-400" />
+                {fiveStarCount}명이 아껴둔 5.0점을 쓴 곳
+              </p>
+            )}
             <Link
               href={`/write?placeId=${place.id}`}
-              className="mt-5 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
+              className="mt-4 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
             >
               <PenLine size={18} />이 곳에 기록 남기기
             </Link>
+          </section>
 
-            {/* 메뉴 (아직 DB 에 메뉴 데이터가 없음) */}
-            <section className="mt-8">
-              <h3 className="text-base font-bold">메뉴</h3>
-              <div className="mt-2 rounded-2xl bg-gray-50 px-4 py-5 text-center">
-                <UtensilsCrossed size={22} className="mx-auto text-gray-300" />
-                <p className="mt-2 text-sm text-gray-500">등록된 메뉴 정보가 아직 없어요</p>
-                <div className="mt-3 flex justify-center gap-2">
-                  <ExternalMenuLink href={naverMapUrl(place)} label="네이버에서 메뉴 보기" />
-                  <ExternalMenuLink href={kakaoMapUrl(place)} label="카카오에서 보기" />
-                </div>
+          {/* 상단 고정 밑줄 탭 */}
+          <div
+            ref={tabsRef}
+            role="tablist"
+            aria-label="가게 정보"
+            className="sticky top-14 z-20 flex border-b border-gray-200 bg-white"
+          >
+            {tabs.map((t) => {
+              const active = tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => selectTab(t.key)}
+                  className={`relative h-12 flex-1 text-[15px] transition-colors ${
+                    active ? "font-bold text-gray-900" : "font-medium text-gray-400"
+                  }`}
+                >
+                  {t.label}
+                  {t.count !== undefined && t.count > 0 && <span className="ml-0.5 text-xs">{t.count}</span>}
+                  {active && <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-gray-900" aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div role="tabpanel">
+            {tab === "home" && (
+              <PlaceHomeTab
+                place={place}
+                isUserCreated={isUserCreated}
+                priceRange={priceRange}
+                menus={sortedMenus}
+                recommendCounts={recommendCounts}
+                reviewCount={rows.length}
+                onCopy={copyAddress}
+                onTab={selectTab}
+                onRequireLogin={setLoginPrompt}
+              />
+            )}
+            {tab === "menu" && (
+              <PlaceMenuTab
+                place={place}
+                menus={sortedMenus}
+                recommendCounts={recommendCounts}
+                myId={myId}
+                onChange={setMenus}
+                onRequireLogin={setLoginPrompt}
+                onToast={showToast}
+              />
+            )}
+            {tab === "review" && (
+              <div className="px-5 pb-8 pt-5">
+                <PlaceReviews placeId={place.id} limit={50} onRequireLogin={setLoginPrompt} />
               </div>
-            </section>
-
-            {/* 위치 & 길찾기 */}
-            <LocationSection place={place} onCopy={copyAddress} />
-
-            {/* 리뷰 목록 (지도 요약 시트와 공용) */}
-            <section className="mt-8">
-              <PlaceReviews placeId={place.id} limit={50} onRequireLogin={setLoginPrompt} />
-            </section>
+            )}
+            {tab === "photo" && <PlacePhotoTab photos={photos} />}
           </div>
         </>
       )}
@@ -237,7 +337,7 @@ export default function PlaceDetail({ id }: { id: string }) {
       {toast && (
         <p
           role="status"
-          className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--nav-space)+0.75rem)] z-[55] mx-auto w-fit max-w-[360px] rounded-full bg-gray-900/85 px-4 py-2 text-center text-xs text-white"
+          className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--nav-space)+0.75rem)] z-[75] mx-auto w-fit max-w-[360px] rounded-full bg-gray-900/85 px-4 py-2 text-center text-xs text-white"
         >
           {toast}
         </p>
@@ -248,105 +348,5 @@ export default function PlaceDetail({ id }: { id: string }) {
         </div>
       )}
     </div>
-  );
-}
-
-function ExternalMenuLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex h-9 items-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 active:bg-gray-100"
-    >
-      {label} <ExternalLink size={12} />
-    </a>
-  );
-}
-
-/** 주소 + 복사 + 핀이 찍힌 미니 지도 + 외부 길찾기 */
-function LocationSection({ place, onCopy }: { place: Place; onCopy: (text: string) => void }) {
-  const mapRef = useRef<HTMLDivElement>(null);
-  const [mapError, setMapError] = useState(false);
-  const address = place.road_address ?? place.address;
-
-  useEffect(() => {
-    let cancelled = false;
-    loadKakaoMaps()
-      .then((kakao) => {
-        if (cancelled || !mapRef.current) return;
-        const position = new kakao.LatLng(place.lat, place.lng);
-        // 페이지 스크롤을 방해하지 않도록 끌기·휠 확대는 끈다 (누르면 전체 지도로)
-        const map = new kakao.Map(mapRef.current, {
-          center: position,
-          level: 3,
-          draggable: false,
-          scrollwheel: false,
-          disableDoubleClickZoom: true,
-        });
-        new kakao.CustomOverlay({
-          position,
-          content: createPinElement("reviewed", true, place.name, () => {}),
-          yAnchor: 1,
-          zIndex: 10,
-        }).setMap(map);
-      })
-      .catch(() => !cancelled && setMapError(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [place.lat, place.lng, place.name]);
-
-  return (
-    <section className="mt-8">
-      <h3 className="text-base font-bold">위치</h3>
-      {address ? (
-        <div className="mt-2 flex items-start gap-2">
-          <MapPin size={16} className="mt-0.5 shrink-0 text-gray-400" />
-          <div className="min-w-0 flex-1 text-sm">
-            <p className="text-gray-800">{place.road_address ?? place.address}</p>
-            {place.road_address && place.address && (
-              <p className="mt-0.5 text-xs text-gray-400">지번 {place.address}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onCopy(address)}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-700 active:bg-gray-100"
-          >
-            <Copy size={13} /> 주소 복사
-          </button>
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-gray-400">등록된 주소가 없어요.</p>
-      )}
-
-      {/* 미니 지도: 누르면 지도 화면에서 이 매장 열기 */}
-      <Link href={`/map?placeId=${place.id}`} className="relative mt-3 block h-44 overflow-hidden rounded-2xl bg-gray-100" aria-label="지도에서 크게 보기">
-        <div ref={mapRef} className="pointer-events-none h-full w-full" />
-        {mapError && (
-          <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-400">지도를 불러오지 못했어요.</p>
-        )}
-      </Link>
-
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <a
-          href={kakaoMapUrl(place)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
-        >
-          카카오맵 길찾기
-        </a>
-        <a
-          href={naverMapUrl(place)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-11 items-center justify-center rounded-xl bg-[#03C75A] text-sm font-semibold text-white active:brightness-95"
-        >
-          네이버 지도
-        </a>
-      </div>
-    </section>
   );
 }

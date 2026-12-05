@@ -19,7 +19,7 @@ import { RatingGuideLine } from "@/components/RatingGuideDialog";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 
 const PHOTO_BUCKET = "review-photos";
-const COMMENT_MAX = 100;
+const COMMENT_MAX = 500; // reviews.comment 최대 글자 수 (DB 제약과 같음)
 const PAGE = 10;
 
 export type MyReview = {
