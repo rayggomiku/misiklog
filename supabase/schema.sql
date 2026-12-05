@@ -226,9 +226,11 @@ alter table public.reviews add column if not exists price_range text;
 alter table public.reviews drop constraint if exists reviews_recommended_menu_len;
 alter table public.reviews add constraint reviews_recommended_menu_len
   check (recommended_menu is null or char_length(recommended_menu) <= 30);
+-- 예전 구간 '1~2만원' 으로 저장된 값은 새 구간 중 어디인지 알 수 없어 비운다
+update public.reviews set price_range = null where price_range = '1~2만원';
 alter table public.reviews drop constraint if exists reviews_price_range_check;
 alter table public.reviews add constraint reviews_price_range_check
-  check (price_range is null or price_range in ('1만원 미만', '1~2만원', '2~3만원', '3~5만원', '5만원 이상'));
+  check (price_range is null or price_range in ('1만원 미만', '1~1.5만원', '1.5~2만원', '2~3만원', '3~5만원', '5만원 이상'));
 
 -- 3) 리뷰 코멘트 최대 500자 (기존 100자는 화면에서만 제한했음)
 alter table public.reviews drop constraint if exists reviews_comment_len;

@@ -44,7 +44,7 @@
 | visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 → 화면 표시 "2026.12.05" / "2026.12" |
 | visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
 | recommended_menu | text | 추천 메뉴명 (선택, 최대 30자). place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
-| price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
+| price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~1.5만원'` / `'1.5~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
 | created_at | timestamptz | 기본 now() |
 
 ### place_menus — 매장 메뉴 (유저 직접 등록)

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /** 1인당 가격대 (reviews.price_range 에 이 문자열 그대로 저장) */
-export const PRICE_RANGES = ["1만원 미만", "1~2만원", "2~3만원", "3~5만원", "5만원 이상"] as const;
+export const PRICE_RANGES = ["1만원 미만", "1~1.5만원", "1.5~2만원", "2~3만원", "3~5만원", "5만원 이상"] as const;
 export type PriceRange = (typeof PRICE_RANGES)[number];
 
 export const MENU_NAME_MAX = 30;
