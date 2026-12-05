@@ -1,11 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Pencil, Star, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import {
+  FIVE_STAR_DEMOTE_TO,
+  fetchFiveStarSlots,
+  fiveStarSlotText,
+  needsSwap,
+  setMyReviewRating,
+  type FiveStarPlace,
+  type FiveStarSlots,
+} from "@/lib/ratingGuide";
 import StarRatingInput from "@/components/StarRatingInput";
+import { RatingGuideLine } from "@/components/RatingGuideDialog";
+import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 
 const PHOTO_BUCKET = "review-photos";
 const COMMENT_MAX = 100;
@@ -138,6 +149,11 @@ export default function MyReviewList({
             onUpdated(r);
             setEditing(null);
           }}
+          onDemoted={(id) => {
+            // 교체로 4.5점이 된 기존 인생 맛집 리뷰도 목록·차트에 바로 반영
+            const demoted = reviews.find((x) => x.id === id);
+            if (demoted) onUpdated({ ...demoted, rating: FIVE_STAR_DEMOTE_TO });
+          }}
         />
       )}
       {deleting && (
@@ -160,30 +176,75 @@ function EditSheet({
   userId,
   onClose,
   onSaved,
+  onDemoted,
 }: {
   review: MyReview;
   userId: string;
   onClose: () => void;
   onSaved: (r: MyReview) => void;
+  onDemoted: (reviewId: string) => void;
 }) {
   const [rating, setRating] = useState(Number(review.rating));
   const [comment, setComment] = useState(review.comment ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = rating !== Number(review.rating) || comment.trim() !== (review.comment ?? "");
+  // 5.0점 5곳 한정 슬롯 (기록하기 화면과 같은 규칙)
+  const [slots, setSlots] = useState<FiveStarSlots | null>(null);
+  const [swapCandidates, setSwapCandidates] = useState<FiveStarPlace[] | null>(null);
 
-  async function save() {
+  useEffect(() => {
+    let cancelled = false;
+    fetchFiveStarSlots(createClient(), userId)
+      .then((s) => !cancelled && setSlots(s))
+      .catch((e) => console.error("[MyReviewList] 5.0점 슬롯 조회 실패", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  /** swapReviewId: 교체 모달에서 고른 기존 인생 맛집의 최신 리뷰 (4.5로 내린 뒤 저장) */
+  async function save(swapReviewId?: string) {
     if (!changed || saving) return;
     setSaving(true);
     setError(null);
+    const supabase = createClient();
+
+    // 5.0점으로 올리는 경우: 저장 직전에 슬롯 재확인 → 다 찼고 새 매장이면 교체 모달
+    if (rating === 5 && Number(review.rating) !== 5 && !swapReviewId) {
+      try {
+        const latest = await fetchFiveStarSlots(supabase, userId);
+        setSlots(latest);
+        if (needsSwap(latest, review.place_id, review.id)) {
+          setSwapCandidates(latest.places);
+          setSaving(false);
+          return;
+        }
+      } catch (e) {
+        console.error("[MyReviewList] 5.0점 슬롯 조회 실패", e);
+        setError("인생 맛집 정보를 확인하지 못했어요. 다시 시도해 주세요.");
+        setSaving(false);
+        return;
+      }
+    }
+    if (swapReviewId && (await setMyReviewRating(supabase, userId, swapReviewId, FIVE_STAR_DEMOTE_TO))) {
+      setError("기존 인생 맛집을 바꾸지 못했어요. 다시 시도해 주세요.");
+      setSaving(false);
+      return;
+    }
+
     const next = { rating, comment: comment.trim() || null };
-    const { error } = await createClient().from("reviews").update(next).eq("id", review.id).eq("user_id", userId);
-    setSaving(false);
+    const { error } = await supabase.from("reviews").update(next).eq("id", review.id).eq("user_id", userId);
     if (error) {
       console.error("[MyReviewList] 리뷰 수정 실패", error);
+      if (swapReviewId) await setMyReviewRating(supabase, userId, swapReviewId, 5); // 교체 되돌리기
+      setSaving(false);
       setError("저장하지 못했어요. 다시 시도해 주세요.");
       return;
     }
+    setSaving(false);
+    setSwapCandidates(null);
+    if (swapReviewId) onDemoted(swapReviewId);
     onSaved({ ...review, ...next });
   }
 
@@ -195,6 +256,10 @@ function EditSheet({
         <p className="mt-0.5 truncate text-sm text-gray-500">{review.place?.name}</p>
         <div className="mt-5">
           <StarRatingInput value={rating} onChange={setRating} />
+          <RatingGuideLine
+            rating={rating}
+            slotText={rating === 5 ? fiveStarSlotText(slots, review.place_id, review.id) : null}
+          />
         </div>
         <textarea
           value={comment}
@@ -213,7 +278,7 @@ function EditSheet({
             취소
           </button>
           <button
-            onClick={save}
+            onClick={() => save()}
             disabled={!changed || saving}
             className="h-12 flex-1 rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600 disabled:bg-gray-200 disabled:text-gray-400"
           >
@@ -221,6 +286,15 @@ function EditSheet({
           </button>
         </div>
       </div>
+      {swapCandidates && (
+        <FiveStarSwapDialog
+          places={swapCandidates}
+          newPlaceName={review.place?.name ?? "이 곳"}
+          busy={saving}
+          onConfirm={(id) => save(id)}
+          onClose={() => setSwapCandidates(null)}
+        />
+      )}
     </div>
   );
 }

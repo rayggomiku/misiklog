@@ -3,12 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, MapPin, Search, UserRound, X } from "lucide-react";
+import { Camera, CircleHelp, MapPin, Search, UserRound, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import { compressImage } from "@/lib/imageCompress";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import {
+  FIVE_STAR_DEMOTE_TO,
+  RATING_GUIDE_SEEN_KEY,
+  fetchFiveStarSlots,
+  fiveStarSlotText,
+  needsSwap,
+  setMyReviewRating,
+  type FiveStarPlace,
+  type FiveStarSlots,
+} from "@/lib/ratingGuide";
 import StarRatingInput from "@/components/StarRatingInput";
+import RatingGuideDialog, { RatingGuideLine } from "@/components/RatingGuideDialog";
+import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 
 const PHOTO_BUCKET = "review-photos";
 
@@ -50,6 +62,21 @@ export default function WriteForm() {
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // 별점 기준 가이드 · 5.0점 5곳 한정 슬롯
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [slots, setSlots] = useState<FiveStarSlots | null>(null);
+  /** 5곳이 다 찼을 때 교체 후보 (null = 모달 닫힘) */
+  const [swapCandidates, setSwapCandidates] = useState<FiveStarPlace[] | null>(null);
+
+  function closeGuide() {
+    setGuideOpen(false);
+    try {
+      localStorage.setItem(RATING_GUIDE_SEEN_KEY, "1");
+    } catch {
+      // 사생활 보호 모드 등 저장 불가 → 다음에 또 보여도 문제없음
+    }
+  }
+
   /** 매장 선택 → 내 기존 리뷰 수(N)와 마지막 방문일 조회 → N+1 번째 방문으로 자동 고정 */
   async function choosePlace(next: Place, uid: string) {
     setPlace(next);
@@ -86,6 +113,17 @@ export default function WriteForm() {
       setVisitedAt((v) => v || now);
       setVisitedMonth((v) => v || now.slice(0, 7));
       setAuth("ready");
+
+      // 처음 들어온 사람에게만 별점 기준표를 한 번 보여준다
+      try {
+        if (!localStorage.getItem(RATING_GUIDE_SEEN_KEY)) setGuideOpen(true);
+      } catch {
+        // localStorage 를 못 쓰는 환경 → 팝업 생략 ([?] 로 언제든 볼 수 있음)
+      }
+      // 남은 5점 슬롯 (화면이 다시 보일 때마다 최신으로)
+      fetchFiveStarSlots(supabase, user.id)
+        .then((s) => !cancelled && setSlots(s))
+        .catch((e) => console.error("[WriteForm] 5.0점 슬롯 조회 실패", e));
 
       const placeId = new URLSearchParams(window.location.search).get("placeId");
       if (!placeId) return;
@@ -163,11 +201,42 @@ export default function WriteForm() {
     : /^\d{4}-\d{2}-\d{2}$/.test(visitedAt) && visitedAt <= todayStr;
   const canSubmit = !!place && previousCount !== null && rating > 0 && dateValid && !saving && !photoBusy;
 
-  async function submit() {
+  /** swapReviewId: 교체 모달에서 고른 기존 인생 맛집의 최신 리뷰 (4.5로 내린 뒤 저장) */
+  async function submit(swapReviewId?: string) {
     if (!canSubmit || !place || !userId) return;
     setSaving(true);
     setError(null);
     const supabase = createClient();
+
+    // 0) 5.0점이면 저장 직전에 슬롯을 다시 확인 → 5곳이 다 찼고 새 매장이면 교체 모달
+    if (rating === 5 && !swapReviewId) {
+      let latest: FiveStarSlots;
+      try {
+        latest = await fetchFiveStarSlots(supabase, userId);
+      } catch (e) {
+        console.error("[WriteForm] 5.0점 슬롯 조회 실패", e);
+        setError("인생 맛집 정보를 확인하지 못했어요. 다시 시도해 주세요.");
+        setSaving(false);
+        return;
+      }
+      setSlots(latest);
+      if (needsSwap(latest, place.id)) {
+        setSwapCandidates(latest.places);
+        setSaving(false);
+        return;
+      }
+    }
+    // 교체: 기존 인생 맛집의 최신 리뷰를 4.5점으로 내린다 (아래 저장이 실패하면 5.0으로 되돌림)
+    if (swapReviewId) {
+      if (await setMyReviewRating(supabase, userId, swapReviewId, FIVE_STAR_DEMOTE_TO)) {
+        setError("기존 인생 맛집을 바꾸지 못했어요. 다시 시도해 주세요.");
+        setSaving(false);
+        return;
+      }
+    }
+    const undoSwap = async () => {
+      if (swapReviewId) await setMyReviewRating(supabase, userId, swapReviewId, 5);
+    };
 
     // 1) 사진 업로드 (선택)
     let photoUrl: string | null = null;
@@ -178,6 +247,7 @@ export default function WriteForm() {
         .from(PHOTO_BUCKET)
         .upload(photoPath, photo.blob, { contentType: "image/jpeg", upsert: false });
       if (uploadError) {
+        await undoSwap();
         setError("사진을 올리지 못했어요. 다시 시도해 주세요.");
         setSaving(false);
         return;
@@ -198,6 +268,7 @@ export default function WriteForm() {
     });
     if (insertError) {
       if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
+      await undoSwap();
       setError("기록을 저장하지 못했어요. 다시 시도해 주세요.");
       setSaving(false);
       return;
@@ -205,6 +276,11 @@ export default function WriteForm() {
 
     // 3) 지도로 이동 → 그 매장 상세 시트가 열리고 기록 매장 핀으로 표시됨
     const placeId = place.id;
+    setSwapCandidates(null);
+    // 슬롯이 바뀌었을 수 있으니 다시 조회 (다음 기록 때 남은 슬롯이 맞게 보이도록)
+    fetchFiveStarSlots(supabase, userId)
+      .then(setSlots)
+      .catch((e) => console.error("[WriteForm] 5.0점 슬롯 조회 실패", e));
     resetForm();
     setSaving(false);
     router.push(`/map?placeId=${placeId}`);
@@ -312,8 +388,19 @@ export default function WriteForm() {
 
       {/* 2. 별점 */}
       <div className="mt-8">
-        <h2 className="mb-3 text-sm font-semibold text-gray-700">별점</h2>
+        <div className="mb-3 flex items-center gap-1">
+          <h2 className="text-sm font-semibold text-gray-700">별점</h2>
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            aria-label="별점 기준 보기"
+            className="-my-2 flex h-9 w-9 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
+          >
+            <CircleHelp size={18} />
+          </button>
+        </div>
         <StarRatingInput value={rating} onChange={setRating} />
+        <RatingGuideLine rating={rating} slotText={rating === 5 ? fiveStarSlotText(slots, place?.id ?? null) : null} />
       </div>
 
       {/* 3. 한 줄 평 */}
@@ -416,13 +503,24 @@ export default function WriteForm() {
         {place && rating === 0 && <p className="mb-2 text-xs text-gray-400">별점을 선택해 주세요.</p>}
         <button
           type="button"
-          onClick={submit}
+          onClick={() => submit()}
           disabled={!canSubmit}
           className="h-14 w-full rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600 disabled:bg-gray-200 disabled:text-gray-400"
         >
           {saving ? "저장 중…" : "기록 저장하기"}
         </button>
       </div>
+
+      {guideOpen && <RatingGuideDialog onClose={closeGuide} />}
+      {swapCandidates && place && (
+        <FiveStarSwapDialog
+          places={swapCandidates}
+          newPlaceName={place.name}
+          busy={saving}
+          onConfirm={(reviewId) => submit(reviewId)}
+          onClose={() => setSwapCandidates(null)}
+        />
+      )}
     </section>
   );
 }
