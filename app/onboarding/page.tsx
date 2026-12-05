@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { isUniqueViolation } from "@/lib/nickname";
-import NicknameField from "@/components/NicknameField";
+import { NICKNAME_RULE, validateNickname } from "@/lib/nickname";
 
 const TERMS = [
   {
@@ -25,9 +24,7 @@ type TermKey = (typeof TERMS)[number]["key"];
 export default function OnboardingPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [original, setOriginal] = useState("");
   const [nickname, setNickname] = useState("");
-  const [verified, setVerified] = useState<string | null>(null);
   const [agreed, setAgreed] = useState<Record<TermKey, boolean>>({ service: false, privacy: false });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,14 +37,15 @@ export default function OnboardingPage() {
       const { data } = await supabase.from("users").select("nickname, agreed_terms").eq("id", user.id).maybeSingle();
       if (data?.agreed_terms) return router.replace("/");
       setUserId(user.id);
-      setOriginal(data?.nickname ?? "");
       setNickname(data?.nickname ?? "");
     })();
   }, [router]);
 
   const allAgreed = agreed.service && agreed.privacy;
   const trimmed = nickname.trim();
-  const nicknameOk = trimmed !== "" && (trimmed === original || trimmed === verified);
+  // 닉네임은 중복 허용 → 형식(2~12자 등)만 확인
+  const nicknameError = trimmed === "" ? null : validateNickname(trimmed);
+  const nicknameOk = trimmed !== "" && nicknameError === null;
   const canSubmit = allAgreed && nicknameOk && !saving;
 
   async function submit() {
@@ -59,8 +57,7 @@ export default function OnboardingPage() {
       .update({ nickname: trimmed, agreed_terms: true })
       .eq("id", userId);
     if (error) {
-      setError(isUniqueViolation(error) ? "그 사이 다른 분이 이 닉네임을 가져갔어요. 다른 닉네임으로 해 주세요." : "저장하지 못했어요. 다시 시도해 주세요.");
-      if (isUniqueViolation(error)) setVerified(null);
+      setError("저장하지 못했어요. 다시 시도해 주세요.");
       setSaving(false);
       return;
     }
@@ -82,14 +79,16 @@ export default function OnboardingPage() {
 
       <div className="mt-8">
         <h2 className="mb-2 text-sm font-semibold text-gray-700">닉네임</h2>
-        <NicknameField
-          userId={userId}
+        <input
           value={nickname}
-          onChange={setNickname}
-          original={original}
-          verified={verified}
-          onVerified={setVerified}
+          onChange={(e) => setNickname(e.target.value)}
+          maxLength={12}
+          placeholder="닉네임"
+          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
         />
+        <p className={`mt-2 text-xs ${nicknameError ? "text-red-500" : "text-gray-400"}`}>
+          {nicknameError ?? `자동으로 정해진 닉네임이에요. 원하면 바꿀 수 있어요. (${NICKNAME_RULE})`}
+        </p>
       </div>
 
       <div className="mt-8">
@@ -130,9 +129,6 @@ export default function OnboardingPage() {
 
       <div className="mt-auto pt-8">
         {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
-        {!nicknameOk && trimmed !== "" && (
-          <p className="mb-3 text-xs text-gray-500">닉네임을 바꿨다면 [중복 확인]을 눌러 주세요.</p>
-        )}
         <button
           onClick={submit}
           disabled={!canSubmit}

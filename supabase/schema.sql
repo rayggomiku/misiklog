@@ -4,7 +4,7 @@
 -- 1. 유저 테이블 (users)
 create table public.users (
   id uuid references auth.users on delete cascade not null primary key,
-  nickname text unique,
+  nickname text, -- 중복 허용 (동명이인 가능, 계정 구분은 id = auth.uid() 기준)
   avatar_url text,
   agreed_terms boolean default false not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
@@ -136,3 +136,6 @@ alter table public.reviews
 -- 매장 대표 사진 (직접 등록 시 첨부, review-photos 버킷의 {user_id}/places/... 공개 URL)
 alter table public.places
   add column if not exists image_url text;
+
+-- 9. 닉네임 중복 허용 — 이미 만들어진 DB에서 UNIQUE 제약 제거 (계정 구분은 id = auth.uid())
+alter table public.users drop constraint if exists users_nickname_key;

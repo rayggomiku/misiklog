@@ -11,7 +11,7 @@
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
 | id | uuid | PK, `auth.users.id` 참조 (유저 삭제 시 함께 삭제) |
-| nickname | text | unique, 가입 직후에는 null |
+| nickname | text | **중복 허용**(동명이인 가능), 첫 로그인 시 `미식가_xxxx` 자동 배정. 화면에서 동명이인은 `#` + id 앞 4자리 태그로 구분 |
 | avatar_url | text | 소셜 프로필 이미지 |
 | agreed_terms | boolean | 기본 false, not null |
 | created_at | timestamptz | 기본 now() |

@@ -27,5 +27,11 @@ export async function isNicknameTaken(supabase: SupabaseClient, nickname: string
   return (count ?? 0) > 0;
 }
 
+/**
+ * 동명이인 구분용 식별 태그: "#" + 유저 id(uuid) 앞 4자리 (예: #12D2).
+ * 닉네임은 중복을 허용하므로 리뷰 작성자 옆에 함께 보여준다.
+ */
+export const userTag = (userId: string) => `#${userId.replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+
 /** unique 제약 위반(닉네임 중복) 에러인지 */
 export const isUniqueViolation = (error: { code?: string } | null) => error?.code === "23505";

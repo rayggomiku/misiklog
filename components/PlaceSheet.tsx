@@ -6,9 +6,11 @@ import { Bookmark, MapPin, PenLine, Star, UserRound, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import { userTag } from "@/lib/nickname";
 
 type Review = {
   id: string;
+  user_id: string;
   rating: number;
   comment: string | null;
   photo_url: string | null;
@@ -35,6 +37,8 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
   const [stats, setStats] = useState<Stats | null>(null);
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [loadError, setLoadError] = useState(false);
+  /** 작성자 user_id → 그 유저가 쓴 전체 리뷰 수 */
+  const [authorReviewCounts, setAuthorReviewCounts] = useState<Map<string, number>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -43,17 +47,27 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
       supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", place.id).maybeSingle(),
       supabase
         .from("reviews")
-        .select("id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users(nickname, avatar_url)")
+        .select("id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users(nickname, avatar_url)")
         .eq("place_id", place.id)
         .order("visited_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(20)
         .overrideTypes<Review[], { merge: false }>(),
-    ]).then(([statsRes, reviewsRes]) => {
+    ]).then(async ([statsRes, reviewsRes]) => {
       if (cancelled) return;
       if (statsRes.error || reviewsRes.error) setLoadError(true);
       setStats(statsRes.data ?? { reviewer_count: 0, avg_rating: null });
-      setReviews(reviewsRes.data ?? []);
+      const list = reviewsRes.data ?? [];
+      setReviews(list);
+
+      // 작성자별 활동 통계: 리뷰를 쓴 유저들의 전체 리뷰 수 (한 번의 조회로 모아서 계산)
+      const userIds = [...new Set(list.map((r) => r.user_id))];
+      if (userIds.length === 0) return;
+      const { data } = await supabase.from("reviews").select("user_id").in("user_id", userIds).limit(5000);
+      if (cancelled || !data) return;
+      const counts = new Map<string, number>();
+      data.forEach((row) => counts.set(row.user_id, (counts.get(row.user_id) ?? 0) + 1));
+      setAuthorReviewCounts(counts);
     });
     return () => {
       cancelled = true;
@@ -173,23 +187,34 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             <ul className="mt-2 divide-y divide-gray-100">
               {reviews.map((r) => (
                 <li key={r.id} className="py-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     {r.user?.avatar_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.user.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
+                      <img src={r.user.avatar_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
                     ) : (
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gray-100">
-                        <UserRound size={14} className="text-gray-400" />
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100">
+                        <UserRound size={16} className="text-gray-400" />
                       </span>
                     )}
-                    <span className="text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
-                    <span className="flex items-center gap-0.5 text-sm font-semibold text-orange-500">
-                      <Star size={13} className="fill-orange-500" />
-                      {Number(r.rating).toFixed(1)}
-                    </span>
-                    <span className="ml-auto text-xs text-gray-400">
-                      {formatVisitDate(r.visited_at, r.visited_precision)} · {r.visit_count}번째 방문
-                    </span>
+                    {/* 작성자: 닉네임 + 식별 태그(동명이인 구분) / 활동 통계 */}
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-baseline gap-1">
+                        <span className="truncate text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
+                        <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
+                      </p>
+                      <p className="text-xs text-gray-400">
+                        {authorReviewCounts.has(r.user_id) ? `리뷰 ${authorReviewCounts.get(r.user_id)}개` : " "}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end">
+                      <span className="flex items-center gap-0.5 text-sm font-semibold text-orange-500">
+                        <Star size={13} className="fill-orange-500" />
+                        {Number(r.rating).toFixed(1)}
+                      </span>
+                      <span className="text-xs text-gray-400">
+                        {formatVisitDate(r.visited_at, r.visited_precision)} · {r.visit_count}번째 방문
+                      </span>
+                    </div>
                   </div>
                   {r.comment && <p className="mt-2 text-sm leading-relaxed text-gray-700">{r.comment}</p>}
                   {r.photo_url && (
