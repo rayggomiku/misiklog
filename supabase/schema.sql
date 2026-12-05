@@ -126,3 +126,13 @@ grant usage on schema public to anon, authenticated, service_role;
 grant select on public.users, public.places, public.reviews, public.place_stats to anon;
 grant select, insert, update, delete on public.users, public.places, public.reviews, public.bookmarks to authenticated, service_role;
 grant select on public.place_stats to authenticated, service_role;
+
+-- 8. 추가 컬럼 (9단계 개선) — 이미 만들어진 DB에서도 그대로 실행 가능
+-- 방문일 정밀도: 'day' = 연·월·일까지 기억 / 'month' = 월까지만 (visited_at 은 그 달 1일로 저장)
+alter table public.reviews
+  add column if not exists visited_precision text not null default 'day'
+  check (visited_precision in ('day', 'month'));
+
+-- 매장 대표 사진 (직접 등록 시 첨부, review-photos 버킷의 {user_id}/places/... 공개 URL)
+alter table public.places
+  add column if not exists image_url text;

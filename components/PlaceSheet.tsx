@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bookmark, MapPin, PenLine, Star, UserRound, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 
 type Review = {
   id: string;
@@ -12,6 +13,7 @@ type Review = {
   comment: string | null;
   photo_url: string | null;
   visited_at: string;
+  visited_precision: VisitPrecision;
   visit_count: number;
   user: { nickname: string | null; avatar_url: string | null } | null;
 };
@@ -41,7 +43,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
       supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", place.id).maybeSingle(),
       supabase
         .from("reviews")
-        .select("id, rating, comment, photo_url, visited_at, visit_count, user:users(nickname, avatar_url)")
+        .select("id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users(nickname, avatar_url)")
         .eq("place_id", place.id)
         .order("visited_at", { ascending: false })
         .order("created_at", { ascending: false })
@@ -71,6 +73,16 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         className="absolute inset-x-0 bottom-0 z-40 flex max-h-[78%] animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
       >
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden />
+
+        {/* 매장 대표 사진 (직접 등록 시 첨부한 경우) */}
+        {place.image_url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={place.image_url}
+            alt={`${place.name} 대표 사진`}
+            className="mx-5 mt-3 h-40 shrink-0 rounded-2xl object-cover"
+          />
+        )}
 
         {/* 헤더 */}
         <div className="flex items-start gap-2 px-5 pt-3">
@@ -176,7 +188,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
                       {Number(r.rating).toFixed(1)}
                     </span>
                     <span className="ml-auto text-xs text-gray-400">
-                      {r.visited_at} · {r.visit_count}번째 방문
+                      {formatVisitDate(r.visited_at, r.visited_precision)} · {r.visit_count}번째 방문
                     </span>
                   </div>
                   {r.comment && <p className="mt-2 text-sm leading-relaxed text-gray-700">{r.comment}</p>}

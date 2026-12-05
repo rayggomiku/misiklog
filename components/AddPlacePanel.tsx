@@ -1,9 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Camera, X } from "lucide-react";
 import { CATEGORIES, type Category } from "@/lib/categories";
+import { compressImage } from "@/lib/imageCompress";
 
-export type NewPlaceInput = { name: string; category: Category; address: string };
+export type NewPlaceInput = {
+  name: string;
+  category: Category;
+  address: string;
+  /** 매장 대표 사진 (선택, 이미 압축된 JPEG) */
+  photo: Blob | null;
+};
 
 type Props = {
   initialName: string;
@@ -19,17 +27,41 @@ export default function AddPlacePanel({ initialName, onCancel, onSubmit }: Props
   const [name, setName] = useState(initialName);
   const [category, setCategory] = useState<Category | null>(null);
   const [address, setAddress] = useState("");
+  const [photo, setPhoto] = useState<{ blob: Blob; previewUrl: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const trimmed = name.trim();
-  const canSubmit = trimmed.length > 0 && category !== null && !saving;
+  const canSubmit = trimmed.length > 0 && category !== null && !saving && !photoBusy;
+
+  async function onPickPhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      const blob = await compressImage(file);
+      if (photo) URL.revokeObjectURL(photo.previewUrl);
+      setPhoto({ blob, previewUrl: URL.createObjectURL(blob) });
+    } catch {
+      setError("이 사진은 사용할 수 없어요. 다른 사진을 골라 주세요.");
+    } finally {
+      setPhotoBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function removePhoto() {
+    if (photo) URL.revokeObjectURL(photo.previewUrl);
+    setPhoto(null);
+  }
 
   async function submit() {
     if (!canSubmit) return;
     setSaving(true);
     setError(null);
-    const message = await onSubmit({ name: trimmed, category: category!, address: address.trim() });
+    const message = await onSubmit({ name: trimmed, category: category!, address: address.trim(), photo: photo?.blob ?? null });
     if (message) {
       setError(message);
       setSaving(false);
@@ -65,13 +97,48 @@ export default function AddPlacePanel({ initialName, onCancel, onSubmit }: Props
         ))}
       </div>
 
-      <input
-        value={address}
-        onChange={(e) => setAddress(e.target.value)}
-        maxLength={100}
-        placeholder="주소 (선택)"
-        className="mt-2 h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
-      />
+      {/* 대표 사진(선택) + 주소(선택) */}
+      <div className="mt-2 flex gap-2">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => onPickPhoto(e.target.files?.[0])}
+        />
+        {photo ? (
+          <div className="relative h-12 w-12 shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.previewUrl} alt="대표 사진" className="h-12 w-12 rounded-xl object-cover" />
+            <button
+              type="button"
+              aria-label="대표 사진 빼기"
+              onClick={removePhoto}
+              className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-label="대표 사진 추가 (선택)"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={photoBusy}
+            className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 text-gray-500 active:bg-gray-50"
+          >
+            <Camera size={18} />
+            <span className="text-[10px] leading-none">{photoBusy ? "처리 중" : "사진"}</span>
+          </button>
+        )}
+        <input
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          maxLength={100}
+          placeholder="주소 (선택)"
+          className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
+        />
+      </div>
 
       {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
 

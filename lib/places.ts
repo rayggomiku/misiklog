@@ -7,9 +7,11 @@ export type Place = {
   address: string | null;
   lat: number;
   lng: number;
+  /** 매장 대표 사진 (직접 등록 시 첨부, 없으면 null) */
+  image_url: string | null;
 };
 
-export const PLACE_COLUMNS = "id, name, category, road_address, address, lat, lng";
+export const PLACE_COLUMNS = "id, name, category, road_address, address, lat, lng, image_url";
 
 export const pickPlace = (row: Place): Place => ({
   id: row.id,
@@ -19,7 +21,25 @@ export const pickPlace = (row: Place): Place => ({
   address: row.address,
   lat: row.lat,
   lng: row.lng,
+  image_url: row.image_url ?? null,
 });
+
+/** 두 좌표 사이 거리(m) */
+export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** 120m / 1.4km / 12km */
+export function formatDistance(m: number) {
+  if (m < 1000) return `${Math.max(10, Math.round(m / 10) * 10)}m`;
+  if (m < 10_000) return `${(m / 1000).toFixed(1)}km`;
+  return `${Math.round(m / 1000)}km`;
+}
 
 /** 카카오맵: 해당 좌표로 길찾기 */
 export const kakaoMapUrl = (p: Place) =>

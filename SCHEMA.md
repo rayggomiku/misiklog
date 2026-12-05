@@ -27,6 +27,7 @@
 | lat | double precision | not null, (lat, lng) 인덱스 |
 | lng | double precision | not null |
 | is_user_created | boolean | 유저가 직접 등록한 식당이면 true (기본 false) |
+| image_url | text | 매장 대표 사진 공개 URL (직접 등록 시 선택, `review-photos/{user_id}/places/...`) |
 | created_by | uuid | `users.id` 참조, 유저 삭제 시 null |
 | created_at | timestamptz | 기본 now() |
 
@@ -39,8 +40,9 @@
 | rating | numeric(2,1) | not null, 0.5 ~ 5.0 |
 | comment | text | |
 | photo_url | text | `review-photos` 버킷의 공개 URL |
-| visited_at | date | not null, 기본 오늘 |
-| visit_count | integer | not null, 기본 1, 1 이상 |
+| visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일) |
+| visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 → 화면 표시 "2026.12.05" / "2026.12" |
+| visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
 | created_at | timestamptz | 기본 now() |
 
 ### bookmarks — 가고 싶은 곳
@@ -69,7 +71,7 @@
 
 - 버킷: `review-photos` (public)
 - 누구나 조회, 로그인 유저만 업로드, 본인이 올린 파일만 삭제 가능
-- 업로드 경로 권장: `{user_id}/{uuid}.jpg`
+- 업로드 경로 **필수**: `{user_id}/{uuid}.jpg` — 첫 폴더가 본인 `auth.uid()`가 아니면 업로드가 거부된다
 
 ## 보안 규칙 (RLS) 요약
 

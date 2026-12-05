@@ -10,9 +10,14 @@ create policy "누구나 음식 사진 조회 가능"
 on storage.objects for select
 using (bucket_id = 'review-photos');
 
+-- 업로드 경로는 반드시 {본인 user_id}/파일명 (다른 사람 폴더에 올리기 방지)
 create policy "로그인 유저만 음식 사진 업로드 가능"
 on storage.objects for insert
-with check (bucket_id = 'review-photos' and auth.role() = 'authenticated');
+with check (
+  bucket_id = 'review-photos'
+  and auth.role() = 'authenticated'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
 
 create policy "본인 음식 사진만 삭제 가능"
 on storage.objects for delete

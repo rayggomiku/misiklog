@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LocateFixed, Plus, Search, Store, X } from "lucide-react";
+import { LocateFixed, Plus, Search, Star, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { createPinElement, type PinKind } from "@/lib/mapPin";
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
-import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
 import AddPlacePanel, { type NewPlaceInput } from "@/components/AddPlacePanel";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
@@ -24,6 +24,25 @@ const ALL_MODE_MAX_LEVEL = 4;
 const NEAREST_COUNT = 50;
 /** 한 번 조회할 때 가져오는 최대 행 수 */
 const FETCH_CAP = 300;
+
+/** 상호명 검색에서 "내 주변"으로 먼저 찾는 범위 (위도 ±0.05° ≈ 5.5km) */
+const SEARCH_NEAR_DEG = 0.05;
+/** 검색 결과 거리 구간(m). 같은 구간 안에서는 공식 별점이 높은 매장을 먼저 보여준다 */
+const DISTANCE_BANDS = [500, 1000, 3000, 10_000, Infinity];
+
+type SearchResult = Place & { distance: number; avg_rating: number | null; reviewer_count: number };
+
+const bandOf = (m: number) => DISTANCE_BANDS.findIndex((limit) => m <= limit);
+
+/** 정렬: ① 거리 구간(가까운 구간 먼저) ② 공식 별점(3명 이상) 높은 순 ③ 거리 */
+function compareSearchResults(a: SearchResult, b: SearchResult) {
+  const band = bandOf(a.distance) - bandOf(b.distance);
+  if (band !== 0) return band;
+  const ra = a.avg_rating === null ? -1 : Number(a.avg_rating);
+  const rb = b.avg_rating === null ? -1 : Number(b.avg_rating);
+  if (ra !== rb) return rb - ra;
+  return a.distance - b.distance;
+}
 
 /** ilike 검색어의 특수문자(%, _) 이스케이프 */
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -60,7 +79,7 @@ export default function MapView() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Place[]>([]);
+  const [results, setResults] = useState<SearchResult[]>([]);
   /** results 가 어떤 검색어의 결과인지 (0건 안내를 정확히 띄우기 위해) */
   const [searchedQuery, setSearchedQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -264,6 +283,18 @@ export default function MapView() {
         place = pickPlace(dup[0]);
         showToast("이미 등록된 매장이 있어 그 매장을 보여드려요");
       } else {
+        // 대표 사진(선택): 본인 폴더 {user_id}/places/... 에 업로드 (storage RLS 규칙)
+        let imageUrl: string | null = null;
+        let imagePath: string | null = null;
+        if (input.photo) {
+          imagePath = `${session.user.id}/places/${crypto.randomUUID()}.jpg`;
+          const { error: uploadError } = await supabase.storage
+            .from("review-photos")
+            .upload(imagePath, input.photo, { contentType: "image/jpeg", upsert: false });
+          if (uploadError) return "사진을 올리지 못했어요. 다시 시도해 주세요.";
+          imageUrl = supabase.storage.from("review-photos").getPublicUrl(imagePath).data.publicUrl;
+        }
+
         const { data, error } = await supabase
           .from("places")
           .insert({
@@ -274,11 +305,15 @@ export default function MapView() {
             lng,
             is_user_created: true,
             created_by: session.user.id,
+            image_url: imageUrl,
           })
           .select(PLACE_COLUMNS)
           .single()
           .overrideTypes<Place, { merge: false }>();
-        if (error || !data) return "등록하지 못했어요. 다시 시도해 주세요.";
+        if (error || !data) {
+          if (imagePath) await supabase.storage.from("review-photos").remove([imagePath]); // 올린 사진 정리
+          return "등록하지 못했어요. 다시 시도해 주세요.";
+        }
         place = pickPlace(data);
         showToast("새 장소를 등록했어요");
       }
@@ -323,13 +358,40 @@ export default function MapView() {
     [showToast]
   );
 
+  /** ?placeId= 로 들어온 경우 그 매장으로 이동해 상세 시트를 연다 (리뷰 저장 직후 등) */
+  const openPlaceFromUrl = useCallback(async () => {
+    const placeId = new URLSearchParams(window.location.search).get("placeId");
+    if (!placeId) return false;
+    // 다시 보여질 때 같은 시트가 또 열리지 않도록 주소에서 지운다
+    window.history.replaceState(null, "", "/");
+    const { data } = await createClient()
+      .from("places")
+      .select(PLACE_COLUMNS)
+      .eq("id", placeId)
+      .maybeSingle()
+      .overrideTypes<Place, { merge: false }>();
+    const map = mapRef.current;
+    const kakao = kakaoRef.current;
+    if (!data || !map || !kakao) return false;
+    setAddingName(null);
+    setSelected(pickPlace(data));
+    map.setLevel(3);
+    map.setCenter(new kakao.LatLng(data.lat, data.lng));
+    return true;
+  }, []);
+
   // 1) 지도 생성
+  // cacheComponents 가 켜져 있어 다른 탭에 갔다 오면 이 화면은 숨겨졌다가 다시 보이고,
+  // 그때마다 이 effect 가 다시 실행된다 → 지도는 한 번만 만들고, 다시 보일 때는 데이터만 새로 고친다.
   useEffect(() => {
     let cancelled = false;
-    loadKakaoMaps()
-      .then(async (kakao) => {
-        if (cancelled || !containerRef.current) return;
-        kakaoRef.current = kakao;
+    (async () => {
+      const kakao = await loadKakaoMaps();
+      if (cancelled || !containerRef.current) return;
+      kakaoRef.current = kakao;
+      const firstTime = !mapRef.current;
+
+      if (firstTime) {
         const map = new kakao.Map(containerRef.current, {
           center: new kakao.LatLng(SEOUL_CITY_HALL.lat, SEOUL_CITY_HALL.lng),
           level: DEFAULT_LEVEL,
@@ -342,19 +404,23 @@ export default function MapView() {
           idleTimerRef.current = setTimeout(refresh, 300);
         });
         kakao.event.addListener(map, "click", () => setSelected(null));
+      } else {
+        mapRef.current!.relayout(); // 숨겨져 있던 동안 크기가 0 이었을 수 있음
+      }
 
-        locate(true);
-        await loadBookmarks();
-        if (!cancelled) refresh();
-      })
-      .catch((e: Error) => !cancelled && setMapError(e.message));
+      const openedFromUrl = await openPlaceFromUrl();
+      if (firstTime && !openedFromUrl) locate(true);
+      await loadBookmarks();
+      if (!cancelled) refresh(); // 방금 쓴 리뷰가 있으면 기록 매장 핀으로 바로 반영
+    })().catch((e: Error) => !cancelled && setMapError(e.message));
 
     return () => {
       cancelled = true;
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast(null);
     };
-  }, [refresh, locate, loadBookmarks]);
+  }, [refresh, locate, loadBookmarks, openPlaceFromUrl]);
 
   // 2) 핀 그리기 (선택한 매장은 목록에 없어도 항상 표시)
   useEffect(() => {
@@ -381,20 +447,62 @@ export default function MapView() {
   }, [places, selected]);
 
   // 3) 상호명 검색: 모드·카테고리와 무관하게 항상 전체 매장에서 (입력 멈춘 뒤 0.3초)
+  //    프랜차이즈처럼 같은 이름이 많아도 내 주변 매장이 빠지지 않도록
+  //    "지도 중심 주변(약 5km)" 검색과 "전체" 검색을 함께 하고, 거리·별점으로 정렬한다.
   useEffect(() => {
     const q = query.trim();
     if (!q) return;
+    let active = true;
     const timer = setTimeout(async () => {
-      const { data } = await createClient()
-        .from("places")
-        .select(PLACE_COLUMNS)
-        .ilike("name", `%${escapeLike(q)}%`)
-        .limit(20)
-        .overrideTypes<Place[], { merge: false }>();
-      setResults(data ?? []);
+      const supabase = createClient();
+      const c = mapRef.current?.getCenter();
+      const center = c ? { lat: c.getLat(), lng: c.getLng() } : SEOUL_CITY_HALL;
+      const pattern = `%${escapeLike(q)}%`;
+      const byName = () => supabase.from("places").select(PLACE_COLUMNS).ilike("name", pattern);
+
+      const [near, all] = await Promise.all([
+        byName()
+          .gte("lat", center.lat - SEARCH_NEAR_DEG)
+          .lte("lat", center.lat + SEARCH_NEAR_DEG)
+          .gte("lng", center.lng - SEARCH_NEAR_DEG * 1.27)
+          .lte("lng", center.lng + SEARCH_NEAR_DEG * 1.27)
+          .limit(100)
+          .overrideTypes<Place[], { merge: false }>(),
+        byName().limit(100).overrideTypes<Place[], { merge: false }>(),
+      ]);
+
+      // 합치고(중복 제거) 가까운 순으로 상위 40개만 별점 조회
+      const merged = new Map<string, Place>();
+      [...(near.data ?? []), ...(all.data ?? [])].forEach((p) => merged.set(p.id, pickPlace(p)));
+      const candidates = [...merged.values()]
+        .map((p) => ({ ...p, distance: distanceMeters(center, p) }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 40);
+
+      const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
+      if (candidates.length > 0) {
+        const { data } = await supabase
+          .from("place_stats")
+          .select("place_id, reviewer_count, avg_rating")
+          .in("place_id", candidates.map((p) => p.id));
+        (data ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+      }
+      if (!active) return;
+
+      const ranked: SearchResult[] = candidates
+        .map((p) => {
+          const s = stats.get(p.id);
+          return { ...p, avg_rating: s?.avg_rating ?? null, reviewer_count: s?.reviewer_count ?? 0 };
+        })
+        .sort(compareSearchResults)
+        .slice(0, 20);
+      setResults(ranked);
       setSearchedQuery(q);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   function changeFilter(next: Filter) {
@@ -504,15 +612,27 @@ export default function MapView() {
               <li key={p.id}>
                 <button
                   type="button"
-                  onClick={() => selectResult(p)}
+                  onClick={() => selectResult(pickPlace(p))}
                   className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-gray-50"
                 >
                   <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-orange-500" />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{p.name}</span>
                     <span className="block truncate text-xs text-gray-400">
                       {p.category} · {p.road_address ?? p.address ?? ""}
                     </span>
+                  </span>
+                  {/* 오른쪽: 거리 + 별점(3명 이상) / 평가 중 */}
+                  <span className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5">
+                    <span className="text-xs font-medium text-gray-600">{formatDistance(p.distance)}</span>
+                    {p.avg_rating !== null ? (
+                      <span className="flex items-center gap-0.5 text-xs font-semibold text-orange-500">
+                        <Star size={11} className="fill-orange-500" />
+                        {Number(p.avg_rating).toFixed(1)}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-gray-400">평가 중</span>
+                    )}
                   </span>
                 </button>
               </li>

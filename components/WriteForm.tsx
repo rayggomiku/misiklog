@@ -1,0 +1,428 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Camera, MapPin, Search, UserRound, X } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import { compressImage } from "@/lib/imageCompress";
+import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import StarRatingInput from "@/components/StarRatingInput";
+
+const PHOTO_BUCKET = "review-photos";
+
+/** 오늘 날짜 (기기 시간대 기준 YYYY-MM-DD) */
+const today = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+type Photo = { blob: Blob; previewUrl: string };
+type LastVisit = { visited_at: string; visited_precision: VisitPrecision };
+
+export default function WriteForm() {
+  const router = useRouter();
+  const [auth, setAuth] = useState<"loading" | "guest" | "ready">("loading");
+  const [userId, setUserId] = useState<string | null>(null);
+
+  const [place, setPlace] = useState<Place | null>(null);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeResults, setPlaceResults] = useState<Place[]>([]);
+
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  // 오늘 날짜는 브라우저에서만 계산 (cacheComponents 사전 렌더링 중 new Date() 금지)
+  const [todayStr, setTodayStr] = useState("");
+  const [visitedAt, setVisitedAt] = useState(""); // YYYY-MM-DD
+  const [monthOnly, setMonthOnly] = useState(false);
+  const [visitedMonth, setVisitedMonth] = useState(""); // YYYY-MM
+  /** 이 매장에 남긴 내 기존 리뷰 수 (null = 아직 조회 전). 방문 횟수는 이 값 + 1 로 자동 고정 */
+  const [previousCount, setPreviousCount] = useState<number | null>(null);
+  const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  /** 매장 선택 → 내 기존 리뷰 수(N)와 마지막 방문일 조회 → N+1 번째 방문으로 자동 고정 */
+  async function choosePlace(next: Place, uid: string) {
+    setPlace(next);
+    setPlaceQuery("");
+    setPlaceResults([]);
+    setPreviousCount(null);
+    setLastVisit(null);
+    const { data, count } = await createClient()
+      .from("reviews")
+      .select("visited_at, visited_precision", { count: "exact" })
+      .eq("user_id", uid)
+      .eq("place_id", next.id)
+      .order("visited_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .overrideTypes<LastVisit[], { merge: false }>();
+    setPreviousCount(count ?? 0);
+    setLastVisit(data?.[0] ?? null);
+  }
+
+  // 화면이 보일 때마다: 로그인 확인 + ?placeId= 로 들어왔으면 그 매장 미리 선택
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (cancelled) return;
+      if (!user) return setAuth("guest");
+      const { data: profile } = await supabase.from("users").select("agreed_terms").eq("id", user.id).maybeSingle();
+      if (profile && !profile.agreed_terms) return router.replace("/onboarding");
+      setUserId(user.id);
+      const now = today();
+      setTodayStr(now);
+      setVisitedAt((v) => v || now);
+      setVisitedMonth((v) => v || now.slice(0, 7));
+      setAuth("ready");
+
+      const placeId = new URLSearchParams(window.location.search).get("placeId");
+      if (!placeId) return;
+      // 다시 보여질 때 작성 중인 내용을 덮어쓰지 않도록 주소에서 지운다
+      window.history.replaceState(null, "", "/write");
+      const { data } = await supabase
+        .from("places")
+        .select(PLACE_COLUMNS)
+        .eq("id", placeId)
+        .maybeSingle()
+        .overrideTypes<Place, { merge: false }>();
+      if (!cancelled && data) choosePlace(pickPlace(data), user.id);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  // 매장 검색 (입력 멈춘 뒤 0.3초)
+  useEffect(() => {
+    const q = placeQuery.trim();
+    if (!q) return;
+    const timer = setTimeout(async () => {
+      const { data } = await createClient()
+        .from("places")
+        .select(PLACE_COLUMNS)
+        .ilike("name", `%${escapeLike(q)}%`)
+        .limit(20)
+        .overrideTypes<Place[], { merge: false }>();
+      setPlaceResults(data ?? []);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [placeQuery]);
+
+  async function onPickPhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      const blob = await compressImage(file);
+      if (photo) URL.revokeObjectURL(photo.previewUrl);
+      setPhoto({ blob, previewUrl: URL.createObjectURL(blob) });
+    } catch {
+      setError("이 사진은 사용할 수 없어요. 다른 사진을 골라 주세요.");
+    } finally {
+      setPhotoBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function removePhoto() {
+    if (photo) URL.revokeObjectURL(photo.previewUrl);
+    setPhoto(null);
+  }
+
+  function resetForm() {
+    removePhoto();
+    setPlace(null);
+    setRating(0);
+    setComment("");
+    const now = today();
+    setVisitedAt(now);
+    setVisitedMonth(now.slice(0, 7));
+    setMonthOnly(false);
+    setPreviousCount(null);
+    setLastVisit(null);
+    setError(null);
+  }
+
+  const visitCount = (previousCount ?? 0) + 1;
+  const thisMonth = todayStr.slice(0, 7);
+  // 미래 날짜/월은 불가 (YYYY-MM(-DD) 문자열은 사전순 비교 = 날짜 비교)
+  const dateValid = monthOnly
+    ? MONTH_PATTERN.test(visitedMonth) && visitedMonth <= thisMonth
+    : /^\d{4}-\d{2}-\d{2}$/.test(visitedAt) && visitedAt <= todayStr;
+  const canSubmit = !!place && previousCount !== null && rating > 0 && dateValid && !saving && !photoBusy;
+
+  async function submit() {
+    if (!canSubmit || !place || !userId) return;
+    setSaving(true);
+    setError(null);
+    const supabase = createClient();
+
+    // 1) 사진 업로드 (선택)
+    let photoUrl: string | null = null;
+    let photoPath: string | null = null;
+    if (photo) {
+      photoPath = `${userId}/${crypto.randomUUID()}.jpg`;
+      const { error: uploadError } = await supabase.storage
+        .from(PHOTO_BUCKET)
+        .upload(photoPath, photo.blob, { contentType: "image/jpeg", upsert: false });
+      if (uploadError) {
+        setError("사진을 올리지 못했어요. 다시 시도해 주세요.");
+        setSaving(false);
+        return;
+      }
+      photoUrl = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(photoPath).data.publicUrl;
+    }
+
+    // 2) 리뷰 저장
+    const { error: insertError } = await supabase.from("reviews").insert({
+      user_id: userId,
+      place_id: place.id,
+      rating,
+      comment: comment.trim() || null,
+      photo_url: photoUrl,
+      visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
+      visited_precision: monthOnly ? "month" : "day",
+      visit_count: visitCount,
+    });
+    if (insertError) {
+      if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
+      setError("기록을 저장하지 못했어요. 다시 시도해 주세요.");
+      setSaving(false);
+      return;
+    }
+
+    // 3) 지도로 이동 → 그 매장 상세 시트가 열리고 기록 매장 핀으로 표시됨
+    const placeId = place.id;
+    resetForm();
+    setSaving(false);
+    router.push(`/?placeId=${placeId}`);
+  }
+
+  if (auth === "loading") return <p className="p-5 text-sm text-gray-400">불러오는 중…</p>;
+
+  if (auth === "guest") {
+    return (
+      <section className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center px-6 text-center">
+        <UserRound size={48} className="text-gray-300" />
+        <h1 className="mt-4 text-lg font-bold">로그인이 필요해요</h1>
+        <p className="mt-2 text-sm text-gray-500">로그인하면 다녀온 맛집을 기록할 수 있어요.</p>
+        <Link
+          href="/login"
+          className="mt-6 flex h-12 w-full max-w-[280px] items-center justify-center rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
+        >
+          로그인하러 가기
+        </Link>
+      </section>
+    );
+  }
+
+  const trimmedQuery = placeQuery.trim();
+
+  return (
+    <section className="px-5 pt-5">
+      <h1 className="text-xl font-bold">기록하기</h1>
+
+      {/* 1. 식당 */}
+      <div className="mt-5">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">어디를 다녀오셨나요?</h2>
+        {place ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3">
+            <MapPin size={18} className="mt-0.5 shrink-0 text-orange-500" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{place.name}</p>
+              <p className="truncate text-xs text-gray-500">
+                {place.category} · {place.road_address ?? place.address ?? ""}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPlace(null)}
+              className="h-9 shrink-0 rounded-lg px-2 text-sm text-gray-600 active:bg-orange-100"
+            >
+              변경
+            </button>
+          </div>
+        ) : null}
+        {/* n번째 방문 (내 기존 리뷰 수 + 1 로 자동 고정) + 마지막 방문일 */}
+        {place && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {previousCount === null ? (
+              <span className="text-xs text-gray-400">방문 기록 확인 중…</span>
+            ) : (
+              <>
+                <span className="rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white">
+                  {visitCount}번째 방문
+                </span>
+                {lastVisit && (
+                  <span className="text-xs text-gray-500">
+                    마지막 방문: {formatVisitDate(lastVisit.visited_at, lastVisit.visited_precision)}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {!place && (
+          <div>
+            <div className="relative">
+              <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+                placeholder="가게 이름으로 검색"
+                className="h-12 w-full rounded-xl border border-gray-300 pl-11 pr-4 text-base outline-none focus:border-orange-500"
+              />
+            </div>
+            {trimmedQuery && placeResults.length > 0 && (
+              <ul className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-gray-200">
+                {placeResults.map((p) => (
+                  <li key={p.id} className="border-b border-gray-100 last:border-0">
+                    <button
+                      type="button"
+                      onClick={() => userId && choosePlace(p, userId)}
+                      className="w-full px-4 py-3 text-left active:bg-gray-50"
+                    >
+                      <span className="block truncate text-sm font-medium">{p.name}</span>
+                      <span className="block truncate text-xs text-gray-400">
+                        {p.category} · {p.road_address ?? p.address ?? ""}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-gray-400">
+              찾는 가게가 없으면 지도 화면의 [+] 버튼으로 직접 등록할 수 있어요.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* 2. 별점 */}
+      <div className="mt-8">
+        <h2 className="mb-3 text-sm font-semibold text-gray-700">별점</h2>
+        <StarRatingInput value={rating} onChange={setRating} />
+      </div>
+
+      {/* 3. 한 줄 평 */}
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">한 줄 평 (선택)</h2>
+        <input
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          maxLength={100}
+          placeholder="어떤 점이 좋았나요?"
+          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
+        />
+        <p className="mt-1 text-right text-xs text-gray-400">{comment.length}/100</p>
+      </div>
+
+      {/* 4. 방문 날짜 (기본 연·월·일, 기억 안 나면 월까지만) */}
+      <div className="mt-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-gray-700">방문 날짜</h2>
+          <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-gray-600">
+            <input
+              type="checkbox"
+              checked={monthOnly}
+              onChange={(e) => {
+                setMonthOnly(e.target.checked);
+                if (e.target.checked && visitedAt) setVisitedMonth(visitedAt.slice(0, 7));
+              }}
+              className="h-5 w-5 accent-orange-500"
+            />
+            월까지만 입력
+          </label>
+        </div>
+        {monthOnly ? (
+          <input
+            key="month"
+            type="month"
+            value={visitedMonth}
+            max={thisMonth || undefined}
+            placeholder="YYYY-MM"
+            onChange={(e) => setVisitedMonth(e.target.value)}
+            className="h-12 w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-orange-500"
+          />
+        ) : (
+          <input
+            key="day"
+            type="date"
+            value={visitedAt}
+            max={todayStr || undefined}
+            onChange={(e) => setVisitedAt(e.target.value)}
+            className="h-12 w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-orange-500"
+          />
+        )}
+        {!dateValid && (monthOnly ? visitedMonth : visitedAt) && (
+          <p className="mt-1 text-xs text-red-500">
+            {monthOnly ? "올바른 연·월(YYYY-MM)을 입력해 주세요. 미래는 선택할 수 없어요." : "미래 날짜는 선택할 수 없어요."}
+          </p>
+        )}
+      </div>
+
+      {/* 5. 사진 */}
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">사진 (선택)</h2>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => onPickPhoto(e.target.files?.[0])}
+        />
+        {photo ? (
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.previewUrl} alt="첨부한 사진" className="h-48 w-full rounded-xl object-cover" />
+            <button
+              type="button"
+              aria-label="사진 빼기"
+              onClick={removePhoto}
+              className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={photoBusy}
+            className="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 text-sm text-gray-500 active:bg-gray-50"
+          >
+            <Camera size={24} />
+            {photoBusy ? "사진 줄이는 중…" : "사진 추가"}
+          </button>
+        )}
+      </div>
+
+      {/* 저장 (하단 탭 바로 위에 고정) */}
+      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-5 mt-8 bg-white px-5 pb-3 pt-2">
+        {error && <p className="mb-2 text-sm text-red-500">{error}</p>}
+        {!place && <p className="mb-2 text-xs text-gray-400">가게를 먼저 선택해 주세요.</p>}
+        {place && rating === 0 && <p className="mb-2 text-xs text-gray-400">별점을 선택해 주세요.</p>}
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!canSubmit}
+          className="h-14 w-full rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600 disabled:bg-gray-200 disabled:text-gray-400"
+        >
+          {saving ? "저장 중…" : "기록 저장하기"}
+        </button>
+      </div>
+    </section>
+  );
+}
