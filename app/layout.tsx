@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "미식로그",
+  title: "스푼마크",
   description: "별점 인플레이션 없는 신뢰도 기반 미식 기록 및 지도 아카이빙",
 };
 

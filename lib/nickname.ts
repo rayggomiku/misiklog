@@ -1,0 +1,31 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export const NICKNAME_RULE = "2~12자, 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.";
+const NICKNAME_PATTERN = /^[가-힣a-zA-Z0-9_]{2,12}$/;
+
+/** 형식이 맞지 않으면 에러 문구, 맞으면 null */
+export function validateNickname(nickname: string): string | null {
+  return NICKNAME_PATTERN.test(nickname) ? null : NICKNAME_RULE;
+}
+
+/** 미식가_xxxx 형태의 랜덤 닉네임 */
+export function generateRandomNickname(length = 4) {
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
+  let suffix = "";
+  for (let i = 0; i < length; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
+  return `미식가_${suffix}`;
+}
+
+/** 다른 유저가 이미 쓰고 있는 닉네임인지 확인 */
+export async function isNicknameTaken(supabase: SupabaseClient, nickname: string, myId: string) {
+  const { count, error } = await supabase
+    .from("users")
+    .select("id", { count: "exact", head: true })
+    .eq("nickname", nickname)
+    .neq("id", myId);
+  if (error) throw error;
+  return (count ?? 0) > 0;
+}
+
+/** unique 제약 위반(닉네임 중복) 에러인지 */
+export const isUniqueViolation = (error: { code?: string } | null) => error?.code === "23505";

@@ -1,4 +1,4 @@
-# misiklog DB 스키마 (Supabase)
+# Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
 > 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql`

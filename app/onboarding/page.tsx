@@ -1,0 +1,158 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { isUniqueViolation } from "@/lib/nickname";
+import NicknameField from "@/components/NicknameField";
+
+const TERMS = [
+  {
+    key: "service",
+    label: "[필수] 이용약관 동의",
+    body: "스푼마크 서비스 이용에 관한 기본 약관입니다. 회원은 타인의 권리를 침해하거나 허위 리뷰를 작성해서는 안 되며, 위반 시 이용이 제한될 수 있습니다.",
+  },
+  {
+    key: "privacy",
+    label: "[필수] 개인정보처리방침 동의",
+    body: "소셜 로그인 식별자, 프로필 이미지, 닉네임, 작성한 리뷰를 서비스 제공 목적으로 수집·이용하며, 회원탈퇴 시 즉시 파기합니다.",
+  },
+] as const;
+
+type TermKey = (typeof TERMS)[number]["key"];
+
+export default function OnboardingPage() {
+  const router = useRouter();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [original, setOriginal] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [verified, setVerified] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState<Record<TermKey, boolean>>({ service: false, privacy: false });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const supabase = createClient();
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return router.replace("/login");
+      const { data } = await supabase.from("users").select("nickname, agreed_terms").eq("id", user.id).maybeSingle();
+      if (data?.agreed_terms) return router.replace("/");
+      setUserId(user.id);
+      setOriginal(data?.nickname ?? "");
+      setNickname(data?.nickname ?? "");
+    })();
+  }, [router]);
+
+  const allAgreed = agreed.service && agreed.privacy;
+  const trimmed = nickname.trim();
+  const nicknameOk = trimmed !== "" && (trimmed === original || trimmed === verified);
+  const canSubmit = allAgreed && nicknameOk && !saving;
+
+  async function submit() {
+    if (!userId || !canSubmit) return;
+    setSaving(true);
+    setError(null);
+    const { error } = await createClient()
+      .from("users")
+      .update({ nickname: trimmed, agreed_terms: true })
+      .eq("id", userId);
+    if (error) {
+      setError(isUniqueViolation(error) ? "그 사이 다른 분이 이 닉네임을 가져갔어요. 다른 닉네임으로 해 주세요." : "저장하지 못했어요. 다시 시도해 주세요.");
+      if (isUniqueViolation(error)) setVerified(null);
+      setSaving(false);
+      return;
+    }
+    router.replace("/");
+    router.refresh();
+  }
+
+  if (!userId) {
+    return <p className="p-5 text-sm text-gray-400">불러오는 중…</p>;
+  }
+
+  return (
+    <section className="flex min-h-[calc(100dvh-4rem)] flex-col px-5 pb-8 pt-10">
+      <h1 className="text-2xl font-bold leading-snug">
+        환영해요!
+        <br />
+        시작하기 전에 확인해 주세요
+      </h1>
+
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">닉네임</h2>
+        <NicknameField
+          userId={userId}
+          value={nickname}
+          onChange={setNickname}
+          original={original}
+          verified={verified}
+          onVerified={setVerified}
+        />
+      </div>
+
+      <div className="mt-8">
+        <h2 className="mb-2 text-sm font-semibold text-gray-700">약관 동의</h2>
+        <button
+          type="button"
+          onClick={() => setAgreed({ service: !allAgreed, privacy: !allAgreed })}
+          className="flex w-full items-center gap-3 rounded-xl bg-gray-50 px-4 py-4 text-left text-base font-semibold active:bg-gray-100"
+        >
+          <CheckIcon on={allAgreed} />
+          전체 동의
+        </button>
+        <ul className="mt-2">
+          {TERMS.map((t) => (
+            <li key={t.key}>
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
+                  <span
+                    role="checkbox"
+                    aria-checked={agreed[t.key]}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setAgreed((a) => ({ ...a, [t.key]: !a[t.key] }));
+                    }}
+                    className="flex flex-1 items-center gap-3 text-sm"
+                  >
+                    <CheckIcon on={agreed[t.key]} />
+                    {t.label}
+                  </span>
+                  <span className="text-xs text-gray-400 underline">보기</span>
+                </summary>
+                <p className="mx-4 mb-3 rounded-lg bg-gray-50 p-3 text-xs leading-relaxed text-gray-500">{t.body}</p>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="mt-auto pt-8">
+        {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
+        {!nicknameOk && trimmed !== "" && (
+          <p className="mb-3 text-xs text-gray-500">닉네임을 바꿨다면 [중복 확인]을 눌러 주세요.</p>
+        )}
+        <button
+          onClick={submit}
+          disabled={!canSubmit}
+          className="h-14 w-full rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600 disabled:bg-gray-200 disabled:text-gray-400"
+        >
+          {saving ? "저장 중…" : "시작하기"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function CheckIcon({ on }: { on: boolean }) {
+  return (
+    <span
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+        on ? "border-orange-500 bg-orange-500 text-white" : "border-gray-300 text-transparent"
+      }`}
+    >
+      <Check size={14} strokeWidth={3} />
+    </span>
+  );
+}

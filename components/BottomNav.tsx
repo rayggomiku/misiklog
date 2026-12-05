@@ -13,6 +13,9 @@ const tabs = [
 export default function BottomNav() {
   const pathname = usePathname();
 
+  // 로그인·온보딩 화면에서는 탭바를 숨긴다
+  if (pathname === "/login" || pathname === "/onboarding") return null;
+
   return (
     <nav className="fixed bottom-0 left-1/2 z-50 w-full max-w-[430px] -translate-x-1/2 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]">
       <ul className="grid h-16 grid-cols-3">

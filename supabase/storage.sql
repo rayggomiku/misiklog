@@ -1,4 +1,4 @@
--- misiklog 3단계: 음식 사진 저장소 (review-photos)
+-- Spoonmark 3단계: 음식 사진 저장소 (review-photos)
 
 -- 음식 사진용 공개 버킷 생성
 insert into storage.buckets (id, name, public)
