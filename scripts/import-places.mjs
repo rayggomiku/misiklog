@@ -1,6 +1,9 @@
-// data/*.csv 를 정제해 Supabase places 테이블에 업로드한다.
-// 실행: node scripts/import-places.mjs            (업로드)
-//       node scripts/import-places.mjs --dry-run  (정제 결과만 확인)
+// 전국 17개 시·도 CSV(소상공인 상가정보 형식 등)를 정제해 Supabase places 테이블에 업로드한다.
+// 실행: node scripts/import-places.mjs                          (data/ 폴더의 CSV 전체 업로드)
+//       node scripts/import-places.mjs data/부산.csv            (지정한 파일만 업로드, 여러 개 가능)
+//       node scripts/import-places.mjs data/부산.csv --dry-run  (정제 결과만 확인, DB 에 쓰지 않음)
+//       --include-cafeteria                                     (구내식당도 포함. 기본은 제외)
+// 같은 이름·같은 위치(소수 5자리 ≈ 1m)의 매장이 DB 에 이미 있으면 건너뛰므로 다시 실행해도 안전하다.
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "csv-parse/sync";
@@ -13,7 +16,11 @@ dotenv.config({ path: ".env.local" });
 
 const DATA_DIR = "data";
 const BATCH_SIZE = 500;
-const DRY_RUN = process.argv.includes("--dry-run");
+const ARGS = process.argv.slice(2);
+const DRY_RUN = ARGS.includes("--dry-run");
+const INCLUDE_CAFETERIA = ARGS.includes("--include-cafeteria");
+/** 인자로 넘긴 CSV 경로들 (없으면 data/ 폴더 전체) */
+const FILE_ARGS = ARGS.filter((a) => !a.startsWith("--"));
 
 // ---------- 좌표계 정의 ----------
 proj4.defs(
@@ -78,6 +85,17 @@ function pick(row, header, names) {
 }
 
 // ---------- 카테고리 표준화 ----------
+// 1) 소상공인 소분류명 → 7개 카테고리 (중분류 '기타 간이' 처럼 섞여 있는 것을 정확히 나눔)
+const SUB = {
+  "김밥/만두/분식": "분식",
+  "빵/도넛": "카페", "떡/한과": "카페", "아이스크림/빙수": "카페", 카페: "카페",
+  피자: "양식", 버거: "양식", "토스트/샌드위치/샐러드": "양식",
+  "파스타/스테이크": "양식", 경양식: "양식", 패밀리레스토랑: "양식",
+  "마라탕/훠궈": "중식", 중국집: "중식",
+  "일식 카레/돈가스/덮밥": "일식", "일식 면 요리": "일식", "일식 회/초밥": "일식",
+  치킨: "기타", 뷔페: "기타",
+};
+// 2) 중분류명 → 7개 카테고리
 const DIRECT = {
   한식: "한식", 중식: "중식", 일식: "일식", 서양식: "양식", 양식: "양식",
   분식: "분식", 비알코올: "카페", 카페: "카페",
@@ -94,8 +112,10 @@ const KEYWORDS = [
 
 function categorize(major, detail) {
   const m = major.trim();
+  const d = detail.trim();
+  if (SUB[d]) return SUB[d];
   if (DIRECT[m]) return DIRECT[m];
-  const text = `${m} ${detail}`;
+  const text = `${m} ${d}`;
   for (const [cat, re] of KEYWORDS) if (re.test(text)) return cat;
   return "기타";
 }
@@ -120,25 +140,35 @@ function toLatLng(xRaw, yRaw) {
 }
 
 // ---------- 파일 처리 ----------
-function processFile(file) {
-  const buf = fs.readFileSync(path.join(DATA_DIR, file));
+/** "상호명 지점명" — 지점명이 비었거나 상호명에 이미 들어 있으면 상호명만 */
+function joinName(baseName, branch) {
+  const squash = (s) => s.replace(/\s+/g, "");
+  const name = branch && !squash(baseName).includes(squash(branch)) ? `${baseName} ${branch}` : baseName;
+  return name.replace(/\s+/g, " ").trim();
+}
+
+function processFile(filePath) {
+  const file = path.basename(filePath);
+  const buf = fs.readFileSync(filePath);
   const { text, encoding } = decodeFile(buf);
   const rows = parse(text, { relax_column_count: true, relax_quotes: true, skip_empty_lines: true });
   const { format, header, records } = toRecords(rows);
 
-  const stats = { file, encoding, format, read: records.length, noName: 0, notSeoul: 0, closed: 0, badCoord: 0, kept: 0 };
+  const stats = { file, encoding, format, read: records.length, noName: 0, cafeteria: 0, closed: 0, badCoord: 0, kept: 0, sido: {} };
   const places = [];
 
   for (const row of records) {
     const baseName = pick(row, header, ["상호명", "사업장명"]);
     const branch = pick(row, header, ["지점명"]);
     if (!baseName) { stats.noName++; continue; }
-    const name = branch ? `${baseName} ${branch}` : baseName;
+    const name = joinName(baseName, branch);
 
     const address = pick(row, header, ["지번주소", "소재지전체주소"]);
     const road = pick(row, header, ["도로명주소", "도로명전체주소"]);
-    const sido = pick(row, header, ["시도명"]);
-    if (!`${sido} ${address} ${road}`.includes("서울")) { stats.notSeoul++; continue; }
+
+    // 구내식당은 일반 손님이 방문하기 어려워 기본 제외 (--include-cafeteria 로 포함)
+    const detail = pick(row, header, ["상권업종소분류명", "표준산업분류명"]);
+    if (!INCLUDE_CAFETERIA && detail.includes("구내식당")) { stats.cafeteria++; continue; }
 
     const status = pick(row, header, ["영업상태명", "상세영업상태명", "영업상태구분코드명"]);
     if (status && (status.includes("폐업") || !status.includes("영업"))) { stats.closed++; continue; }
@@ -149,10 +179,9 @@ function processFile(file) {
     );
     if (!coord) { stats.badCoord++; continue; }
 
-    const category = categorize(
-      pick(row, header, ["상권업종중분류명", "업태구분명", "위생업태명"]),
-      pick(row, header, ["상권업종소분류명", "표준산업분류명"])
-    );
+    const category = categorize(pick(row, header, ["상권업종중분류명", "업태구분명", "위생업태명"]), detail);
+    const sido = pick(row, header, ["시도명"]) || (road || address).split(" ")[0] || "알 수 없음";
+    stats.sido[sido] = (stats.sido[sido] ?? 0) + 1;
 
     places.push({
       name,
@@ -168,12 +197,27 @@ function processFile(file) {
   return { stats, places };
 }
 
-const keyOf = (p) => `${p.name}|${p.lat.toFixed(5)}|${p.lng.toFixed(5)}`;
+/** 중복 판정 키: 공백 제거·소문자 이름 + 좌표 소수 5자리(약 1m) */
+const keyOf = (p) => `${p.name.replace(/\s+/g, "").toLowerCase()}|${Number(p.lat).toFixed(5)}|${Number(p.lng).toFixed(5)}`;
 
-async function loadExistingKeys(supabase) {
+/** 이 파일의 매장들이 놓인 위경도 범위 안의 기존 places 만 불러와 키로 만든다 (전국 데이터를 다 받지 않도록) */
+async function loadExistingKeys(supabase, places) {
   const keys = new Set();
+  if (places.length === 0) return keys;
+  let [minLat, maxLat, minLng, maxLng] = [90, -90, 180, -180];
+  for (const p of places) {
+    minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+    minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
+  }
+  const pad = 0.0001;
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("places").select("name,lat,lng").range(from, from + 999);
+    const { data, error } = await supabase
+      .from("places")
+      .select("id,name,lat,lng")
+      .gte("lat", minLat - pad).lte("lat", maxLat + pad)
+      .gte("lng", minLng - pad).lte("lng", maxLng + pad)
+      .order("id")
+      .range(from, from + 999);
     if (error) throw error;
     data.forEach((p) => keys.add(keyOf(p)));
     if (data.length < 1000) break;
@@ -181,35 +225,53 @@ async function loadExistingKeys(supabase) {
   return keys;
 }
 
+/** 처리할 CSV 목록: 인자로 받은 파일, 없으면 data/ 폴더 전체 */
+function resolveFiles() {
+  if (FILE_ARGS.length > 0) {
+    for (const f of FILE_ARGS) if (!fs.existsSync(f)) throw new Error(`파일을 찾을 수 없습니다: ${f}`);
+    return FILE_ARGS;
+  }
+  return fs
+    .readdirSync(DATA_DIR)
+    .filter((f) => f.toLowerCase().endsWith(".csv"))
+    .map((f) => path.join(DATA_DIR, f));
+}
+
 async function main() {
   // URL 끝에 /rest/v1/ 이 붙어 있어도 프로젝트 주소만 사용
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/rest\/v1\/?$/, "").replace(/\/$/, "");
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!DRY_RUN && (!url || !key)) throw new Error(".env.local 에 NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY 가 필요합니다.");
-  const supabase = DRY_RUN ? null : createClient(url, key, { auth: { persistSession: false } });
+  const secret = process.env.SUPABASE_SECRET_KEY;
+  if (!DRY_RUN && (!url || !secret)) throw new Error(".env.local 에 NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY 가 필요합니다.");
+  // dry-run 은 읽기만 하므로 공개 키로도 중복 확인 가능 (키가 없으면 DB 중복 확인 생략)
+  const readKey = secret ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const supabase = url && readKey ? createClient(url, readKey, { auth: { persistSession: false } }) : null;
+  if (DRY_RUN && !supabase) console.log("※ Supabase 키가 없어 DB 중복 확인은 건너뜁니다.\n");
 
-  // 이미 올라간 식당은 다시 올리지 않음 (재실행·추가 CSV 대비)
-  const seen = DRY_RUN ? new Set() : await loadExistingKeys(supabase);
-  console.log(`기존 places: ${seen.size}건\n`);
-
-  const files = fs.readdirSync(DATA_DIR).filter((f) => f.toLowerCase().endsWith(".csv"));
+  const files = resolveFiles();
   const summary = [];
+  const seen = new Set(); // 이번 실행에서 이미 처리한 매장 (파일 안·파일 간 중복)
 
-  for (const file of files) {
-    console.log(`▶ ${file} 처리 중...`);
-    const { stats, places } = processFile(file);
+  for (const filePath of files) {
+    console.log(`▶ ${filePath} 처리 중...`);
+    const { stats, places } = processFile(filePath);
 
+    const existing = supabase ? await loadExistingKeys(supabase, places) : new Set();
+    stats.existing = existing.size;
+    stats.dbDuplicate = 0;
+    stats.fileDuplicate = 0;
     const fresh = [];
     for (const p of places) {
       const k = keyOf(p);
-      if (seen.has(k)) continue;
+      if (existing.has(k)) { stats.dbDuplicate++; continue; }
+      if (seen.has(k)) { stats.fileDuplicate++; continue; }
       seen.add(k);
       fresh.push(p);
     }
-    stats.duplicate = places.length - fresh.length;
+    stats.fresh = fresh.length;
     stats.uploaded = 0;
     stats.failed = 0;
     stats.categories = fresh.reduce((acc, p) => ((acc[p.category] = (acc[p.category] ?? 0) + 1), acc), {});
+    stats.samples = fresh.filter((_, i) => i % Math.max(1, Math.floor(fresh.length / 8)) === 0).slice(0, 8);
 
     if (!DRY_RUN) {
       for (let i = 0; i < fresh.length; i += BATCH_SIZE) {
@@ -217,7 +279,7 @@ async function main() {
         const { error } = await supabase.from("places").insert(batch);
         if (error) {
           stats.failed += batch.length;
-          console.error(`  배치 ${i / BATCH_SIZE + 1} 실패: ${error.message}`);
+          console.error(`\n  배치 ${i / BATCH_SIZE + 1} 실패: ${error.message}`);
         } else {
           stats.uploaded += batch.length;
         }
@@ -231,15 +293,24 @@ async function main() {
   console.log("\n========== 요약 ==========");
   let total = 0;
   for (const s of summary) {
-    const excluded = s.noName + s.notSeoul + s.closed + s.badCoord + s.duplicate;
-    total += s.uploaded;
+    const excluded = s.noName + s.cafeteria + s.closed + s.badCoord + s.dbDuplicate + s.fileDuplicate;
+    total += DRY_RUN ? s.fresh : s.uploaded;
     console.log(`\n[${s.file}] ${s.encoding} / ${s.format}`);
     console.log(`  읽은 건수: ${s.read}`);
-    console.log(`  제외 건수: ${excluded} (이름없음 ${s.noName}, 서울외 ${s.notSeoul}, 폐업 ${s.closed}, 좌표오류 ${s.badCoord}, 중복 ${s.duplicate})`);
-    console.log(`  업로드 성공: ${s.uploaded}${s.failed ? ` (실패 ${s.failed})` : ""}`);
+    console.log(`  시·도: ${JSON.stringify(s.sido)}`);
+    console.log(
+      `  제외 건수: ${excluded} (이름없음 ${s.noName}, 구내식당 ${s.cafeteria}, 폐업 ${s.closed}, 좌표오류 ${s.badCoord}, ` +
+        `DB에 이미 있음 ${s.dbDuplicate}, 파일 안 중복 ${s.fileDuplicate})`
+    );
+    console.log(`  범위 안 기존 places: ${s.existing}건`);
+    console.log(DRY_RUN ? `  업로드 예정: ${s.fresh}` : `  업로드 성공: ${s.uploaded}${s.failed ? ` (실패 ${s.failed})` : ""}`);
     console.log(`  카테고리: ${JSON.stringify(s.categories)}`);
+    if (DRY_RUN) {
+      console.log("  샘플:");
+      for (const p of s.samples) console.log(`    - [${p.category}] ${p.name} | ${p.road_address ?? p.address} | ${p.lat}, ${p.lng}`);
+    }
   }
-  console.log(`\n총 업로드 성공: ${total}건${DRY_RUN ? " (dry-run: 실제 업로드 안 함)" : ""}`);
+  console.log(`\n총 ${DRY_RUN ? "업로드 예정" : "업로드 성공"}: ${total}건${DRY_RUN ? " (dry-run: 실제 업로드 안 함)" : ""}`);
 }
 
 main().catch((e) => {
