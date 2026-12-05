@@ -20,7 +20,7 @@ export default function RatingGuideDialog({ onClose }: { onClose: () => void }) 
         <ul className="mt-4 divide-y divide-gray-100 rounded-xl border border-gray-100">
           {RATING_GUIDE.map((g) => (
             <li key={g.score} className={`flex items-center gap-3 px-3 py-2.5 ${g.min === 5 ? "bg-orange-50" : ""}`}>
-              <span className="flex w-16 shrink-0 items-center gap-1 text-sm font-bold text-orange-500">
+              <span className="flex w-20 shrink-0 items-center gap-1 whitespace-nowrap text-sm font-bold text-orange-500">
                 <Star size={13} className="fill-orange-500" />
                 {g.score}
               </span>
