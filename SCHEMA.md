@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (메뉴·가격 추가분만 따로: `supabase/menus.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`)
 
 ## 테이블
 
@@ -45,7 +45,10 @@
 | visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
 | recommended_menu | text | 추천 메뉴명 (선택, 최대 30자). place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
 | price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~1.5만원'` / `'1.5~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
+| hall_of_fame_note | text | 명예의 전당 전용 한 줄 평 (최대 40자). comment 와 별개. 5.0점 매장의 **내 최신 리뷰**에 저장 |
 | created_at | timestamptz | 기본 now() |
+
+**5.0점 슬롯(인생 맛집, 최대 5곳)**: 내 리뷰 중 매장별 가장 최근 리뷰(`visited_at` → `created_at` 순)의 rating 이 5.0 인 서로 다른 매장 수. 계산은 `lib/ratingGuide.ts` (DB 제약 없음, 화면에서 관리).
 
 ### place_menus — 매장 메뉴 (유저 직접 등록)
 | 컬럼 | 타입 | 비고 |

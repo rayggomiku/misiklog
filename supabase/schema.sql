@@ -236,3 +236,10 @@ alter table public.reviews add constraint reviews_price_range_check
 alter table public.reviews drop constraint if exists reviews_comment_len;
 alter table public.reviews add constraint reviews_comment_len
   check (comment is null or char_length(comment) <= 500);
+
+-- 12. 명예의 전당 전용 한 줄 평 — 이미 만들어진 DB에서는 supabase/hall_of_fame.sql 을 실행
+-- 5.0점 매장(인생 맛집)에 남기는 나만의 한 줄 평. 일반 리뷰(comment, 500자)와 완전히 별개, 최대 40자
+alter table public.reviews add column if not exists hall_of_fame_note text;
+alter table public.reviews drop constraint if exists reviews_hall_of_fame_note_len;
+alter table public.reviews add constraint reviews_hall_of_fame_note_len
+  check (hall_of_fame_note is null or char_length(hall_of_fame_note) <= 40);

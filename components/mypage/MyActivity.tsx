@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchFollowCounts } from "@/lib/social";
+import { isMissingSchema } from "@/lib/placeMenus";
+import HallOfFame from "@/components/mypage/HallOfFame";
 import type { PlaceLocation } from "@/lib/regions";
 import ConquestMap from "@/components/mypage/ConquestMap";
 import RatingChart from "@/components/mypage/RatingChart";
@@ -24,17 +26,20 @@ export default function MyActivity({ userId }: { userId: string }) {
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
-    Promise.all([
+    const reviewQuery = (columns: string) =>
       supabase
         .from("reviews")
-        .select(
-          "id, place_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at, place:places(id, name, category, address, road_address, lat, lng)",
-        )
+        .select(columns)
         .eq("user_id", userId)
         .order("visited_at", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(1000)
-        .overrideTypes<MyReview[], { merge: false }>(),
+        .overrideTypes<MyReview[], { merge: false }>();
+    const base =
+      "id, place_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at, place:places(id, name, category, address, road_address, lat, lng, image_url)";
+    Promise.all([
+      // hall_of_fame.sql 실행 전이면 한 줄 평 칸 없이 다시 조회 (마이페이지가 깨지지 않도록)
+      reviewQuery(`${base}, hall_of_fame_note`).then((res) => (isMissingSchema(res.error) ? reviewQuery(base) : res)),
       supabase.from("bookmarks").select("id", { count: "exact", head: true }).eq("user_id", userId),
       fetchFollowCounts(supabase, userId).catch((e) => {
         console.error("[MyActivity] 팔로우 수 조회 실패", e);
@@ -124,6 +129,9 @@ export default function MyActivity({ userId }: { userId: string }) {
           </li>
         ))}
       </ul>
+
+      {/* 명예의 전당: 5.0점 인생 맛집 5칸 */}
+      <HallOfFame userId={userId} reviews={reviews} onUpdated={onUpdated} />
 
       <ConquestMap visits={visits} />
       <RatingChart ratings={ratings} />

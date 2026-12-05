@@ -1,16 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** 별점 기준표 (높은 점수부터). 1.5 이하는 한 줄로 묶는다 */
+/** 별점 기준표 (높은 점수부터, 0.5점 단위 10단계) */
 export const RATING_GUIDE: { score: string; min: number; label: string }[] = [
-  { score: "5.0", min: 5, label: "내 인생 맛집 (최대 5곳 한정)" },
-  { score: "4.5", min: 4.5, label: "멀리서도 찾아갈 만한 곳" },
-  { score: "4.0", min: 4, label: "확실한 맛집, 재방문 의사 높음" },
-  { score: "3.5", min: 3.5, label: "꽤 맛있음, 추천할 만함" },
-  { score: "3.0", min: 3, label: "무난하게 괜찮은 곳 (기준점)" },
-  { score: "2.5", min: 2.5, label: "조금 아쉬움" },
-  { score: "2.0", min: 2, label: "별로예요" },
-  { score: "1.5 이하", min: 0.5, label: "재방문 안 함" },
+  { score: "5.0", min: 5, label: "내 5점 슬롯 헌정, 인생 맛집" },
+  { score: "4.5", min: 4.5, label: "5점 줄까 말까 끝까지 고민한 집" },
+  { score: "4.0", min: 4, label: "일부러 시간 내서 찾아갈 엄청난 맛집" },
+  { score: "3.5", min: 3.5, label: "누구 데려가도 칭찬받는 맛집" },
+  { score: "3.0", min: 3, label: "기분 좋게 잘 먹었다! 기본 이상" },
+  { score: "2.5", min: 2.5, label: "평범하지만 조금 아쉬운 곳" },
+  { score: "2.0", min: 2, label: "기대에 못 미쳤어요" },
+  { score: "1.5", min: 1.5, label: "추천하기 어려워요" },
+  { score: "1.0", min: 1, label: "실망스러웠어요" },
+  { score: "0.5", min: 0.5, label: "최악의 경험" },
 ];
+
+/** 기준표 팝업 상단 안내 */
+export const RATING_GUIDE_INTRO =
+  "스푼마크의 3.0점은 '충분히 맛있는 집'이에요. 3.5점이면 맛집, 4.0점이면 엄청난 맛집! 5.0점은 인생 맛집 최대 5곳에만 아껴서 줄 수 있어요.";
 
 /** 선택한 별점에 맞는 한 줄 가이드 (0 = 아직 선택 안 함 → null) */
 export function ratingGuideText(rating: number) {
@@ -79,10 +85,10 @@ export function needsSwap(slots: FiveStarSlots, placeId: string, editingReviewId
 
 /** 5.0점을 골랐을 때 가이드 옆에 붙는 슬롯 안내 */
 export function fiveStarSlotText(slots: FiveStarSlots | null, placeId: string | null, editingReviewId?: string) {
-  if (!slots) return "남은 5점 슬롯 확인 중…";
+  if (!slots) return "남은 슬롯 확인 중…";
   const remaining = Math.max(0, FIVE_STAR_LIMIT - slots.places.length);
   if (placeId && !usesNewSlot(slots, placeId, editingReviewId)) return "이미 쓰고 있는 슬롯이 그대로 유지돼요";
-  if (remaining > 0) return `남은 5점 슬롯 ${remaining}/${FIVE_STAR_LIMIT}`;
+  if (remaining > 0) return `남은 슬롯 ${remaining}/${FIVE_STAR_LIMIT}`;
   return "5곳이 모두 찼어요 · 저장할 때 한 곳을 교체해요";
 }
 

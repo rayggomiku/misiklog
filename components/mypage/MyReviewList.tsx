@@ -32,6 +32,8 @@ export type MyReview = {
   visited_precision: VisitPrecision;
   visit_count: number;
   created_at: string;
+  /** 명예의 전당 전용 한 줄 평 (hall_of_fame.sql 실행 전 DB 에는 없음 → undefined) */
+  hall_of_fame_note?: string | null;
   place: {
     id: string;
     name: string;
@@ -40,6 +42,7 @@ export type MyReview = {
     road_address: string | null;
     lat: number;
     lng: number;
+    image_url?: string | null;
   } | null;
 };
 
