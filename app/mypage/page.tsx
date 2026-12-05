@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { isUniqueViolation } from "@/lib/nickname";
+import { isUniqueViolation, userTag } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
+import MyActivity from "@/components/mypage/MyActivity";
 
 type Profile = { id: string; nickname: string; avatar_url: string | null };
 
@@ -136,7 +137,11 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
           )}
           {!editing && (
             <>
-              <p className="flex-1 truncate text-lg font-semibold">{profile.nickname}</p>
+              {/* 닉네임 + 동명이인 구분 태그 */}
+              <p className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <span className="truncate text-lg font-semibold">{profile.nickname}</span>
+                <span className="shrink-0 text-xs text-gray-400">{userTag(profile.id)}</span>
+              </p>
               <button
                 onClick={() => {
                   setNickname(profile.nickname);
@@ -182,7 +187,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
         )}
       </div>
 
-      <p className="mt-6 text-sm text-gray-400">내 기록과 통계가 들어갈 자리입니다.</p>
+      {/* 9-2단계: 팔로우 · 활동 수치 · 정복 지도 · 취향 분석 · 내 기록 */}
+      <MyActivity userId={profile.id} />
 
       <div className="mt-10 flex flex-col gap-2">
         <button onClick={logout} className="h-12 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50">

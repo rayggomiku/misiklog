@@ -27,3 +27,13 @@ body {
     transform: translateY(0);
   }
 }
+
+/* 정복 지도 드릴다운 시 시·군·구가 서서히 나타나는 애니메이션 (animate-[fade-in_0.3s_ease-out]) */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
