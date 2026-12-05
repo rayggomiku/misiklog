@@ -44,6 +44,12 @@ const SIDO_ALIASES: Record<string, string> = {};
   ] as const
 ).forEach(([code, ...names]) => names.forEach((n) => (SIDO_ALIASES[n] = code)));
 
+/** 시/도 코드 → 두 글자 이름 (서울 · 경기 · 강원 …) */
+const SIDO_SHORT: Record<string, string> = {};
+Object.entries(SIDO_ALIASES).forEach(([name, code]) => {
+  if (name.length === 2) SIDO_SHORT[code] = name;
+});
+
 /** "경기 수원시 영통구 ..." → { sido: "31", keys: ["수원시영통구", "수원시"] } (앞쪽 후보부터 시도) */
 function parseAddress(address: string | null) {
   if (!address) return null;
@@ -55,6 +61,26 @@ function parseAddress(address: string | null) {
   if (t1 && t2 && /시$/.test(t1) && /구$/.test(t2)) keys.push(t1 + t2); // 일반구가 있는 시 (예: 수원시 영통구)
   if (t1 && /[시군구]$/.test(t1)) keys.push(t1);
   return { sido, keys };
+}
+
+/**
+ * 지도 경계 데이터 없이 주소 글자만으로 판정하는 가벼운 지역 정보 (입맛 분석 · 뱃지 집계용).
+ * "서울특별시 성북구 …" → { sido: "11", sidoName: "서울", sigunguKey: "11:성북구", label: "서울 성북구" }
+ */
+export function regionTextOf(place: { address: string | null; road_address: string | null }) {
+  for (const address of [place.road_address, place.address]) {
+    const parsed = parseAddress(address);
+    if (!parsed) continue;
+    const sidoName = SIDO_SHORT[parsed.sido] ?? "";
+    const sigungu = parsed.keys[0] ?? null;
+    return {
+      sido: parsed.sido,
+      sidoName,
+      sigunguKey: sigungu ? `${parsed.sido}:${sigungu}` : null,
+      label: sigungu ? `${sidoName} ${sigungu}` : sidoName,
+    };
+  }
+  return null;
 }
 
 /** 경계 데이터에서 만든 조회표: (시/도, 이름) → 시/군/구 코드 */

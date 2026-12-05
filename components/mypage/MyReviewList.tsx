@@ -36,6 +36,9 @@ export type MyReview = {
   hall_of_fame_note?: string | null;
   /** 명예의 전당에 보여줄 사진 (직접 고른 것) */
   hall_of_fame_photo_url?: string | null;
+  /** 입맛 분석용 (menus.sql 실행 전 DB 에는 없음) */
+  recommended_menu?: string | null;
+  price_range?: string | null;
   place: {
     id: string;
     name: string;

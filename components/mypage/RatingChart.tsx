@@ -24,24 +24,24 @@ export default function RatingChart({ ratings }: { ratings: number[] }) {
   return (
     <div className="rounded-2xl border border-gray-200 p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-base font-bold">내 취향 분석</h2>
-        {total > 0 && <span className="text-xs text-gray-400">기록 {total}개 기준</span>}
+        <h2 className="text-base font-bold">별점 분포</h2>
       </div>
 
-      {/* 요약 카드 */}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <div className="min-w-0 rounded-xl bg-orange-50 px-3.5 py-3">
-          <p className="text-xs text-gray-500">내 평균 별점</p>
-          <p className="mt-1 whitespace-nowrap">
-            <span className="text-2xl font-bold tabular-nums text-orange-600">{average === null ? "-" : average.toFixed(2)}</span>
-            {average !== null && <span className="ml-1 text-xs text-gray-400">/ 5</span>}
-          </p>
+      {/* 요약: 평균 · 개수 · 많이 준 별점 */}
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="min-w-0 rounded-xl bg-orange-50 px-2 py-3 text-center">
+          <p className="text-[11px] text-gray-500">평균 별점</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-orange-600">{average === null ? "-" : average.toFixed(2)}</p>
         </div>
-        <div className="min-w-0 rounded-xl bg-orange-50 px-3.5 py-3">
-          <p className="text-xs text-gray-500">가장 많이 준 별점</p>
+        <div className="min-w-0 rounded-xl bg-orange-50 px-2 py-3 text-center">
+          <p className="text-[11px] text-gray-500">별점 개수</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-orange-600">{total}</p>
+        </div>
+        <div className="min-w-0 rounded-xl bg-orange-50 px-2 py-3 text-center">
+          <p className="text-[11px] text-gray-500">많이 준 별점</p>
           <p className="mt-1 whitespace-nowrap">
-            <span className="text-2xl font-bold tabular-nums text-orange-600">{mode === null ? "-" : mode.toFixed(1)}</span>
-            {mode !== null && <span className="ml-1 text-xs text-gray-400">{maxCount}번</span>}
+            <span className="text-xl font-bold tabular-nums text-orange-600">{mode === null ? "-" : mode.toFixed(1)}</span>
+            {mode !== null && <span className="ml-0.5 text-[11px] text-gray-400">{maxCount}번</span>}
           </p>
         </div>
       </div>

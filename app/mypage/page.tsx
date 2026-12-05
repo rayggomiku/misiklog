@@ -8,8 +8,17 @@ import { createClient } from "@/lib/supabase/client";
 import { isUniqueViolation, userTag } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
+import EquippedBadge from "@/components/EquippedBadge";
+import { isMissingSchema } from "@/lib/placeMenus";
 
-type Profile = { id: string; nickname: string; avatar_url: string | null };
+type Profile = { id: string; nickname: string; avatar_url: string | null; equipped_badge: string | null };
+type ProfileRow = {
+  id: string;
+  nickname: string | null;
+  avatar_url: string | null;
+  agreed_terms: boolean;
+  equipped_badge?: string | null;
+};
 
 export default function MyPage() {
   const router = useRouter();
@@ -22,15 +31,21 @@ export default function MyPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return setStatus("guest");
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, nickname, avatar_url, agreed_terms")
-        .eq("id", user.id)
-        .maybeSingle();
+      const query = (columns: string) =>
+        supabase.from("users").select(columns).eq("id", user.id).maybeSingle<ProfileRow>();
+      // badges.sql 실행 전이면 장착 칸 없이 다시 조회
+      let res = await query("id, nickname, avatar_url, agreed_terms, equipped_badge");
+      if (isMissingSchema(res.error)) res = await query("id, nickname, avatar_url, agreed_terms");
+      const { data, error } = res;
       // 조회 실패는 "신규 유저"가 아니므로 온보딩으로 보내지 않고 다시 시도하게 한다
       if (error) return setStatus("error");
       if (!data || !data.agreed_terms) return router.replace("/onboarding");
-      setProfile({ id: data.id, nickname: data.nickname ?? "", avatar_url: data.avatar_url });
+      setProfile({
+        id: data.id,
+        nickname: data.nickname ?? "",
+        avatar_url: data.avatar_url,
+        equipped_badge: data.equipped_badge ?? null,
+      });
       setStatus("member");
     })();
   }, [router, reloadKey]);
@@ -101,6 +116,19 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     setEditing(false);
   }
 
+  /** 대표 칭호·뱃지 장착 / 해제 (null = 해제). 실패하면 안내 문구를 돌려준다 */
+  async function equip(value: string | null): Promise<string | null> {
+    const { error } = await createClient().from("users").update({ equipped_badge: value }).eq("id", profile.id);
+    if (error) {
+      console.error("[MyPage] 장착 저장 실패", error);
+      return isMissingSchema(error)
+        ? "DB 업데이트(supabase/badges.sql) 후 사용할 수 있어요."
+        : "저장하지 못했어요. 다시 시도해 주세요.";
+    }
+    onProfileChange({ ...profile, equipped_badge: value });
+    return null;
+  }
+
   async function logout() {
     await createClient().auth.signOut();
     router.replace("/");
@@ -125,23 +153,26 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     <section className="p-5">
       <h1 className="text-xl font-bold">마이페이지</h1>
 
-      <div className="mt-6 rounded-2xl border border-gray-200 p-5">
+      <div className="mt-5">
         <div className="flex items-center gap-4">
           {profile.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.avatar_url} alt="" className="h-14 w-14 rounded-full object-cover" />
+            <img src={profile.avatar_url} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />
           ) : (
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gray-100">
+            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gray-100">
               <UserRound className="text-gray-400" />
             </span>
           )}
           {!editing && (
             <>
-              {/* 닉네임 + 동명이인 구분 태그 */}
-              <p className="flex min-w-0 flex-1 items-baseline gap-1.5">
-                <span className="truncate text-lg font-semibold">{profile.nickname}</span>
-                <span className="shrink-0 text-xs text-gray-400">{userTag(profile.id)}</span>
-              </p>
+              {/* 굵은 닉네임 + 장착한 칭호·뱃지 / 아랫줄에 동명이인 구분 태그 */}
+              <div className="min-w-0 flex-1">
+                <p className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-xl font-extrabold">{profile.nickname}</span>
+                  <EquippedBadge value={profile.equipped_badge} />
+                </p>
+                <p className="mt-0.5 text-xs text-gray-400">{userTag(profile.id)}</p>
+              </div>
               <button
                 onClick={() => {
                   setNickname(profile.nickname);
@@ -187,8 +218,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
         )}
       </div>
 
-      {/* 9-2단계: 팔로우 · 활동 수치 · 정복 지도 · 취향 분석 · 내 기록 */}
-      <MyActivity userId={profile.id} />
+      {/* 팔로워·팔로잉 / 핵심 지표 / [홈]·[나의 기록]·[입맛 분석]·[뱃지] 탭 */}
+      <MyActivity userId={profile.id} equipped={profile.equipped_badge} onEquip={equip} />
 
       <div className="mt-10 flex flex-col gap-2">
         <button onClick={logout} className="h-12 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50">

@@ -247,3 +247,11 @@ alter table public.reviews add constraint reviews_hall_of_fame_note_len
 -- 명예의 전당에 보여줄 사진 (직접 고른 것): 내 리뷰 사진 URL 또는
 -- 갤러리에서 올린 review-photos 버킷 {user_id}/hall-of-fame/... 공개 URL
 alter table public.reviews add column if not exists hall_of_fame_photo_url text;
+
+-- 13. 대표 칭호 / 히든 뱃지 장착 — 이미 만들어진 DB에서는 supabase/badges.sql 을 실행
+-- 이름 옆에 다는 대표 항목 1개: 히든 뱃지 'badge:<id>' / 활동 칭호 'title:<id>' / 미장착 null
+-- (수정 권한은 기존 "본인 프로필만 수정 가능" 정책이 그대로 적용)
+alter table public.users add column if not exists equipped_badge text;
+alter table public.users drop constraint if exists users_equipped_badge_format;
+alter table public.users add constraint users_equipped_badge_format
+  check (equipped_badge is null or equipped_badge ~ '^(badge|title):[a-z0-9_]{1,40}$');

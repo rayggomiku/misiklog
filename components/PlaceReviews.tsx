@@ -8,7 +8,8 @@ import { userTag } from "@/lib/nickname";
 import { fetchFollowingIds, fetchReviewLikes, setFollow, setReviewLike } from "@/lib/social";
 import FollowButton from "@/components/FollowButton";
 import { UserAvatar } from "@/components/UserListItem";
-import { isMissingSchema } from "@/lib/placeMenus";
+import { withOptionalColumns } from "@/lib/optionalColumns";
+import EquippedBadge from "@/components/EquippedBadge";
 
 type Review = {
   id: string;
@@ -22,11 +23,18 @@ type Review = {
   /** menus.sql 실행 전 DB 에는 없음 → undefined */
   recommended_menu?: string | null;
   price_range?: string | null;
-  user: { nickname: string | null; avatar_url: string | null } | null;
+  user: { nickname: string | null; avatar_url: string | null; equipped_badge?: string | null } | null;
 };
 
-const BASE_COLUMNS =
-  "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, user:users!reviews_user_id_fkey(nickname, avatar_url)";
+/** 새 SQL 실행 전 DB 에는 없을 수 있는 칸들 (없으면 빼고 다시 조회) */
+const OPTIONAL = ["recommended_menu", "price_range", "equipped_badge"];
+const columnsFor = (enabled: string[]) =>
+  [
+    "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count",
+    ...enabled.filter((c) => c !== "equipped_badge"),
+    // 작성자 + 이름 옆 대표 칭호·뱃지
+    `user:users!reviews_user_id_fkey(nickname, avatar_url${enabled.includes("equipped_badge") ? ", equipped_badge" : ""})`,
+  ].join(", ");
 
 /**
  * 매장 리뷰 목록 (지도 요약 시트 · 가게 상세 페이지 공용).
@@ -77,11 +85,8 @@ export default function PlaceReviews({
         .order("created_at", { ascending: false })
         .limit(limit)
         .overrideTypes<Review[], { merge: false }>();
-    const loadReviews = async () => {
-      const res = await query(`${BASE_COLUMNS}, recommended_menu, price_range`);
-      // menus.sql 실행 전이면 새 컬럼 없이 다시 조회 (기존 화면이 깨지지 않도록)
-      return isMissingSchema(res.error) ? query(BASE_COLUMNS) : res;
-    };
+    // menus.sql · badges.sql 실행 전이면 없는 칸만 빼고 다시 조회 (기존 화면이 깨지지 않도록)
+    const loadReviews = () => withOptionalColumns(OPTIONAL, (enabled) => query(columnsFor(enabled)));
     Promise.all([supabase.auth.getSession(), loadReviews()]).then(([sessionRes, reviewsRes]) => {
       if (cancelled) return;
       // supabase-js 는 실패해도 throw 하지 않으므로 원인을 콘솔에 직접 남긴다
@@ -238,6 +243,7 @@ export default function PlaceReviews({
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1">
                       <span className="truncate text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
+                      <EquippedBadge value={r.user?.equipped_badge} size="sm" />
                       <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
                       {isFriend && (
                         <span className="shrink-0 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
