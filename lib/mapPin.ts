@@ -28,13 +28,82 @@ const GLYPHS = {
   none: "",
 };
 
-export function createPinElement(kind: PinKind, selected: boolean, name: string, onClick: () => void) {
-  const style = PIN_STYLES[selected ? "selected" : kind];
-  const height = Math.round(style.width * (32 / 24));
+// ───────── 점수 알약 핀 (꼬리 달린 말풍선) ─────────
 
+/** 점수 핀: 공식 별점(3명 이상) 또는 공식 별점 전 '내 별점' */
+export type PinScore = { kind: "official"; rating: number } | { kind: "mine"; rating: number };
+
+/** 공식 별점 이 점수 이상은 최상위 맛집(다크 차콜)으로 강조 */
+export const TOP_RATING = 4.0;
+
+type PillStyle = { bg: string; border: string; text: string; star: string };
+const PILL_STYLES = {
+  top: { bg: "#1F2937", border: "#ffffff", text: "#ffffff", star: BRAND }, // 공식 4.0 이상
+  official: { bg: BRAND, border: "#ffffff", text: "#ffffff", star: "#ffffff" }, // 공식 4.0 미만
+  mine: { bg: "#ffffff", border: BRAND, text: "#ea580c", star: BRAND }, // 공식 전 · 내 별점
+} satisfies Record<string, PillStyle>;
+
+/** 겹칠 때 위에 보일 순서 (선택 핀 > 점수 핀 > 물방울 핀) — CustomOverlay zIndex 로 쓴다 */
+export function pinZIndex(kind: PinKind, score: PinScore | undefined, selected: boolean) {
+  if (selected) return 100;
+  if (score?.kind === "official") return score.rating >= TOP_RATING ? 40 : 30;
+  if (score?.kind === "mine") return 20;
+  return kind === "general" ? 1 : 2;
+}
+
+function createScorePill(score: PinScore, selected: boolean) {
+  const style =
+    score.kind === "mine" ? PILL_STYLES.mine : score.rating >= TOP_RATING ? PILL_STYLES.top : PILL_STYLES.official;
+  const wrap = document.createElement("span");
+  wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3));${
+    selected ? "transform:scale(1.18);transform-origin:50% 100%;" : ""
+  }`;
+
+  const pill = document.createElement("span");
+  pill.style.cssText = `display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 8px;border-radius:9999px;white-space:nowrap;font-size:12px;font-weight:700;line-height:1;letter-spacing:-0.01em;background:${style.bg};color:${style.text};border:2px solid ${style.border};${
+    selected ? `box-shadow:0 0 0 2px ${ACCENT};` : ""
+  }`;
+  if (score.kind === "mine") {
+    const mine = document.createElement("span");
+    mine.textContent = "내";
+    mine.style.cssText = "font-size:11px;font-weight:600;margin-right:1px;";
+    pill.append(mine);
+  }
+  const star = document.createElement("span");
+  star.textContent = "★";
+  star.style.color = style.star;
+  const value = document.createElement("span");
+  value.textContent = score.rating.toFixed(1);
+  pill.append(star, value);
+
+  // 아래쪽 작은 꼬리: 끝이 좌표를 가리킨다 (yAnchor 1)
+  const tail = document.createElement("span");
+  tail.style.cssText = "display:block;margin-top:-2px;";
+  tail.innerHTML = `<svg width="14" height="8" viewBox="0 0 14 8" aria-hidden="true">
+    <path d="M1 0L7 7L13 0" fill="${style.bg}" stroke="${style.border}" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="1" y="0" width="12" height="1.6" fill="${style.bg}"/>
+  </svg>`;
+  wrap.append(pill, tail);
+  return wrap;
+}
+
+/**
+ * 지도 핀 DOM. score 가 있으면 점수 알약 핀, 없으면 기존 물방울 핀.
+ * selected 이면 크게 + 위쪽에 상호명 라벨.
+ */
+export function createPinElement(
+  kind: PinKind,
+  selected: boolean,
+  name: string,
+  onClick: () => void,
+  score?: PinScore,
+) {
   const el = document.createElement("button");
   el.type = "button";
-  el.setAttribute("aria-label", name);
+  el.setAttribute(
+    "aria-label",
+    score ? `${name} ${score.kind === "mine" ? "내 별점" : "별점"} ${score.rating.toFixed(1)}` : name,
+  );
   el.className = "flex flex-col items-center";
   el.onclick = (e) => {
     e.stopPropagation();
@@ -46,9 +115,17 @@ export function createPinElement(kind: PinKind, selected: boolean, name: string,
     label.className =
       "mb-1 max-w-[160px] truncate rounded-full bg-white px-3 py-1 text-xs font-semibold text-gray-900 shadow-md";
     label.textContent = name;
+    if (score) label.style.marginBottom = "8px"; // 커진 알약과 겹치지 않게
     el.append(label);
   }
 
+  if (score) {
+    el.append(createScorePill(score, selected));
+    return el;
+  }
+
+  const style = PIN_STYLES[selected ? "selected" : kind];
+  const height = Math.round(style.width * (32 / 24));
   const pin = document.createElement("span");
   pin.style.display = "block";
   pin.style.filter = "drop-shadow(0 2px 2px rgba(0,0,0,0.35))";

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LocateFixed, Plus, Search, Star, Store, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
-import { createPinElement, type PinKind } from "@/lib/mapPin";
+import { createPinElement, pinZIndex, type PinKind, type PinScore } from "@/lib/mapPin";
+import { fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
@@ -69,11 +70,15 @@ export default function MapView() {
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  /** 로그인 유저 id ('내 별점' 핀 계산용, loadBookmarks 에서 갱신) */
+  const myIdRef = useRef<string | null>(null);
 
   const [mapError, setMapError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("records");
   const [filter, setFilter] = useState<Filter>("전체");
   const [places, setPlaces] = useState<MapPlace[]>([]);
+  /** 핀 점수 (공식 별점 / 내 별점) — 화면 중심 가까운 매장 최대 50개만 계산 */
+  const [scores, setScores] = useState<Map<string, PinScore>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [tooFar, setTooFar] = useState(false);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -179,9 +184,17 @@ export default function MapView() {
       } else {
         next = await fetchRecords(view);
       }
+      if (requestId !== requestIdRef.current) return;
+
+      // 핀 점수: place_stats 뷰 전체 대신, 화면 중심에서 가까운 매장 최대 50개의 리뷰만 받아 계산
+      const center = { lat: (view.minLat + view.maxLat) / 2, lng: (view.minLng + view.maxLng) / 2 };
+      const scoreIds = nearest(next, center, SCORE_LOOKUP_LIMIT).map((p) => p.id);
+      const nextScores = await fetchPinScores(createClient(), scoreIds, myIdRef.current);
+
       if (requestId !== requestIdRef.current) return; // 더 최신 요청이 있으면 버림
       setTooFar(false);
       setPlaces(next);
+      setScores(nextScores);
       setLoaded(true);
     } catch {
       if (requestId === requestIdRef.current) showToast("매장을 불러오지 못했어요.");
@@ -192,6 +205,7 @@ export default function MapView() {
   const loadBookmarks = useCallback(async () => {
     const supabase = createClient();
     const { data: { session } } = await supabase.auth.getSession();
+    myIdRef.current = session?.user.id ?? null;
     if (!session) {
       bookmarksRef.current = [];
       setBookmarkIds(new Set());
@@ -487,17 +501,19 @@ export default function MapView() {
 
     overlaysRef.current = list.map((place) => {
       const isSelected = place.id === selected?.id;
+      const score = scores.get(place.id);
       const overlay = new kakao.CustomOverlay({
         position: new kakao.LatLng(place.lat, place.lng),
-        content: createPinElement(place.kind, isSelected, place.name, () => setSelected(place)),
+        content: createPinElement(place.kind, isSelected, place.name, () => setSelected(place), score),
         yAnchor: 1,
-        zIndex: isSelected ? 10 : place.kind === "general" ? 1 : 2,
+        // 선택 핀 > 점수 알약 핀(공식 4.0↑ > 공식 > 내 별점) > 물방울 핀
+        zIndex: pinZIndex(place.kind, score, isSelected),
         clickable: true,
       });
       overlay.setMap(map);
       return overlay;
     });
-  }, [places, selected]);
+  }, [places, selected, scores]);
 
   // 3) 상호명 검색: 모드·카테고리와 무관하게 항상 전체 매장에서 (입력 멈춘 뒤 0.3초)
   //    프랜차이즈처럼 같은 이름이 많아도 내 주변 매장이 빠지지 않도록
