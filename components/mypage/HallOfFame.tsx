@@ -1,23 +1,32 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Crown, Plus, Trophy, UtensilsCrossed, X } from "lucide-react";
+import { Camera, Check, ChevronRight, Crown, ImagePlus, Plus, Trophy, UtensilsCrossed, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { compressImage } from "@/lib/imageCompress";
 import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 
 /** 명예의 전당 전용 한 줄 평 최대 글자 수 (DB 제약과 같음) */
 const NOTE_MAX = 40;
+const PHOTO_BUCKET = "review-photos";
+/** 갤러리에서 올린 명예의 전당 사진 폴더 ({user_id}/hall-of-fame/...) */
+const HOF_FOLDER = "hall-of-fame";
 
 type Entry = {
   placeId: string;
   name: string;
   category: string;
   region: string;
+  /** 화면에 보일 사진: 직접 고른 것 → 매장 사진 → 내 리뷰 사진 */
   photo: string | null;
-  /** 이 매장에 남긴 내 최신 리뷰 = 5.0점 리뷰 (한 줄 평은 여기에 저장) */
+  /** 직접 고른 사진 (없으면 null = 자동) */
+  chosenPhoto: string | null;
+  /** 고를 수 있는 사진: 이 매장에 올린 내 리뷰 사진들 + 매장 대표 사진 */
+  candidates: string[];
+  /** 이 매장에 남긴 내 최신 리뷰 = 5.0점 리뷰 (한 줄 평 · 사진은 여기에 저장) */
   latest: MyReview;
   note: string | null;
 };
@@ -30,10 +39,20 @@ function regionOf(address: string | null | undefined) {
   return [shortSido, sigungu].filter(Boolean).join(" ");
 }
 
+/** 공개 URL → 버킷 안 경로. 내가 갤러리에서 올린 명예의 전당 사진일 때만 돌려준다 (교체 시 정리용) */
+function hofPathOf(url: string | null, userId: string) {
+  if (!url) return null;
+  const marker = `/${PHOTO_BUCKET}/`;
+  const at = url.indexOf(marker);
+  if (at < 0) return null;
+  const path = decodeURIComponent(url.slice(at + marker.length).split("?")[0]);
+  return path.startsWith(`${userId}/${HOF_FOLDER}/`) ? path : null;
+}
+
 /**
  * 내 리뷰(최신 방문순)에서 명예의 전당 목록을 만든다.
  * 매장마다 가장 최근 리뷰 1개만 보고 5.0점이면 등록 (lib/ratingGuide 의 5점 슬롯과 같은 기준).
- * 한 줄 평은 최신 리뷰 것 → 없으면 같은 매장 예전 리뷰에 남긴 것을 이어서 보여준다.
+ * 한 줄 평 · 고른 사진은 최신 리뷰 것 → 없으면 같은 매장 예전 리뷰에 남긴 것을 이어서 보여준다.
  */
 function buildEntries(reviews: MyReview[]): Entry[] {
   const byPlace = new Map<string, MyReview[]>();
@@ -46,12 +65,19 @@ function buildEntries(reviews: MyReview[]): Entry[] {
   for (const [placeId, list] of byPlace) {
     const latest = list[0];
     if (Number(latest.rating) !== 5) continue;
+    const reviewPhotos = list.flatMap((r) => (r.photo_url ? [r.photo_url] : []));
+    const placePhoto = latest.place?.image_url ?? null;
+    const chosenPhoto =
+      latest.hall_of_fame_photo_url ?? list.find((r) => r.hall_of_fame_photo_url)?.hall_of_fame_photo_url ?? null;
     entries.push({
       placeId,
       name: latest.place?.name ?? "삭제된 식당",
       category: latest.place?.category ?? "",
       region: regionOf(latest.place?.road_address ?? latest.place?.address),
-      photo: latest.place?.image_url ?? list.find((r) => r.photo_url)?.photo_url ?? null,
+      photo: chosenPhoto ?? placePhoto ?? reviewPhotos[0] ?? null,
+      chosenPhoto,
+      // 지금 고른 사진(갤러리에서 올린 것 포함)을 맨 앞에
+      candidates: [...new Set([...(chosenPhoto ? [chosenPhoto] : []), ...reviewPhotos, ...(placePhoto ? [placePhoto] : [])])],
       latest,
       note: latest.hall_of_fame_note ?? list.find((r) => r.hall_of_fame_note)?.hall_of_fame_note ?? null,
     });
@@ -131,7 +157,7 @@ function Thumb({ photo, className }: { photo: string | null; className: string }
   );
 }
 
-/** [더보기] 전체 화면 시트: 바 리스트 + 전용 한 줄 평 작성·수정 */
+/** [더보기] 전체 화면 시트: 바 리스트 + 전용 한 줄 평 · 사진 바꾸기 */
 function HallOfFameSheet({
   userId,
   entries,
@@ -169,7 +195,7 @@ function HallOfFameSheet({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4">
         <p className="mb-4 text-xs leading-relaxed text-gray-500">
-          5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 각 맛집에 나만의 한 줄 평(40자)을 남겨 보세요.
+          5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요.
         </p>
         {entries.length === 0 ? (
           <div className="flex flex-col items-center rounded-2xl bg-gray-50 px-4 py-12 text-center">
@@ -204,6 +230,7 @@ function EntryBar({
   const [draft, setDraft] = useState(entry.note ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
 
   function startEdit() {
     setDraft(entry.note ?? "");
@@ -242,8 +269,19 @@ function EntryBar({
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-500 text-sm font-bold text-white">
           {rank}
         </span>
-        <Link href={`/places/${entry.placeId}`} className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70">
-          <Thumb photo={entry.photo} className="h-14 w-14 shrink-0 rounded-xl" />
+        {/* 사진: 누르면 사진 바꾸기 */}
+        <button
+          type="button"
+          onClick={() => setPickingPhoto(true)}
+          aria-label={`${entry.name} 사진 바꾸기`}
+          className="relative shrink-0 active:opacity-80"
+        >
+          <Thumb photo={entry.photo} className="h-14 w-14 rounded-xl" />
+          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-gray-900 text-white">
+            <Camera size={12} />
+          </span>
+        </button>
+        <Link href={`/places/${entry.placeId}`} className="flex min-w-0 flex-1 items-center gap-2 active:opacity-70">
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-bold text-gray-900">{entry.name}</p>
             {meta && <p className="mt-0.5 truncate text-xs text-gray-500">{meta}</p>}
@@ -310,6 +348,167 @@ function EntryBar({
           </button>
         )}
       </div>
+
+      {pickingPhoto && (
+        <PhotoPicker entry={entry} userId={userId} onUpdated={onUpdated} onClose={() => setPickingPhoto(false)} />
+      )}
     </li>
+  );
+}
+
+/**
+ * 명예의 전당 사진 고르기: 갤러리에서 새로 올리기 / 이 매장에 올린 내 리뷰 사진 · 매장 사진 중 선택 / 자동으로 되돌리기.
+ * 고른 사진 URL 은 이 매장의 내 최신 리뷰(hall_of_fame_photo_url)에 저장한다.
+ */
+function PhotoPicker({
+  entry,
+  userId,
+  onUpdated,
+  onClose,
+}: {
+  entry: Entry;
+  userId: string;
+  onUpdated: (review: MyReview) => void;
+  onClose: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null); // 진행 중 안내 문구
+  const [error, setError] = useState<string | null>(null);
+
+  /** 고른 사진 저장. 예전에 갤러리에서 올린 사진이었다면 저장 후 정리한다 */
+  async function apply(url: string | null) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("reviews")
+      .update({ hall_of_fame_photo_url: url })
+      .eq("id", entry.latest.id)
+      .eq("user_id", userId);
+    if (error) {
+      console.error("[HallOfFame] 사진 저장 실패", error);
+      setError(isMissingSchema(error) ? "사진 바꾸기 기능이 아직 준비 중이에요. (DB 업데이트 필요)" : "저장하지 못했어요. 다시 시도해 주세요.");
+      return false;
+    }
+    const oldPath = hofPathOf(entry.chosenPhoto, userId);
+    if (oldPath && entry.chosenPhoto !== url) {
+      const { error: removeError } = await supabase.storage.from(PHOTO_BUCKET).remove([oldPath]);
+      if (removeError) console.error("[HallOfFame] 예전 사진 정리 실패", removeError);
+    }
+    onUpdated({ ...entry.latest, hall_of_fame_photo_url: url });
+    return true;
+  }
+
+  async function choose(url: string | null) {
+    if (busy) return;
+    setBusy("저장 중…");
+    setError(null);
+    const ok = await apply(url);
+    setBusy(null);
+    if (ok) onClose();
+  }
+
+  async function onPickFile(file: File | undefined) {
+    if (!file || busy) return;
+    setBusy("사진 올리는 중…");
+    setError(null);
+    const supabase = createClient();
+    try {
+      const blob = await compressImage(file);
+      // 업로드 경로 첫 폴더는 반드시 내 id (스토리지 보안 규칙)
+      const path = `${userId}/${HOF_FOLDER}/${crypto.randomUUID()}.jpg`;
+      const { error: uploadError } = await supabase.storage
+        .from(PHOTO_BUCKET)
+        .upload(path, blob, { contentType: "image/jpeg", upsert: false });
+      if (uploadError) throw uploadError;
+      const url = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+      const ok = await apply(url);
+      if (!ok) await supabase.storage.from(PHOTO_BUCKET).remove([path]); // 저장 실패 → 올린 사진 정리
+      setBusy(null);
+      if (ok) onClose();
+    } catch (e) {
+      console.error("[HallOfFame] 사진 업로드 실패", e);
+      setBusy(null);
+      setError("사진을 올리지 못했어요. 다른 사진을 골라 주세요.");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] flex-col justify-end bg-black/40" role="dialog" aria-modal aria-label="사진 바꾸기">
+      <button type="button" aria-label="닫기" onClick={onClose} className="flex-1 cursor-default" />
+      <div className="max-h-[80dvh] animate-[sheet-up_0.22s_ease-out] overflow-y-auto rounded-t-3xl bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5">
+        <h2 className="text-lg font-bold">사진 바꾸기</h2>
+        <p className="mt-0.5 truncate text-sm text-gray-500">{entry.name}</p>
+
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onPickFile(e.target.files?.[0])} />
+        <ul className="mt-4 grid grid-cols-3 gap-2">
+          {/* 갤러리에서 새로 고르기 */}
+          <li>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={!!busy}
+              className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-orange-300 bg-orange-50/50 text-xs font-medium text-orange-600 active:bg-orange-50 disabled:opacity-60"
+            >
+              <ImagePlus size={22} />
+              갤러리에서
+            </button>
+          </li>
+          {/* 이 매장에 올린 내 리뷰 사진 · 매장 사진 */}
+          {entry.candidates.map((url) => {
+            const selected = entry.photo === url;
+            return (
+              <li key={url}>
+                <button
+                  type="button"
+                  onClick={() => !selected && choose(url)}
+                  disabled={!!busy}
+                  aria-pressed={selected}
+                  aria-label={selected ? "지금 보이는 사진" : "이 사진으로 바꾸기"}
+                  className={`relative block aspect-square w-full overflow-hidden rounded-xl active:opacity-80 disabled:opacity-60 ${
+                    selected ? "ring-[3px] ring-orange-500 ring-offset-1" : ""
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                  {selected && (
+                    <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-orange-500 text-white">
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {entry.candidates.length === 0 && (
+          <p className="mt-3 text-xs text-gray-400">이 가게에 올린 리뷰 사진이 없어요. 갤러리에서 골라 주세요.</p>
+        )}
+
+        {busy && <p className="mt-3 text-sm text-gray-500">{busy}</p>}
+        {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
+
+        <div className="mt-4 flex gap-2">
+          {entry.chosenPhoto && (
+            <button
+              type="button"
+              onClick={() => choose(null)}
+              disabled={!!busy}
+              className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 active:bg-gray-50"
+            >
+              자동 사진으로
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={!!busy}
+            className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-gray-800"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

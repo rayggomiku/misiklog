@@ -34,6 +34,8 @@ export type MyReview = {
   created_at: string;
   /** 명예의 전당 전용 한 줄 평 (hall_of_fame.sql 실행 전 DB 에는 없음 → undefined) */
   hall_of_fame_note?: string | null;
+  /** 명예의 전당에 보여줄 사진 (직접 고른 것) */
+  hall_of_fame_photo_url?: string | null;
   place: {
     id: string;
     name: string;

@@ -46,6 +46,7 @@
 | recommended_menu | text | 추천 메뉴명 (선택, 최대 30자). place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
 | price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~1.5만원'` / `'1.5~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
 | hall_of_fame_note | text | 명예의 전당 전용 한 줄 평 (최대 40자). comment 와 별개. 5.0점 매장의 **내 최신 리뷰**에 저장 |
+| hall_of_fame_photo_url | text | 명예의 전당에 보여줄 사진 (직접 선택). 내 리뷰 사진 URL 또는 갤러리 업로드 `review-photos/{user_id}/hall-of-fame/...`. 비우면 매장 사진 → 내 리뷰 사진 순으로 자동 |
 | created_at | timestamptz | 기본 now() |
 
 **5.0점 슬롯(인생 맛집, 최대 5곳)**: 내 리뷰 중 매장별 가장 최근 리뷰(`visited_at` → `created_at` 순)의 rating 이 5.0 인 서로 다른 매장 수. 계산은 `lib/ratingGuide.ts` (DB 제약 없음, 화면에서 관리).

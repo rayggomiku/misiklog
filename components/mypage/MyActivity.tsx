@@ -38,8 +38,10 @@ export default function MyActivity({ userId }: { userId: string }) {
     const base =
       "id, place_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at, place:places(id, name, category, address, road_address, lat, lng, image_url)";
     Promise.all([
-      // hall_of_fame.sql 실행 전이면 한 줄 평 칸 없이 다시 조회 (마이페이지가 깨지지 않도록)
-      reviewQuery(`${base}, hall_of_fame_note`).then((res) => (isMissingSchema(res.error) ? reviewQuery(base) : res)),
+      // hall_of_fame.sql 실행 전(또는 일부만 실행)이면 없는 칸을 빼고 다시 조회 (마이페이지가 깨지지 않도록)
+      reviewQuery(`${base}, hall_of_fame_note, hall_of_fame_photo_url`)
+        .then((res) => (isMissingSchema(res.error) ? reviewQuery(`${base}, hall_of_fame_note`) : res))
+        .then((res) => (isMissingSchema(res.error) ? reviewQuery(base) : res)),
       supabase.from("bookmarks").select("id", { count: "exact", head: true }).eq("user_id", userId),
       fetchFollowCounts(supabase, userId).catch((e) => {
         console.error("[MyActivity] 팔로우 수 조회 실패", e);
