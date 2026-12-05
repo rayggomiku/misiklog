@@ -51,8 +51,8 @@ function detectEnv(): { standalone: boolean; device: Device } {
 }
 
 /**
- * 첫 방문 웰컴 팝업 (3장 슬라이드: 별점 철학 · 5.0점 5곳 & 명예의 전당 · 홈 화면에 추가).
- * 이미 앱(standalone)으로 실행 중이면 3장은 생략한다. 어떻게 닫든 다시 자동으로 뜨지 않는다.
+ * 첫 방문 웰컴 팝업 (4장 슬라이드: 별점 철학 · 가중치 점수 · 5.0점 5곳 & 명예의 전당 · 홈 화면에 추가).
+ * 이미 앱(standalone)으로 실행 중이면 4장은 생략한다. 어떻게 닫든 다시 자동으로 뜨지 않는다.
  */
 export default function WelcomeModal({ onClose }: { onClose: () => void }) {
   const [env] = useState(detectEnv);
@@ -68,7 +68,7 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const slides = [<RatingSlide key="rating" />, <FiveStarSlide key="five" />];
+  const slides = [<RatingSlide key="rating" />, <WeightedSlide key="weighted" />, <FiveStarSlide key="five" />];
   if (!env.standalone) slides.push(<InstallSlide key="install" device={env.device} canInstall={canInstall} />);
   const last = index === slides.length - 1;
 
@@ -205,7 +205,47 @@ function RatingSlide() {
   );
 }
 
-/** 2장: 5.0점 5곳 한정 & 명예의 전당 */
+/** 2장: 단순 평균이 아닌 가중치 점수 */
+function WeightedSlide() {
+  const reviewers = [
+    { label: "첫 기록", size: "h-9 w-9 text-sm", tone: "bg-orange-50 text-orange-300" },
+    { label: "꾸준한 기록", size: "h-12 w-12 text-base", tone: "bg-orange-100 text-orange-500" },
+    { label: "경험 많은 미식가", size: "h-16 w-16 text-xl", tone: "bg-orange-500 text-white shadow-sm" },
+  ];
+  const points = [
+    { mark: "X", tone: "bg-gray-200 text-gray-600", text: "단순 평균 X · 일회성 리뷰 거품 차단" },
+    { mark: "O", tone: "bg-orange-500 text-white", text: "경험 가중치 O · 꾸준히 기록할수록 높아지는 영향력" },
+    { mark: "3", tone: "bg-orange-100 text-orange-600", text: "3명 이상 기록 시 공식 별점 공개" },
+  ];
+  return (
+    <div>
+      <div className="flex h-28 items-end justify-center gap-4" aria-hidden>
+        {reviewers.map((r) => (
+          <div key={r.label} className="flex flex-col items-center">
+            <span className={`flex items-center justify-center rounded-full font-extrabold ${r.size} ${r.tone}`}>★</span>
+            <span className="mt-1.5 whitespace-nowrap text-[11px] font-medium text-gray-500">{r.label}</span>
+          </div>
+        ))}
+      </div>
+      <SlideText step="STEP 2 · 스푼마크 점수" title="단순 평균이 아닌, 가중치 점수">
+        스푼마크의 점수는 모든 별점을 똑같이 나누는 단순 평균이 아니에요. 다양한 식당을 꾸준히 기록한 경험 많은 미식가의
+        평가에 더 높은 가중치를 반영해, 조작이나 이벤트 리뷰에 흔들리지 않는 진짜 점수를 만듭니다.
+      </SlideText>
+      <ul className="mt-3 space-y-1.5">
+        {points.map((p) => (
+          <li key={p.text} className="flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-[12.5px] font-medium text-gray-700">
+            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${p.tone}`}>
+              {p.mark}
+            </span>
+            {p.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 3장: 5.0점 5곳 한정 & 명예의 전당 */
 function FiveStarSlide() {
   return (
     <div>
@@ -224,7 +264,7 @@ function FiveStarSlide() {
         </div>
         <span className="mt-2.5 rounded-full bg-gray-900 px-3 py-1 text-[11px] font-bold text-white">🏆 명예의 전당 3 / 5</span>
       </div>
-      <SlideText step="STEP 2 · 인생 맛집" title="인생 맛집 5.0점은 딱 5곳만">
+      <SlideText step="STEP 3 · 인생 맛집" title="인생 맛집 5.0점은 딱 5곳만">
         아무 곳에나 줄 수 없는 특별한 5.0점! 내가 아껴둔 인생 맛집 5곳은 마이페이지 &lsquo;명예의 전당&rsquo;에 전시되고,
         나만의 입맛 분석과 히든 뱃지도 모을 수 있어요.
       </SlideText>
@@ -232,7 +272,7 @@ function FiveStarSlide() {
   );
 }
 
-/** 3장: 홈 화면에 추가 (기기별 안내) */
+/** 4장: 홈 화면에 추가 (기기별 안내) */
 function InstallSlide({ device, canInstall }: { device: Device; canInstall: boolean }) {
   const guide: Record<Device, ReactNode> = {
     kakao: (
@@ -270,7 +310,7 @@ function InstallSlide({ device, canInstall }: { device: Device; canInstall: bool
           </span>
         </div>
       </div>
-      <SlideText step="STEP 3 · 앱처럼 쓰기" title="홈 화면에 추가해 보세요">
+      <SlideText step="STEP 4 · 앱처럼 쓰기" title="홈 화면에 추가해 보세요">
         {guide[device]}
       </SlideText>
     </div>
