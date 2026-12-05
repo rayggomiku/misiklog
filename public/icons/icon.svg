@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 스푼마크 앱 아이콘: 오렌지 배경 + 흰 숟가락(오목한 곳에 지도 핀 구멍). 내용은 가운데 안전 영역(지름 80%) 안 -->
+  <rect width="512" height="512" fill="#f97316"/>
+  <g transform="rotate(-32 256 256)">
+    <ellipse cx="256" cy="176" rx="74" ry="98" fill="#ffffff"/>
+    <rect x="234" y="250" width="44" height="190" rx="22" fill="#ffffff"/>
+    <!-- 지도 핀 모양 구멍 -->
+    <path d="M256 128c-24 0-42 18-42 41 0 30 42 70 42 70s42-40 42-70c0-23-18-41-42-41z" fill="#f97316"/>
+    <circle cx="256" cy="168" r="14" fill="#ffffff"/>
+  </g>
+</svg>

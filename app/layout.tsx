@@ -16,12 +16,31 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "스푼마크",
   description: "별점 인플레이션 없는 신뢰도 기반 미식 기록 및 지도 아카이빙",
+  applicationName: "스푼마크",
+  // app/manifest.ts 는 Next.js 가 자동으로 <link rel="manifest"> 로 연결한다
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  // iOS 홈 화면에 추가했을 때 주소창 없이 앱처럼 열리게
+  appleWebApp: {
+    capable: true,
+    title: "스푼마크",
+    statusBarStyle: "default",
+  },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#ffffff",
+  // 안드로이드 상단 상태바 · 작업 전환 화면 색 (스푼마크 메인 오렌지)
+  themeColor: "#f97316",
+  // 하단 탭바가 쓰는 env(safe-area-inset-bottom) 이 iPhone 홈 바 영역에서 실제 값을 갖도록
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
