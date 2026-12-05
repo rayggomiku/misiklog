@@ -144,7 +144,7 @@ function BadgeSheet({
         </span>
         <h2 className="mt-3 text-xl font-extrabold">{badge.name}</h2>
         <p className="mt-1.5 text-sm text-gray-500">{badge.condition}</p>
-        {!equipped && <p className="mt-3 text-xs text-gray-400">장착하면 이름 옆에 표시되고, 달고 있던 칭호·뱃지는 교체돼요.</p>}
+        {!equipped && <p className="mt-3 text-xs text-gray-400">장착하면 이름 옆에 표시되고, 달고 있던 뱃지는 교체돼요.</p>}
         {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
         <div className="mt-5 flex gap-2">
           <button

@@ -12,7 +12,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { badgeById, parseEquipped, type BadgeId } from "@/lib/badges";
-import { activityTitleById } from "@/lib/activityTitles";
 
 /** 히든 뱃지 아이콘 · 강조 색 (뱃지 탭 · 이름 옆 알약 공용) */
 export const BADGE_STYLE: Record<BadgeId, { icon: LucideIcon; color: string; bg: string }> = {
@@ -29,9 +28,7 @@ export const BADGE_STYLE: Record<BadgeId, { icon: LucideIcon; color: string; bg:
 };
 
 /**
- * 이름 옆 장착 항목 알약.
- * - 활동 칭호('title:…'): 연한 크림 알약
- * - 히든 뱃지('badge:…'): 아이콘 + 다크 차콜 알약 (희소성 강조)
+ * 이름 옆 장착 항목 알약: 히든 뱃지('badge:…') = 아이콘 + 다크 차콜 알약 (희소성 강조)
  * size="sm": 리뷰 작성자 이름 옆 (작게)
  */
 export default function EquippedBadge({ value, size = "md" }: { value: string | null | undefined; size?: "sm" | "md" }) {
@@ -39,19 +36,8 @@ export default function EquippedBadge({ value, size = "md" }: { value: string | 
   if (!parsed) return null;
   const sm = size === "sm";
 
-  if (parsed.kind === "title") {
-    const title = activityTitleById(parsed.id);
-    if (!title) return null;
-    return (
-      <span
-        className={`inline-flex shrink-0 items-center rounded-full border border-amber-200/70 bg-amber-50 font-medium text-amber-800 ${
-          sm ? "max-w-[9rem] px-1.5 py-0.5 text-[10px] leading-none" : "max-w-[12rem] px-2.5 py-1 text-xs"
-        }`}
-      >
-        <span className="truncate">{title.label}</span>
-      </span>
-    );
-  }
+  // 활동 칭호는 기록 수에 따라 자동으로 정해지므로 이름 옆 장착 대상이 아니다 (예전에 장착한 'title:' 값은 표시하지 않음)
+  if (parsed.kind === "title") return null;
 
   const badge = badgeById(parsed.id);
   if (!badge) return null;

@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { ChevronRight, Pencil, Star, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import type { VisitPrecision } from "@/lib/visitDate";
 import {
   FIVE_STAR_DEMOTE_TO,
   fetchFiveStarSlots,
@@ -17,10 +16,10 @@ import {
 import StarRatingInput from "@/components/StarRatingInput";
 import { RatingGuideLine } from "@/components/RatingGuideDialog";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
+import MyReviewAllSheet, { ReviewCard, fetchMyLikeCounts, sortReviews } from "@/components/mypage/MyReviewAll";
 
 const PHOTO_BUCKET = "review-photos";
 const COMMENT_MAX = 500; // reviews.comment 최대 글자 수 (DB 제약과 같음)
-const PAGE = 10;
 
 export type MyReview = {
   id: string;
@@ -60,7 +59,12 @@ function photoPathOf(url: string, userId: string) {
   return path.startsWith(`${userId}/`) ? path : null;
 }
 
-/** 내가 작성한 리뷰 목록 (최신 방문순) — 별점·한 줄 평 수정, 삭제(사진 정리 포함) */
+const PREVIEW = 3;
+
+/**
+ * [나의 기록] > [리뷰]: 최신 작성 3개 미리보기 + [더보기 >] → '내 기록 전체보기' 시트(정렬 5가지).
+ * 수정(별점·한 줄 평) · 삭제(사진 정리 포함)는 미리보기와 전체보기 모두에서 가능.
+ */
 export default function MyReviewList({
   userId,
   reviews,
@@ -72,82 +76,65 @@ export default function MyReviewList({
   onUpdated: (review: MyReview) => void;
   onDeleted: (id: string) => void;
 }) {
-  const [shown, setShown] = useState(PAGE);
+  const [allOpen, setAllOpen] = useState(false);
   const [editing, setEditing] = useState<MyReview | null>(null);
   const [deleting, setDeleting] = useState<MyReview | null>(null);
+  const [likes, setLikes] = useState<Map<string, number>>(new Map());
+
+  // 좋아요 수: 리뷰 목록(id)이 바뀔 때만 다시 센다
+  const idsKey = useMemo(() => reviews.map((r) => r.id).sort().join(","), [reviews]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyLikeCounts(createClient(), idsKey ? idsKey.split(",") : [])
+      .then((m) => !cancelled && setLikes(m))
+      .catch((e) => console.error("[MyReviewList] 좋아요 수 조회 실패", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [idsKey]);
+
+  const latest = useMemo(() => sortReviews(reviews, "recent", likes, new Map()).slice(0, PREVIEW), [reviews, likes]);
 
   return (
-    <div className="rounded-2xl border border-gray-200 p-4">
-      <h2 className="text-base font-bold">
-        내 기록 <span className="text-sm font-medium text-gray-400">{reviews.length}</span>
-      </h2>
+    <div>
       {reviews.length === 0 ? (
-        <p className="mt-3 text-sm text-gray-400">아직 남긴 기록이 없어요.</p>
+        <div className="rounded-xl bg-gray-50 py-10 text-center">
+          <p className="text-sm text-gray-500">아직 남긴 기록이 없어요</p>
+          <p className="mt-0.5 text-xs text-gray-400">기록하기 탭에서 첫 기록을 남겨 보세요</p>
+        </div>
       ) : (
-        <ul className="mt-1 divide-y divide-gray-100">
-          {reviews.slice(0, shown).map((r) => (
-            <li key={r.id} className="py-3">
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  {r.place ? (
-                    <Link
-                      href={`/places/${r.place_id}`}
-                      className="flex items-center gap-0.5 text-sm font-semibold active:text-orange-600"
-                    >
-                      <span className="truncate">{r.place.name}</span>
-                      <ChevronRight size={15} className="shrink-0 text-gray-300" />
-                    </Link>
-                  ) : (
-                    <p className="truncate text-sm font-semibold">삭제된 식당</p>
-                  )}
-                  <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-400">
-                    <Star size={12} className="fill-orange-500 text-orange-500" />
-                    <span className="font-semibold text-orange-500">{Number(r.rating).toFixed(1)}</span>
-                    <span>
-                      · {formatVisitDate(r.visited_at, r.visited_precision)} · {r.visit_count}번째 방문
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditing(r)}
-                  aria-label={`${r.place?.name ?? "기록"} 수정`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-500 active:bg-gray-100"
-                >
-                  <Pencil size={17} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleting(r)}
-                  aria-label={`${r.place?.name ?? "기록"} 삭제`}
-                  className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
-                >
-                  <Trash2 size={17} />
-                </button>
-              </div>
-              {(r.comment || r.photo_url) && (
-                <div className="mt-1.5 flex gap-3">
-                  {r.comment && <p className="min-w-0 flex-1 text-sm leading-relaxed text-gray-700">{r.comment}</p>}
-                  {r.photo_url && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={r.photo_url} alt="" className="ml-auto h-16 w-16 shrink-0 rounded-lg object-cover" />
-                  )}
-                </div>
-              )}
+        <ul className="divide-y divide-gray-100">
+          {latest.map((r) => (
+            <li key={r.id}>
+              <ReviewCard
+                review={r}
+                likeCount={likes.get(r.id) ?? 0}
+                onEdit={() => setEditing(r)}
+                onDelete={() => setDeleting(r)}
+              />
             </li>
           ))}
         </ul>
       )}
-      {reviews.length > shown && (
+      {reviews.length > PREVIEW && (
         <button
           type="button"
-          onClick={() => setShown((n) => n + PAGE)}
-          className="mt-1 h-11 w-full rounded-xl bg-gray-50 text-sm font-medium text-gray-600 active:bg-gray-100"
+          onClick={() => setAllOpen(true)}
+          className="mt-1 flex h-11 w-full items-center justify-center gap-0.5 rounded-xl bg-gray-50 text-sm font-medium text-gray-600 active:bg-gray-100"
         >
-          더 보기 ({reviews.length - shown})
+          더보기 <ChevronRight size={16} />
         </button>
       )}
 
+      {allOpen && (
+        <MyReviewAllSheet
+          reviews={reviews}
+          likes={likes}
+          onEdit={setEditing}
+          onDelete={setDeleting}
+          onClose={() => setAllOpen(false)}
+        />
+      )}
       {editing && (
         <EditSheet
           review={editing}
@@ -179,7 +166,7 @@ export default function MyReviewList({
   );
 }
 
-function EditSheet({
+export function EditSheet({
   review,
   userId,
   onClose,
@@ -307,7 +294,7 @@ function EditSheet({
   );
 }
 
-function DeleteDialog({
+export function DeleteDialog({
   review,
   userId,
   onClose,

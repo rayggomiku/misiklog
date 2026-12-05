@@ -179,8 +179,6 @@ export default function MyActivity({
             userId={userId}
             reviews={reviews}
             bookmarkCount={bookmarkCount ?? 0}
-            equipped={equipped}
-            onEquip={onEquip}
             onUpdated={onUpdated}
             onDeleted={onDeleted}
           />

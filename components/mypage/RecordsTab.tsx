@@ -2,79 +2,71 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bookmark, Check, ChevronRight, Lock, UtensilsCrossed } from "lucide-react";
+import { Bookmark, ChevronRight, UtensilsCrossed } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import {
-  ACTIVITY_TITLES,
-  currentActivityTitle,
-  earnedActivityTitles,
-  nextActivityTitle,
-} from "@/lib/activityTitles";
-import { badgeById, parseEquipped } from "@/lib/badges";
+import { currentActivityTitle, nextActivityTitle } from "@/lib/activityTitles";
 import { regionTextOf } from "@/lib/regions";
 import MyReviewList, { type MyReview } from "@/components/mypage/MyReviewList";
+import MyPhotoGrid from "@/components/mypage/MyPhotoGrid";
 
 type Props = {
   userId: string;
   reviews: MyReview[];
   bookmarkCount: number;
-  equipped: string | null;
-  onEquip: (value: string | null) => Promise<string | null>;
   onUpdated: (review: MyReview) => void;
   onDeleted: (id: string) => void;
 };
 
-/** [나의 기록] 탭: 요약 카드(별점 수 · 글 수 · 활동 칭호) + [리뷰]/[북마크] 전환 */
-export default function RecordsTab({ userId, reviews, bookmarkCount, equipped, onEquip, onUpdated, onDeleted }: Props) {
-  const [sub, setSub] = useState<"reviews" | "bookmarks">("reviews");
-  const [titleSheet, setTitleSheet] = useState(false);
+type Sub = "reviews" | "bookmarks" | "photos";
+
+/** [나의 기록] 탭: 별점·글 수 박스 + 자동 활동 칭호 + [리뷰]/[북마크]/[사진] */
+export default function RecordsTab({ userId, reviews, bookmarkCount, onUpdated, onDeleted }: Props) {
+  const [sub, setSub] = useState<Sub>("reviews");
 
   const total = reviews.length;
   const written = reviews.filter((r) => r.comment?.trim()).length;
+  const photoCount = reviews.filter((r) => r.photo_url).length;
+  // 활동 칭호는 누적 기록 수에 따라 자동으로 바뀐다
   const title = currentActivityTitle(total);
   const next = nextActivityTitle(total);
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* 요약 카드 */}
-      <section className="rounded-2xl bg-gray-900 p-4 text-white">
-        <div className="flex items-center">
-          <div className="flex-1 text-center">
-            <p className="text-2xl font-bold tabular-nums">{total}</p>
-            <p className="mt-0.5 text-xs text-white/60">통산 매긴 별점</p>
-          </div>
-          <span className="h-8 w-px bg-white/20" aria-hidden />
-          <div className="flex-1 text-center">
-            <p className="text-2xl font-bold tabular-nums">{written}</p>
-            <p className="mt-0.5 text-xs text-white/60">작성한 글</p>
-          </div>
-        </div>
-        <div className="mt-4 flex items-center gap-3 rounded-xl bg-white/10 px-3.5 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] text-white/60">현재 활동 칭호</p>
-            <p className="mt-0.5 truncate text-[15px] font-bold text-orange-300">{title.label}</p>
-            {next && (
-              <p className="mt-0.5 text-[11px] text-white/50">
-                다음 &lsquo;{next.title.label}&rsquo;까지 {next.remaining}개
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setTitleSheet(true)}
-            className="h-9 shrink-0 rounded-full bg-white px-3.5 text-xs font-semibold text-gray-900 active:bg-gray-100"
-          >
-            칭호 변경
-          </button>
-        </div>
-      </section>
+    <div className="flex flex-col">
+      {/* 요약: 프로필 '내 평가 | 방문식당 | 북마크' 박스와 같은 디자인 */}
+      <ul className="flex items-center rounded-2xl bg-stone-100/80 py-3.5 text-center">
+        {[
+          { label: "통산 매긴 별점", value: total },
+          { label: "작성한 글", value: written },
+        ].map((m, i) => (
+          <li key={m.label} className={`flex-1 ${i > 0 ? "border-l border-stone-300/70" : ""}`}>
+            <p className="text-lg font-bold tabular-nums text-gray-900">{m.value}</p>
+            <p className="mt-0.5 text-xs text-gray-500">{m.label}</p>
+          </li>
+        ))}
+      </ul>
 
-      {/* [리뷰] / [북마크] 전환 */}
-      <div className="flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="기록 종류">
+      {/* 활동 칭호: 박스 없이 포인트 컬러 텍스트 */}
+      <div className="mt-5 px-1 text-center">
+        <p className="text-xs text-gray-400">나의 활동 칭호</p>
+        <p className="mt-1 text-xl font-extrabold text-orange-500">{title.label}</p>
+        <p className="mt-1 text-xs text-gray-400">
+          {next ? (
+            <>
+              기록 <b className="font-semibold text-gray-600">{next.remaining}개</b> 더 남기면 &lsquo;{next.title.label}&rsquo;
+            </>
+          ) : (
+            "최고 단계에 도달했어요"
+          )}
+        </p>
+      </div>
+
+      {/* [리뷰] / [북마크] / [사진] */}
+      <div className="mt-6 flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="기록 종류">
         {(
           [
             ["reviews", `리뷰 ${total}`],
             ["bookmarks", `북마크 ${bookmarkCount}`],
+            ["photos", `사진 ${photoCount}`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -92,116 +84,10 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, equipped, o
         ))}
       </div>
 
-      {sub === "reviews" ? (
-        <MyReviewList userId={userId} reviews={reviews} onUpdated={onUpdated} onDeleted={onDeleted} />
-      ) : (
-        <BookmarkList userId={userId} />
-      )}
-
-      {titleSheet && (
-        <TitleSheet count={total} equipped={equipped} onEquip={onEquip} onClose={() => setTitleSheet(false)} />
-      )}
-    </div>
-  );
-}
-
-/** 활동 칭호 고르기 시트: 달성한 칭호 중 하나를 이름 옆에 장착 / 해제 */
-function TitleSheet({
-  count,
-  equipped,
-  onEquip,
-  onClose,
-}: {
-  count: number;
-  equipped: string | null;
-  onEquip: (value: string | null) => Promise<string | null>;
-  onClose: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const earned = new Set(earnedActivityTitles(count).map((t) => t.id));
-  const parsed = parseEquipped(equipped);
-  const equippedBadge = parsed?.kind === "badge" ? badgeById(parsed.id) : null;
-
-  async function apply(value: string | null) {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    const message = await onEquip(value);
-    setBusy(false);
-    if (message) setError(message);
-    else onClose();
-  }
-
-  return (
-    <div className="fixed inset-0 z-[60] mx-auto flex max-w-[430px] flex-col justify-end bg-black/40" role="dialog" aria-modal aria-label="칭호 변경">
-      <button type="button" aria-label="닫기" onClick={onClose} className="flex-1 cursor-default" />
-      <div className="max-h-[85dvh] animate-[sheet-up_0.22s_ease-out] overflow-y-auto rounded-t-3xl bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5">
-        <h2 className="text-lg font-bold">활동 칭호</h2>
-        <p className="mt-1 text-sm text-gray-500">달성한 칭호를 골라 이름 옆에 달 수 있어요.</p>
-        {equippedBadge && (
-          <p className="mt-2 rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-600">
-            지금은 히든 뱃지 &lsquo;{equippedBadge.name}&rsquo;을 달고 있어요. 칭호를 고르면 교체돼요.
-          </p>
-        )}
-
-        <ul className="mt-4 flex flex-col gap-2">
-          {ACTIVITY_TITLES.filter((t) => t.min > 0).map((t) => {
-            const unlocked = earned.has(t.id);
-            const on = equipped === `title:${t.id}`;
-            return (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  disabled={!unlocked || busy}
-                  onClick={() => apply(on ? null : `title:${t.id}`)}
-                  aria-pressed={on}
-                  className={`flex h-14 w-full items-center gap-3 rounded-xl border px-4 text-left transition-colors ${
-                    on
-                      ? "border-orange-500 bg-orange-50"
-                      : unlocked
-                        ? "border-gray-200 active:bg-gray-50"
-                        : "border-gray-100 bg-gray-50 text-gray-400"
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className={`truncate text-sm ${unlocked ? "font-semibold text-gray-900" : ""}`}>{t.label}</p>
-                    <p className="text-[11px] text-gray-400">기록 {t.min}개 이상</p>
-                  </div>
-                  {on ? (
-                    <span className="flex shrink-0 items-center gap-0.5 text-xs font-semibold text-orange-600">
-                      <Check size={14} /> 장착 중
-                    </span>
-                  ) : !unlocked ? (
-                    <Lock size={15} className="shrink-0" />
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-
-        {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
-        <div className="mt-4 flex gap-2">
-          {parseEquipped(equipped)?.kind === "title" && (
-            <button
-              type="button"
-              onClick={() => apply(null)}
-              disabled={busy}
-              className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
-            >
-              장착 해제
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-gray-800"
-          >
-            닫기
-          </button>
-        </div>
+      <div className="mt-3">
+        {sub === "reviews" && <MyReviewList userId={userId} reviews={reviews} onUpdated={onUpdated} onDeleted={onDeleted} />}
+        {sub === "bookmarks" && <BookmarkList userId={userId} />}
+        {sub === "photos" && <MyPhotoGrid userId={userId} reviews={reviews} onUpdated={onUpdated} />}
       </div>
     </div>
   );
