@@ -45,10 +45,10 @@ export const HOME_REGIONS: HomeRegion[] = [
     key: "제주",
     label: "제주",
     areas: [
-      { name: "제주시", lat: 33.4996, lng: 126.5312, level: 6 },
-      { name: "애월", lat: 33.4633, lng: 126.3317, level: 6 },
-      { name: "서귀포", lat: 33.2541, lng: 126.56, level: 6 },
-      { name: "성산", lat: 33.458, lng: 126.94, level: 6 },
+      { name: "제주시", lat: 33.4996, lng: 126.5312 },
+      { name: "애월", lat: 33.4633, lng: 126.3317 },
+      { name: "서귀포", lat: 33.2541, lng: 126.56 },
+      { name: "성산", lat: 33.458, lng: 126.94 },
     ],
   },
   {
@@ -88,9 +88,9 @@ export const HOME_REGIONS: HomeRegion[] = [
     key: "강원",
     label: "강원",
     areas: [
-      { name: "강릉", lat: 37.772, lng: 128.947, level: 5 },
-      { name: "속초", lat: 38.207, lng: 128.5918, level: 5 },
-      { name: "춘천", lat: 37.8813, lng: 127.7298, level: 5 },
+      { name: "강릉", lat: 37.772, lng: 128.947 },
+      { name: "속초", lat: 38.207, lng: 128.5918 },
+      { name: "춘천", lat: 37.8813, lng: 127.7298 },
     ],
   },
 ];

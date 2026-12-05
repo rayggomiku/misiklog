@@ -399,6 +399,15 @@ export default function MapView() {
       positioned = true;
     }
 
+    // 홈에서 카테고리 · 인기 상권 · 내 주변으로 들어오면 '기록 매장'만이 아니라 주변 매장 전체를 보여준다.
+    // (기본 '기록 매장' 모드는 리뷰가 있는 곳만 보여서, 기록이 적으면 눌러도 지도가 그대로처럼 보인다)
+    if (category || positioned) {
+      setMode("all");
+      modeRef.current = "all";
+      // 전체 매장 핀은 가까이 볼 때만 보이므로 너무 멀리 보고 있으면 기본 확대로
+      if (map.getLevel() > ALL_MODE_MAX_LEVEL) map.setLevel(DEFAULT_LEVEL);
+    }
+
     const placeId = params.get("placeId");
     if (placeId) {
       const { data } = await createClient()
