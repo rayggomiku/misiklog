@@ -2,12 +2,22 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Search } from "lucide-react";
+import { BookOpen, ChevronRight, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
 
-/** 홈 ① 파스텔 헤더: 로고 · 알약 검색창(→ /map?focus=search) · 미니 히어로 배너(전체 기록 수) */
+/** 홈 ① 파스텔 헤더: 로고 · [스푼마크 가이드] · 알약 검색창(→ /map?focus=search) · 미니 히어로 배너(전체 기록 수) */
 export default function HomeHeader() {
   const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+
+  // 첫 방문(비로그인 포함)이면 홈이 그려진 뒤 웰컴 팝업을 한 번 띄운다
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!hasSeenWelcome()) setWelcomeOpen(true);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -25,7 +35,7 @@ export default function HomeHeader() {
 
   return (
     <header className="bg-gradient-to-b from-[#FFE7D6] via-[#FFF1E4] to-[#FFF7EE] px-5 pb-12 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-      {/* 상단 바: 로고만 */}
+      {/* 상단 바: 로고 · [스푼마크 가이드] (웰컴 팝업 다시 보기) */}
       <div className="flex h-11 items-center gap-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icons/icon.svg" alt="" className="h-8 w-8 rounded-[10px] shadow-sm" />
@@ -33,7 +43,15 @@ export default function HomeHeader() {
           <span className="text-lg font-extrabold tracking-tight text-gray-900">스푼마크</span>
           <span className="text-[11px] font-semibold tracking-wide text-orange-400">Spoonmark</span>
         </p>
+        <button
+          type="button"
+          onClick={() => setWelcomeOpen(true)}
+          className="ml-auto flex h-9 items-center gap-1 rounded-full bg-white/80 px-3 text-xs font-semibold text-orange-600 shadow-sm active:bg-white"
+        >
+          <BookOpen size={14} /> 스푼마크 가이드
+        </button>
       </div>
+      {welcomeOpen && <WelcomeModal onClose={() => setWelcomeOpen(false)} />}
 
       {/* 검색창 (누르면 지도 검색으로) */}
       <Link
