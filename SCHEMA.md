@@ -55,6 +55,27 @@
 
 `(user_id, place_id)` unique — 같은 식당을 두 번 북마크할 수 없다.
 
+### follows — 개인 간 팔로우 (9-1단계)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| follower_id | uuid | not null, 팔로우하는 사람(나), 기본 `auth.uid()`, `users.id` 참조 (cascade) |
+| following_id | uuid | not null, 팔로우 당하는 사람, `users.id` 참조 (cascade) |
+| created_at | timestamptz | 기본 now() |
+
+PK `(follower_id, following_id)` — 같은 사람을 두 번 팔로우할 수 없다. `check (follower_id <> following_id)` — 자기 자신은 팔로우 불가.
+- 내가 팔로우한 사람: `follower_id = 내 id` / 나를 팔로우한 사람: `following_id = 내 id`
+- 화면에서는 "팔로잉"한 유저의 리뷰를 친구 리뷰로 강조한다.
+
+### review_likes — 리뷰 좋아요 (9-1단계)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| user_id | uuid | not null, 좋아요 누른 사람, 기본 `auth.uid()`, `users.id` 참조 (cascade) |
+| review_id | uuid | not null, `reviews.id` 참조 (cascade) |
+| created_at | timestamptz | 기본 now() |
+
+PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에는 좋아요 불가** (RLS 추가 규칙).
+좋아요 수는 `review_id`별로 행 개수를 센다.
+
 ## 뷰
 
 ### place_stats — 식당별 공식 별점 (읽기 전용)
@@ -81,6 +102,8 @@
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 | 불가 |
 | reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 |
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
+| follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
+| review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
 
 ## 환경변수
 

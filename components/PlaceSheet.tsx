@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bookmark, MapPin, PenLine, Star, UserRound, X } from "lucide-react";
+import { Bookmark, Heart, MapPin, PenLine, Star, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { userTag } from "@/lib/nickname";
+import { fetchFollowingIds, fetchReviewLikes, setFollow, setReviewLike } from "@/lib/social";
+import FollowButton from "@/components/FollowButton";
+import { UserAvatar } from "@/components/UserListItem";
+import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 
 type Review = {
   id: string;
@@ -40,10 +44,27 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
   /** 작성자 user_id → 그 유저가 쓴 전체 리뷰 수 */
   const [authorReviewCounts, setAuthorReviewCounts] = useState<Map<string, number>>(new Map());
 
+  // ── 9-1단계 소셜: 팔로우 · 친구 리뷰 · 좋아요 ──
+  /** 로그인 유저 id (undefined = 확인 중, null = 비로그인) */
+  const [myId, setMyId] = useState<string | null | undefined>(undefined);
+  /** 내가 팔로우 중인 작성자 id */
+  const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
+  /** 시트를 열 때 친구였던 작성자 — 정렬 기준 (팔로우를 눌러도 목록이 갑자기 튀지 않게 고정) */
+  const [friendOrderIds, setFriendOrderIds] = useState<Set<string>>(new Set());
+  const [followBusy, setFollowBusy] = useState<Set<string>>(new Set());
+  const [likeCounts, setLikeCounts] = useState<Map<string, number>>(new Map());
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [likeBusy, setLikeBusy] = useState<Set<string>>(new Set());
+  const [friendsOnly, setFriendsOnly] = useState(false);
+  const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
     Promise.all([
+      supabase.auth.getSession(),
       supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", place.id).maybeSingle(),
       supabase
         .from("reviews")
@@ -53,26 +74,111 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         .order("created_at", { ascending: false })
         .limit(20)
         .overrideTypes<Review[], { merge: false }>(),
-    ]).then(async ([statsRes, reviewsRes]) => {
+    ]).then(([sessionRes, statsRes, reviewsRes]) => {
       if (cancelled) return;
       if (statsRes.error || reviewsRes.error) setLoadError(true);
       setStats(statsRes.data ?? { reviewer_count: 0, avg_rating: null });
       const list = reviewsRes.data ?? [];
       setReviews(list);
+      const me = sessionRes.data.session?.user.id ?? null;
+      setMyId(me);
 
-      // 작성자별 활동 통계: 리뷰를 쓴 유저들의 전체 리뷰 수 (한 번의 조회로 모아서 계산)
       const userIds = [...new Set(list.map((r) => r.user_id))];
       if (userIds.length === 0) return;
-      const { data } = await supabase.from("reviews").select("user_id").in("user_id", userIds).limit(5000);
-      if (cancelled || !data) return;
-      const counts = new Map<string, number>();
-      data.forEach((row) => counts.set(row.user_id, (counts.get(row.user_id) ?? 0) + 1));
-      setAuthorReviewCounts(counts);
+
+      // 작성자별 활동 통계: 리뷰를 쓴 유저들의 전체 리뷰 수 (한 번의 조회로 모아서 계산)
+      supabase
+        .from("reviews")
+        .select("user_id")
+        .in("user_id", userIds)
+        .limit(5000)
+        .then(({ data }) => {
+          if (cancelled || !data) return;
+          const counts = new Map<string, number>();
+          data.forEach((row) => counts.set(row.user_id, (counts.get(row.user_id) ?? 0) + 1));
+          setAuthorReviewCounts(counts);
+        });
+
+      // 좋아요 수 + 내가 누른 리뷰 (비로그인이어도 개수는 보인다)
+      fetchReviewLikes(supabase, list.map((r) => r.id), me)
+        .then(({ counts, mine }) => {
+          if (cancelled) return;
+          setLikeCounts(counts);
+          setLikedIds(mine);
+        })
+        .catch(() => {});
+
+      // 이 작성자들 중 내가 팔로우한 사람 = 친구
+      if (me) {
+        fetchFollowingIds(supabase, me, userIds.filter((id) => id !== me))
+          .then((ids) => {
+            if (cancelled) return;
+            setFollowingIds(ids);
+            setFriendOrderIds(ids);
+          })
+          .catch(() => {});
+      }
     });
     return () => {
       cancelled = true;
     };
   }, [place.id]);
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
+  const showNotice = (message: string) => {
+    setNotice(message);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2500);
+  };
+
+  /** 작성자 팔로우/언팔로우 — 화면을 먼저 바꾸고, 실패하면 되돌린다 */
+  const toggleFollow = async (targetId: string) => {
+    if (myId === undefined || followBusy.has(targetId)) return;
+    if (myId === null) return setLoginPrompt("다른 미식가를 팔로우하려면 로그인해 주세요.");
+    const follow = !followingIds.has(targetId);
+    setFollowingIds((s) => withItem(s, targetId, follow));
+    setFollowBusy((s) => withItem(s, targetId, true));
+    const error = await setFollow(createClient(), myId, targetId, follow);
+    setFollowBusy((s) => withItem(s, targetId, false));
+    if (error) {
+      setFollowingIds((s) => withItem(s, targetId, !follow));
+      showNotice(follow ? "팔로우하지 못했어요. 다시 시도해 주세요." : "팔로우를 취소하지 못했어요.");
+    }
+  };
+
+  /** 리뷰 좋아요 토글 — 화면을 먼저 바꾸고, 실패하면 되돌린다 */
+  const toggleLike = async (reviewId: string) => {
+    if (myId === undefined || likeBusy.has(reviewId)) return;
+    if (myId === null) return setLoginPrompt("기록에 좋아요를 누르려면 로그인해 주세요.");
+    const like = !likedIds.has(reviewId);
+    const bump = (delta: number) =>
+      setLikeCounts((m) => new Map(m).set(reviewId, Math.max(0, (m.get(reviewId) ?? 0) + delta)));
+    setLikedIds((s) => withItem(s, reviewId, like));
+    bump(like ? 1 : -1);
+    setLikeBusy((s) => withItem(s, reviewId, true));
+    const error = await setReviewLike(createClient(), myId, reviewId, like);
+    setLikeBusy((s) => withItem(s, reviewId, false));
+    if (error) {
+      setLikedIds((s) => withItem(s, reviewId, !like));
+      bump(like ? -1 : 1);
+      showNotice("좋아요를 반영하지 못했어요. 다시 시도해 주세요.");
+    }
+  };
+
+  // 친구 리뷰를 위로 (같은 그룹 안에서는 원래 순서 = 최신 방문순 유지), 토글 시 친구 리뷰만
+  const friendReviewCount = reviews?.filter((r) => followingIds.has(r.user_id)).length ?? 0;
+  const showFriendsOnly = friendsOnly && friendReviewCount > 0;
+  const visibleReviews = (reviews ?? [])
+    .filter((r) => !showFriendsOnly || followingIds.has(r.user_id))
+    .map((r, i) => ({ r, i, friend: friendOrderIds.has(r.user_id) }))
+    .sort((a, b) => Number(b.friend) - Number(a.friend) || a.i - b.i)
+    .map(({ r }) => r);
 
   const address = place.road_address ?? place.address;
 
@@ -172,9 +278,23 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
           </div>
 
           {/* 리뷰 목록 */}
-          <h3 className="mt-6 text-sm font-semibold text-gray-700">
-            스푼마크 기록 {reviews && reviews.length > 0 ? reviews.length : ""}
-          </h3>
+          <div className="mt-6 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-gray-700">
+              스푼마크 기록 {reviews && reviews.length > 0 ? reviews.length : ""}
+            </h3>
+            {friendReviewCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setFriendsOnly((v) => !v)}
+                aria-pressed={showFriendsOnly}
+                className={`h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
+                  showFriendsOnly ? "bg-orange-500 text-white" : "border border-orange-200 bg-white text-orange-600"
+                }`}
+              >
+                친구 리뷰만 {friendReviewCount}
+              </button>
+            )}
+          </div>
           {loadError && <p className="mt-2 text-sm text-red-500">정보를 일부 불러오지 못했어요.</p>}
           {reviews === null ? (
             <p className="mt-3 text-sm text-gray-400">불러오는 중…</p>
@@ -185,22 +305,30 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             </div>
           ) : (
             <ul className="mt-2 divide-y divide-gray-100">
-              {reviews.map((r) => (
-                <li key={r.id} className="py-3">
+              {visibleReviews.map((r) => {
+                const isMine = r.user_id === myId;
+                const isFriend = followingIds.has(r.user_id);
+                const liked = likedIds.has(r.id);
+                const likeCount = likeCounts.get(r.id) ?? 0;
+                return (
+                <li key={r.id} className={isFriend ? "-mx-3 my-1 rounded-2xl border-transparent bg-orange-50/70 px-3 py-3" : "py-3"}>
                   <div className="flex items-center gap-2.5">
-                    {r.user?.avatar_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.user.avatar_url} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-                    ) : (
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100">
-                        <UserRound size={16} className="text-gray-400" />
-                      </span>
-                    )}
-                    {/* 작성자: 닉네임 + 식별 태그(동명이인 구분) / 활동 통계 */}
+                    <UserAvatar url={r.user?.avatar_url} size={36} />
+                    {/* 작성자: 닉네임 + 식별 태그(동명이인 구분) + 팔로잉 배지 / 활동 통계 */}
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-baseline gap-1">
+                      <p className="flex items-center gap-1">
                         <span className="truncate text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
                         <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
+                        {isFriend && (
+                          <span className="shrink-0 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                            팔로잉
+                          </span>
+                        )}
+                        {isMine && (
+                          <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] leading-none text-gray-500">
+                            내 기록
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-gray-400">
                         {authorReviewCounts.has(r.user_id) ? `리뷰 ${authorReviewCounts.get(r.user_id)}개` : " "}
@@ -221,8 +349,30 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={r.photo_url} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />
                   )}
+                  {/* 좋아요 · 팔로우 (내 기록에는 좋아요 수만, 팔로우 버튼 없음) */}
+                  <div className="mt-1.5 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => toggleLike(r.id)}
+                      disabled={isMine || likeBusy.has(r.id)}
+                      aria-pressed={liked}
+                      aria-label={isMine ? `좋아요 ${likeCount}개` : liked ? "좋아요 취소" : "좋아요"}
+                      className="-ml-2 flex h-10 items-center gap-1 rounded-full px-2 text-sm text-gray-500 active:bg-gray-100 disabled:active:bg-transparent"
+                    >
+                      <Heart size={18} className={liked ? "fill-red-500 text-red-500" : "text-gray-400"} />
+                      <span className={liked ? "font-semibold text-red-500" : ""}>{likeCount}</span>
+                    </button>
+                    {!isMine && (
+                      <FollowButton
+                        following={isFriend}
+                        busy={followBusy.has(r.user_id)}
+                        onClick={() => toggleFollow(r.user_id)}
+                      />
+                    )}
+                  </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>
@@ -236,7 +386,27 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             <PenLine size={18} />이 곳에 기록 남기기
           </Link>
         </div>
+
+        {/* 팔로우·좋아요 실패 안내 */}
+        {notice && (
+          <p
+            role="status"
+            className="pointer-events-none absolute inset-x-5 bottom-20 rounded-xl bg-gray-900/85 px-4 py-3 text-center text-sm text-white"
+          >
+            {notice}
+          </p>
+        )}
       </section>
+
+      {loginPrompt && <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />}
     </>
   );
+}
+
+/** Set 복사본에 id 를 넣거나(on) 빼서 돌려준다 */
+function withItem(set: Set<string>, id: string, on: boolean) {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
 }

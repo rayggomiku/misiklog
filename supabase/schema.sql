@@ -139,3 +139,49 @@ alter table public.places
 
 -- 9. 닉네임 중복 허용 — 이미 만들어진 DB에서 UNIQUE 제약 제거 (계정 구분은 id = auth.uid())
 alter table public.users drop constraint if exists users_nickname_key;
+
+-- 10. 소셜 (9-1단계): 개인 간 팔로우 + 리뷰 좋아요 — 이미 만들어진 DB에서 이 섹션만 실행
+-- 팔로우: follower_id(나) → following_id(상대). 같은 쌍은 한 번만, 자기 자신은 팔로우 불가
+create table if not exists public.follows (
+  follower_id uuid references public.users(id) on delete cascade not null default auth.uid(),
+  following_id uuid references public.users(id) on delete cascade not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  primary key (follower_id, following_id),
+  check (follower_id <> following_id)
+);
+create index if not exists follows_following_id_idx on public.follows (following_id);
+
+-- 리뷰 좋아요: 한 유저가 한 리뷰에 한 번만
+create table if not exists public.review_likes (
+  user_id uuid references public.users(id) on delete cascade not null default auth.uid(),
+  review_id uuid references public.reviews(id) on delete cascade not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  primary key (user_id, review_id)
+);
+create index if not exists review_likes_review_id_idx on public.review_likes (review_id);
+
+alter table public.follows enable row level security;
+alter table public.review_likes enable row level security;
+
+-- follows 권한: 조회는 누구나(팔로워/팔로잉 목록 공개), 추가·삭제는 본인 팔로우만
+drop policy if exists "누구나 팔로우 조회 가능" on public.follows;
+drop policy if exists "본인 팔로우만 추가 가능" on public.follows;
+drop policy if exists "본인 팔로우만 삭제 가능" on public.follows;
+create policy "누구나 팔로우 조회 가능" on public.follows for select using (true);
+create policy "본인 팔로우만 추가 가능" on public.follows for insert with check (auth.uid() = follower_id);
+create policy "본인 팔로우만 삭제 가능" on public.follows for delete using (auth.uid() = follower_id);
+
+-- review_likes 권한: 조회는 누구나(좋아요 수 공개), 추가는 본인 + 내 리뷰가 아닌 것만, 삭제는 본인 것만
+drop policy if exists "누구나 좋아요 조회 가능" on public.review_likes;
+drop policy if exists "본인 좋아요만 추가 가능" on public.review_likes;
+drop policy if exists "본인 좋아요만 삭제 가능" on public.review_likes;
+create policy "누구나 좋아요 조회 가능" on public.review_likes for select using (true);
+create policy "본인 좋아요만 추가 가능" on public.review_likes for insert
+  with check (
+    auth.uid() = user_id
+    and not exists (select 1 from public.reviews r where r.id = review_id and r.user_id = auth.uid())
+  );
+create policy "본인 좋아요만 삭제 가능" on public.review_likes for delete using (auth.uid() = user_id);
+
+grant select on public.follows, public.review_likes to anon;
+grant select, insert, delete on public.follows, public.review_likes to authenticated, service_role;
