@@ -32,6 +32,8 @@ export default function LoginPage() {
         redirectTo: `${window.location.origin}/auth/callback`,
         // 구글이 브라우저에 로그인된 다른 계정으로 자동 진행하지 않도록 매번 계정 선택 화면을 띄움
         queryParams: provider === "google" ? { prompt: "select_account" } : undefined,
+        // 카카오는 닉네임·프로필 사진만 요청 (이메일 account_email 권한은 요청하지 않음)
+        scopes: provider === "kakao" ? "profile_nickname profile_image" : undefined,
       },
     });
     if (error) {
