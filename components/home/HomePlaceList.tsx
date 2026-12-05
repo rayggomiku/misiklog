@@ -98,7 +98,7 @@ export default function HomePlaceList() {
             const s = state.stats.get(p.id);
             return (
               <li key={p.id} className="flex items-center gap-3 py-3">
-                <Link href={`/map?placeId=${p.id}`} className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70">
+                <Link href={`/places/${p.id}`} className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-50 text-orange-500">
                     {bookmarks ? <Bookmark size={18} className="fill-orange-500" /> : <Star size={18} className="fill-orange-400 text-orange-400" />}
                   </span>

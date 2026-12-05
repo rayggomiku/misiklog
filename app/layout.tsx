@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import BottomNav from "@/components/BottomNav";
@@ -56,7 +57,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <main className="flex-1 pb-[var(--nav-space)]">
             {children}
           </main>
-          <BottomNav />
+          {/* 탭바는 현재 주소(usePathname)를 읽으므로, /places/[id] 같은 동적 경로를 위해 Suspense 로 감싼다 */}
+          <Suspense fallback={null}>
+            <BottomNav />
+          </Suspense>
         </div>
       </body>
     </html>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Star, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ChevronRight, Pencil, Star, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import StarRatingInput from "@/components/StarRatingInput";
@@ -69,7 +70,17 @@ export default function MyReviewList({
             <li key={r.id} className="py-3">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{r.place?.name ?? "삭제된 식당"}</p>
+                  {r.place ? (
+                    <Link
+                      href={`/places/${r.place_id}`}
+                      className="flex items-center gap-0.5 text-sm font-semibold active:text-orange-600"
+                    >
+                      <span className="truncate">{r.place.name}</span>
+                      <ChevronRight size={15} className="shrink-0 text-gray-300" />
+                    </Link>
+                  ) : (
+                    <p className="truncate text-sm font-semibold">삭제된 식당</p>
+                  )}
                   <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-400">
                     <Star size={12} className="fill-orange-500 text-orange-500" />
                     <span className="font-semibold text-orange-500">{Number(r.rating).toFixed(1)}</span>

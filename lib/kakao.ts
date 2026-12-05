@@ -28,7 +28,17 @@ export interface KakaoCustomOverlay {
 export interface KakaoMaps {
   load(cb: () => void): void;
   LatLng: new (lat: number, lng: number) => KakaoLatLng;
-  Map: new (el: HTMLElement, options: { center: KakaoLatLng; level: number }) => KakaoMap;
+  Map: new (
+    el: HTMLElement,
+    options: {
+      center: KakaoLatLng;
+      level: number;
+      /** false 면 손가락으로 끌어 움직일 수 없음 (상세 페이지 미니 지도) */
+      draggable?: boolean;
+      scrollwheel?: boolean;
+      disableDoubleClickZoom?: boolean;
+    },
+  ) => KakaoMap;
   CustomOverlay: new (options: {
     position: KakaoLatLng;
     content: HTMLElement | string;
