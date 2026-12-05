@@ -116,3 +116,11 @@ create policy "본인 리뷰만 삭제 가능" on public.reviews for delete usin
 create policy "본인 북마크만 조회 가능" on public.bookmarks for select using (auth.uid() = user_id);
 create policy "본인 북마크만 추가 가능" on public.bookmarks for insert with check (auth.uid() = user_id);
 create policy "본인 북마크만 삭제 가능" on public.bookmarks for delete using (auth.uid() = user_id);
+
+-- 7. 테이블 사용 권한 (GRANT)
+-- 최근 Supabase는 SQL로 만든 테이블에 API 권한을 자동으로 주지 않으므로 직접 부여한다.
+-- 실제 접근 제한은 위 RLS 정책이 담당한다.
+grant usage on schema public to anon, authenticated, service_role;
+grant select on public.users, public.places, public.reviews, public.place_stats to anon;
+grant select, insert, update, delete on public.users, public.places, public.reviews, public.bookmarks to authenticated, service_role;
+grant select on public.place_stats to authenticated, service_role;
