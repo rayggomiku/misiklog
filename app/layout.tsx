@@ -52,8 +52,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       {/* PC에서는 좌우 여백이 연한 회색, 가운데 430px 모바일 프레임 */}
       <body className="min-h-full bg-gray-100">
         <div className="relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col bg-white shadow-sm">
-          {/* 하단 탭바(64px)에 내용이 가려지지 않도록 아래 여백 확보 */}
-          <main className="flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))]">
+          {/* 떠 있는 하단 탭바에 내용이 가려지지 않도록 아래 여백 확보 (--nav-space, globals.css) */}
+          <main className="flex-1 pb-[var(--nav-space)]">
             {children}
           </main>
           <BottomNav />

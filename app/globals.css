@@ -3,6 +3,8 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* 화면 아래 떠 있는 알약 탭바가 차지하는 높이 (탭바 4rem + 아래 띄움 0.75rem + 여유 0.5rem + 홈 바) */
+  --nav-space: calc(5.25rem + env(safe-area-inset-bottom));
 }
 
 @theme inline {

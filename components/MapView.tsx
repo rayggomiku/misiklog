@@ -68,6 +68,7 @@ export default function MapView() {
   const requestIdRef = useRef(0);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [mapError, setMapError] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("records");
@@ -358,27 +359,70 @@ export default function MapView() {
     [showToast]
   );
 
-  /** ?placeId= 로 들어온 경우 그 매장으로 이동해 상세 시트를 연다 (리뷰 저장 직후 등) */
-  const openPlaceFromUrl = useCallback(async () => {
-    const placeId = new URLSearchParams(window.location.search).get("placeId");
-    if (!placeId) return false;
-    // 다시 보여질 때 같은 시트가 또 열리지 않도록 주소에서 지운다
-    window.history.replaceState(null, "", "/");
-    const { data } = await createClient()
-      .from("places")
-      .select(PLACE_COLUMNS)
-      .eq("id", placeId)
-      .maybeSingle()
-      .overrideTypes<Place, { merge: false }>();
+  /**
+   * 홈 화면 등에서 넘어온 URL 쿼리 처리. 지도 위치를 정했으면 true (그러면 내 위치로 이동하지 않는다).
+   *  ?placeId=…          그 매장으로 이동해 상세 시트 열기 (리뷰 저장 직후 등)
+   *  ?category=일식       카테고리 필터 선택 ('전체' 포함)
+   *  ?lat=…&lng=…&level=… 그 좌표로 이동 (인기 상권)
+   *  ?locate=1           내 위치(GPS)로 이동해 표시 (홈 '내 주변')
+   *  ?focus=search       검색창에 바로 포커스
+   */
+  const applyUrlParams = useCallback(async () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.size === 0) return false;
+    // 다시 보여질 때 같은 동작이 반복되지 않도록 주소에서 지운다
+    window.history.replaceState(null, "", "/map");
     const map = mapRef.current;
     const kakao = kakaoRef.current;
-    if (!data || !map || !kakao) return false;
-    setAddingName(null);
-    setSelected(pickPlace(data));
-    map.setLevel(3);
-    map.setCenter(new kakao.LatLng(data.lat, data.lng));
-    return true;
-  }, []);
+    if (!map || !kakao) return false;
+    let positioned = false;
+
+    const category = params.get("category");
+    if (category && (category === "전체" || (CATEGORIES as readonly string[]).includes(category))) {
+      setFilter(category as Filter);
+      filterRef.current = category as Filter;
+    }
+
+    const lat = Number(params.get("lat"));
+    const lng = Number(params.get("lng"));
+    if (params.has("lat") && params.has("lng") && Number.isFinite(lat) && Number.isFinite(lng)) {
+      const level = Number(params.get("level"));
+      setSelected(null);
+      map.setLevel(Number.isInteger(level) && level >= 1 && level <= 14 ? level : DEFAULT_LEVEL);
+      map.setCenter(new kakao.LatLng(lat, lng));
+      positioned = true;
+    }
+
+    if (params.get("locate") === "1") {
+      setSelected(null);
+      locate();
+      positioned = true;
+    }
+
+    const placeId = params.get("placeId");
+    if (placeId) {
+      const { data } = await createClient()
+        .from("places")
+        .select(PLACE_COLUMNS)
+        .eq("id", placeId)
+        .maybeSingle()
+        .overrideTypes<Place, { merge: false }>();
+      if (data) {
+        setAddingName(null);
+        setSelected(pickPlace(data));
+        map.setLevel(3);
+        map.setCenter(new kakao.LatLng(data.lat, data.lng));
+        positioned = true;
+      }
+    }
+
+    if (params.get("focus") === "search") {
+      setAddingName(null);
+      setSearchOpen(true);
+      searchInputRef.current?.focus();
+    }
+    return positioned;
+  }, [locate]);
 
   // 1) 지도 생성
   // cacheComponents 가 켜져 있어 다른 탭에 갔다 오면 이 화면은 숨겨졌다가 다시 보이고,
@@ -408,8 +452,8 @@ export default function MapView() {
         mapRef.current!.relayout(); // 숨겨져 있던 동안 크기가 0 이었을 수 있음
       }
 
-      const openedFromUrl = await openPlaceFromUrl();
-      if (firstTime && !openedFromUrl) locate(true);
+      const positionedFromUrl = await applyUrlParams();
+      if (firstTime && !positionedFromUrl) locate(true);
       await loadBookmarks();
       if (!cancelled) refresh(); // 방금 쓴 리뷰가 있으면 기록 매장 핀으로 바로 반영
     })().catch((e: Error) => !cancelled && setMapError(e.message));
@@ -420,7 +464,7 @@ export default function MapView() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast(null);
     };
-  }, [refresh, locate, loadBookmarks, openPlaceFromUrl]);
+  }, [refresh, locate, loadBookmarks, applyUrlParams]);
 
   // 2) 핀 그리기 (선택한 매장은 목록에 없어도 항상 표시)
   useEffect(() => {
@@ -539,7 +583,7 @@ export default function MapView() {
   const showZoomHint = mode === "all" && tooFar && !toast && !sheetOpen && !adding;
 
   return (
-    <div className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full overflow-hidden">
+    <div className="relative h-[calc(100dvh-var(--nav-space))] w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full bg-gray-100" />
 
       {mapError && (
@@ -578,6 +622,7 @@ export default function MapView() {
         <div className="relative">
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
+            ref={searchInputRef}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);

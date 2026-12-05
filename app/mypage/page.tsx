@@ -39,7 +39,7 @@ export default function MyPage() {
 
   if (status === "error") {
     return (
-      <section className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center px-6 text-center">
+      <section className="flex min-h-[calc(100dvh-var(--nav-space))] flex-col items-center justify-center px-6 text-center">
         <p className="text-sm text-gray-500">내 정보를 불러오지 못했어요.</p>
         <button
           onClick={() => {
@@ -56,7 +56,7 @@ export default function MyPage() {
 
   if (status === "guest" || !profile) {
     return (
-      <section className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center px-6 text-center">
+      <section className="flex min-h-[calc(100dvh-var(--nav-space))] flex-col items-center justify-center px-6 text-center">
         <UserRound size={48} className="text-gray-300" />
         <h1 className="mt-4 text-lg font-bold">로그인이 필요해요</h1>
         <p className="mt-2 text-sm text-gray-500">로그인하면 내 기록과 통계를 볼 수 있어요.</p>

@@ -207,14 +207,14 @@ export default function WriteForm() {
     const placeId = place.id;
     resetForm();
     setSaving(false);
-    router.push(`/?placeId=${placeId}`);
+    router.push(`/map?placeId=${placeId}`);
   }
 
   if (auth === "loading") return <p className="p-5 text-sm text-gray-400">불러오는 중…</p>;
 
   if (auth === "guest") {
     return (
-      <section className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center px-6 text-center">
+      <section className="flex min-h-[calc(100dvh-var(--nav-space))] flex-col items-center justify-center px-6 text-center">
         <UserRound size={48} className="text-gray-300" />
         <h1 className="mt-4 text-lg font-bold">로그인이 필요해요</h1>
         <p className="mt-2 text-sm text-gray-500">로그인하면 다녀온 맛집을 기록할 수 있어요.</p>
@@ -410,7 +410,7 @@ export default function WriteForm() {
       </div>
 
       {/* 저장 (하단 탭 바로 위에 고정) */}
-      <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-5 mt-8 bg-white px-5 pb-3 pt-2">
+      <div className="sticky bottom-[var(--nav-space)] -mx-5 mt-8 bg-white px-5 pb-3 pt-2">
         {error && <p className="mb-2 text-sm text-red-500">{error}</p>}
         {!place && <p className="mb-2 text-xs text-gray-400">가게를 먼저 선택해 주세요.</p>}
         {place && rating === 0 && <p className="mb-2 text-xs text-gray-400">별점을 선택해 주세요.</p>}
