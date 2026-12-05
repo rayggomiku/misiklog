@@ -1,0 +1,74 @@
+/**
+ * 카카오맵 JavaScript SDK 로더 + 이 앱에서 쓰는 최소한의 타입.
+ * 키: .env.local 의 NEXT_PUBLIC_KAKAO_MAP_KEY (카카오 개발자 콘솔 > JavaScript 키)
+ * 카카오 개발자 콘솔 > 플랫폼 > Web 에 사이트 도메인(예: http://localhost:3000)을 등록해야 지도가 뜬다.
+ */
+
+export interface KakaoLatLng {
+  getLat(): number;
+  getLng(): number;
+}
+export interface KakaoLatLngBounds {
+  getSouthWest(): KakaoLatLng;
+  getNorthEast(): KakaoLatLng;
+}
+export interface KakaoMap {
+  setCenter(latlng: KakaoLatLng): void;
+  panTo(latlng: KakaoLatLng): void;
+  setLevel(level: number, options?: { animate?: boolean }): void;
+  getLevel(): number;
+  getBounds(): KakaoLatLngBounds;
+  relayout(): void;
+}
+export interface KakaoCustomOverlay {
+  setMap(map: KakaoMap | null): void;
+  setZIndex(z: number): void;
+}
+export interface KakaoMaps {
+  load(cb: () => void): void;
+  LatLng: new (lat: number, lng: number) => KakaoLatLng;
+  Map: new (el: HTMLElement, options: { center: KakaoLatLng; level: number }) => KakaoMap;
+  CustomOverlay: new (options: {
+    position: KakaoLatLng;
+    content: HTMLElement | string;
+    yAnchor?: number;
+    xAnchor?: number;
+    zIndex?: number;
+    clickable?: boolean;
+  }) => KakaoCustomOverlay;
+  event: {
+    addListener(target: KakaoMap, type: string, handler: () => void): void;
+  };
+}
+
+declare global {
+  interface Window {
+    kakao?: { maps: KakaoMaps };
+  }
+}
+
+let loading: Promise<KakaoMaps> | null = null;
+
+/** SDK 스크립트를 한 번만 불러오고 kakao.maps 를 돌려준다 */
+export function loadKakaoMaps(): Promise<KakaoMaps> {
+  if (loading) return loading;
+
+  loading = new Promise((resolve, reject) => {
+    const key = process.env.NEXT_PUBLIC_KAKAO_MAP_KEY;
+    if (!key) return reject(new Error("NEXT_PUBLIC_KAKAO_MAP_KEY 가 설정되지 않았어요."));
+
+    if (window.kakao?.maps) return window.kakao.maps.load(() => resolve(window.kakao!.maps));
+
+    const script = document.createElement("script");
+    script.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${key}&autoload=false`;
+    script.async = true;
+    script.onload = () => window.kakao!.maps.load(() => resolve(window.kakao!.maps));
+    script.onerror = () => {
+      loading = null;
+      reject(new Error("카카오맵을 불러오지 못했어요."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return loading;
+}
