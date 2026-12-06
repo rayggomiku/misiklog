@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Camera, Plus, X } from "lucide-react";
+import { Camera, Plus, Sparkles, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { deleteMenuPhoto, fetchMenuPhotos, menuPhotoCredit, type MenuPhoto } from "@/lib/menuPhotos";
 import type { PlaceMenu } from "@/lib/placeMenus";
@@ -82,7 +82,7 @@ export default function MenuPhotoStrip({
             disabled={upload.busy}
             className="mt-3 flex h-11 w-full items-center justify-center gap-1 rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600 disabled:opacity-60"
           >
-            <Camera size={16} /> {upload.busy ? "올리는 중…" : "메뉴판 사진 올리기"}
+            <Camera size={16} /> {upload.busy ? "사진 준비 중…" : "메뉴판 사진 올리기"}
           </button>
         </div>
       ) : (
@@ -97,7 +97,7 @@ export default function MenuPhotoStrip({
               disabled={upload.busy}
               className="flex h-8 items-center gap-0.5 rounded-full px-2.5 text-xs font-medium text-orange-600 active:bg-orange-50 disabled:opacity-60"
             >
-              <Plus size={14} /> {upload.busy ? "올리는 중…" : "최신 메뉴판 추가"}
+              <Plus size={14} /> {upload.busy ? "사진 준비 중…" : "최신 메뉴판 추가"}
             </button>
           </div>
           <ul className="-mx-5 mt-2 flex gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
@@ -137,9 +137,23 @@ export default function MenuPhotoStrip({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={viewing.photo_url} alt="메뉴판 사진" className="max-h-full w-full object-contain" />
           </div>
-          <p className="shrink-0 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 text-center text-sm text-white/80">
-            {menuPhotoCredit(viewing)}
-          </p>
+          <div className="shrink-0 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 text-center">
+            <p className="text-sm text-white/80">{menuPhotoCredit(viewing)}</p>
+            {/* AI 가 실패했던 사진도 다시 읽어 메뉴 등록 (새로 올리지 않으니 보너스 없음) */}
+            <button
+              type="button"
+              onClick={() => {
+                const photo = viewing;
+                setViewing(null);
+                upload.reread(photo);
+              }}
+              disabled={upload.busy}
+              className="mx-auto mt-3 flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-sm font-semibold text-gray-900 active:bg-gray-100 disabled:opacity-60"
+            >
+              <Sparkles size={16} className="text-orange-500" />
+              {upload.busy ? "불러오는 중…" : "AI로 메뉴 다시 읽기"}
+            </button>
+          </div>
         </div>
       )}
 

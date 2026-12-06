@@ -17,24 +17,32 @@ const toPrice = (s: string) => {
 const showPrice = (s: string) => (digits(s) ? Number(digits(s)).toLocaleString("ko-KR") : "");
 
 /**
- * 메뉴판 사진을 올린 뒤: AI 가 읽은 메뉴 목록을 유저가 검토·수정해서 place_menus 에 일괄 등록.
- * 사진은 이미 올라간 상태 — [메뉴판 사진만 올리기]는 이 창만 닫는다.
+ * 메뉴판 사진을 고른 뒤: AI 가 읽은 메뉴 목록을 유저가 검토·수정해서 place_menus 에 일괄 등록.
+ * 사진은 아직 올라가지 않은 상태 — [선택한 메뉴 등록하기] 또는 [메뉴판 사진만 올리기] 를 눌러야
+ * 그때 업로드·저장(보너스 판정)된다. X 로 닫으면 아무것도 저장하지 않는다.
  */
 export default function MenuExtractReviewModal({
   placeId,
   image,
   existingMenus,
-  onClose,
-  onSaved,
+  onCommitPhoto,
+  alreadyUploaded = false,
+  onCancel,
+  onDone,
 }: {
   placeId: string;
-  /** 방금 올린 메뉴판 사진 (압축된 JPEG) */
+  /** 고른 메뉴판 사진 (압축된 JPEG, 아직 업로드 전) */
   image: Blob;
   /** 이미 등록된 메뉴 (같은 이름은 자동으로 건너뜀) */
   existingMenus: PlaceMenu[];
-  onClose: () => void;
-  /** 새로 등록된 메뉴들 */
-  onSaved: (added: PlaceMenu[], skipped: number) => void;
+  /** 사진 업로드·저장. 성공하면 true (두 번 불러도 한 번만 올라간다) */
+  onCommitPhoto: () => Promise<boolean>;
+  /** X: 올리지 않고 닫기 */
+  onCancel: () => void;
+  /** 사진 저장 완료 (+ 새로 등록된 메뉴들) */
+  onDone: (added: PlaceMenu[], skipped: number) => void;
+  /** 이미 올라가 있는 메뉴판 사진을 다시 읽는 경우 (새로 올리지 않음) */
+  alreadyUploaded?: boolean;
 }) {
   const [phase, setPhase] = useState<"loading" | "ready">("loading");
   const [rows, setRows] = useState<Row[]>([]);
@@ -80,9 +88,28 @@ export default function MenuExtractReviewModal({
 
   const selected = rows.filter((r) => r.checked && r.name.trim());
 
+  /** 먼저 사진을 올린다 — 실패하면 메뉴도 등록하지 않는다 */
+  async function commitPhoto() {
+    if (await onCommitPhoto()) return true;
+    setError("메뉴판 사진을 올리지 못했어요. 다시 시도해 주세요.");
+    return false;
+  }
+
+  async function photoOnly() {
+    setSaving(true);
+    setError(null);
+    const ok = await commitPhoto();
+    setSaving(false);
+    if (ok) onDone([], 0);
+  }
+
   async function save() {
     setSaving(true);
     setError(null);
+    if (!(await commitPhoto())) {
+      setSaving(false);
+      return;
+    }
     // 이미 있는 이름 · 목록 안에서 겹치는 이름은 건너뛴다
     const seen = new Set(taken);
     const toInsert: { place_id: string; name: string; price: number | null }[] = [];
@@ -99,7 +126,7 @@ export default function MenuExtractReviewModal({
     }
     if (toInsert.length === 0) {
       setSaving(false);
-      onSaved([], skipped);
+      onDone([], skipped);
       return;
     }
 
@@ -109,7 +136,7 @@ export default function MenuExtractReviewModal({
     if (bulk.error) {
       if (bulk.error.code !== "23505") {
         console.error("[MenuExtract] 메뉴 일괄 등록 실패", bulk.error);
-        setError("메뉴를 등록하지 못했어요. 다시 시도해 주세요.");
+        setError("사진은 올렸지만 메뉴를 등록하지 못했어요. 다시 시도해 주세요.");
         setSaving(false);
         return;
       }
@@ -123,7 +150,7 @@ export default function MenuExtractReviewModal({
       }
     }
     setSaving(false);
-    onSaved(added, skipped);
+    onDone(added, skipped);
   }
 
   return (
@@ -138,7 +165,7 @@ export default function MenuExtractReviewModal({
             </h2>
             <p className="text-xs text-gray-500">AI가 읽은 내용이에요. 틀린 글자·가격은 고쳐 주세요.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="닫기" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-500 active:bg-gray-100">
+          <button type="button" onClick={onCancel} disabled={saving} aria-label="올리지 않고 닫기" className="-mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-500 active:bg-gray-100">
             <X size={20} />
           </button>
         </header>
@@ -148,7 +175,9 @@ export default function MenuExtractReviewModal({
             <div className="flex flex-col items-center justify-center py-14 text-sm text-gray-500">
               <Loader2 size={28} className="animate-spin text-orange-500" />
               <p className="mt-3">AI가 메뉴판을 읽고 있어요...</p>
-              <p className="mt-1 text-xs text-gray-400">사진은 이미 올라갔어요</p>
+              <p className="mt-1 text-xs text-gray-400">
+                {alreadyUploaded ? "이미 올라간 메뉴판을 다시 읽어요" : "확인 버튼을 눌러야 사진이 올라가요"}
+              </p>
             </div>
           ) : (
             <>
@@ -216,8 +245,8 @@ export default function MenuExtractReviewModal({
           >
             {saving ? "등록하는 중…" : `선택한 메뉴 등록하기${selected.length ? ` (${selected.length})` : ""}`}
           </button>
-          <button type="button" onClick={onClose} disabled={saving} className="mt-1 h-11 w-full rounded-xl text-sm text-gray-500 active:bg-gray-50">
-            메뉴판 사진만 올리기
+          <button type="button" onClick={photoOnly} disabled={saving} className="mt-1 h-11 w-full rounded-xl text-sm text-gray-500 active:bg-gray-50">
+            {alreadyUploaded ? "닫기" : "메뉴판 사진만 올리기"}
           </button>
         </footer>
       </div>

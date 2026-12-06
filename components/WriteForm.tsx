@@ -728,7 +728,7 @@ export default function WriteForm() {
             disabled={menuPhotoUpload.busy}
             className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-orange-500 px-3 text-xs font-semibold text-white active:bg-orange-600 disabled:opacity-60"
           >
-            <Camera size={14} /> {menuPhotoUpload.busy ? "올리는 중…" : "메뉴판 올리기"}
+            <Camera size={14} /> {menuPhotoUpload.busy ? "준비 중…" : "메뉴판 올리기"}
           </button>
         </div>
       )}

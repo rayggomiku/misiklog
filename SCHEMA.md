@@ -96,8 +96,8 @@
 | user_id | uuid | not null, 기본 `auth.uid()`, `users.id` 참조 (cascade) |
 | created_at | timestamptz | not null, 기본 now() |
 
-`/api/extract-menu` 가 호출마다 한 줄 기록하고, 최근 24시간에 5줄 이상이면 거절한다. 본인 기록만 조회·추가, 수정·삭제 불가.
-AI 는 서버 환경변수 `GEMINI_API_KEY` (gemini-2.5-flash) 사용 — **NEXT_PUBLIC_ 금지**. 키가 없거나 실패해도 메뉴판 사진 업로드는 그대로 완료.
+`/api/extract-menu` 가 AI 추출에 성공할 때마다 한 줄 기록하고, 최근 24시간에 5줄 이상이면 거절한다. 본인 기록만 조회·추가, 수정·삭제 불가.
+AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite, `GEMINI_MODEL` 로 변경 가능) 사용 — **NEXT_PUBLIC_ 금지**. 키가 없거나 실패해도 메뉴판 사진 업로드는 그대로 완료.
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
