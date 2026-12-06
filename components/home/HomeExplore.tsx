@@ -15,9 +15,8 @@ import {
   UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
-import { HOME_REGIONS, HOME_TABS, NEARBY_TAB, areaHref } from "@/lib/homeRegions";
+import { HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
-import HomePlaceFeed, { type FeedFilter } from "@/components/home/HomePlaceFeed";
 
 /** [업종별] places.category 표준 + 전체 */
 const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
@@ -34,24 +33,17 @@ const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] 
 
 type Mode = "type" | "menu";
 
+/** 카테고리 식당 리스트 화면 주소 (/explore) */
+const exploreHref = (region: string, mode: Mode, value: string) =>
+  `/explore?${new URLSearchParams({ region, mode: mode === "type" ? "category" : "menu", value })}`;
+
 /**
- * 홈 본문: 지역 탭 → [업종별]/[메뉴별] 카테고리 → 선택한 지역·카테고리의 세로 매장 리스트 (정렬 3종)
- * 첫 화면은 '내 주변' + 업종 '전체'.
+ * 홈 본문: 지역 탭 → [업종별]/[메뉴별] 카테고리 아이콘.
+ * 아이콘을 누르면 선택한 지역 기준 전용 리스트(/explore)로 넘어간다. 첫 화면은 '내 주변'.
  */
 export default function HomeExplore() {
   const [regionKey, setRegionKey] = useState(NEARBY_TAB);
   const [mode, setMode] = useState<Mode>("type");
-  const [typeKey, setTypeKey] = useState("전체");
-  const [menuKey, setMenuKey] = useState(MENU_CATEGORIES[0].key);
-
-  const region = HOME_REGIONS.find((r) => r.key === regionKey) ?? null;
-  // 지역 대표 좌표 ('내 주변'·'전국'은 내 위치 기준이라 null)
-  const regionCenter =
-    region && region.key !== "전국"
-      ? { ...(region.center ?? region.areas[0]), label: region.label }
-      : null;
-  const menu = MENU_CATEGORIES.find((m) => m.key === menuKey) ?? MENU_CATEGORIES[0];
-  const filter: FeedFilter = mode === "type" ? { kind: "type", category: typeKey } : { kind: "menu", menu };
 
   return (
     <>
@@ -85,7 +77,7 @@ export default function HomeExplore() {
       </div>
 
       {/* [업종별] / [메뉴별] 전환 */}
-      <section className="px-5 pt-5" aria-label="카테고리">
+      <section className="px-5 pb-10 pt-6" aria-label="카테고리">
         <div className="inline-flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="카테고리 종류">
           {(
             [
@@ -109,90 +101,43 @@ export default function HomeExplore() {
         </div>
 
         {mode === "type" ? (
-          <ul className="mt-4 grid grid-cols-5 gap-x-1 gap-y-3">
-            {TYPE_ITEMS.map(({ label, icon: Icon, bg, fg }) => {
-              const active = typeKey === label;
-              return (
-                <li key={label}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setTypeKey(label)}
-                    className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
-                  >
-                    <span
-                      className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${bg} transition-shadow ${
-                        active ? "ring-2 ring-orange-500 ring-offset-2" : ""
-                      }`}
-                    >
-                      <Icon size={24} strokeWidth={1.8} className={fg} />
-                    </span>
-                    <span className={`text-[12px] ${active ? "font-bold text-gray-900" : "font-medium text-gray-600"}`}>
-                      {label}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <ul className="mt-4 grid grid-cols-5 gap-x-1 gap-y-3">
-            {MENU_CATEGORIES.map((m) => {
-              const active = menuKey === m.key;
-              return (
-                <li key={m.key}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setMenuKey(m.key)}
-                    className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
-                  >
-                    <span
-                      className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#F7F5F2] text-[26px] transition-shadow ${
-                        active ? "ring-2 ring-orange-500 ring-offset-2" : ""
-                      }`}
-                      aria-hidden
-                    >
-                      {m.emoji}
-                    </span>
-                    <span
-                      className={`w-full truncate text-center text-[12px] ${
-                        active ? "font-bold text-gray-900" : "font-medium text-gray-600"
-                      }`}
-                    >
-                      {m.label}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {/* 선택한 지역·카테고리 매장 리스트 */}
-      <HomePlaceFeed regionCenter={regionCenter} regionLabel={region?.label ?? NEARBY_TAB} filter={filter} />
-
-      {/* 지역 탭: 인기 상권 바로가기 (지도) */}
-      {region && (
-        <section className="pt-6" aria-label={`${region.label} 인기 상권`}>
-          <h2 className="px-5 text-[15px] font-bold text-gray-900">
-            {region.key === "전국" ? "요즘 뜨는 상권" : `${region.label} 인기 상권`}
-          </h2>
-          <ul key={region.key} className="mt-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
-            {region.areas.map((area) => (
-              <li key={area.name} className="shrink-0">
+          <ul className="mt-5 grid grid-cols-5 gap-x-1 gap-y-5">
+            {TYPE_ITEMS.map(({ label, icon: Icon, bg, fg }) => (
+              <li key={label}>
                 <Link
-                  href={areaHref(area)}
-                  className="flex h-9 items-center rounded-full border border-gray-200 px-3.5 text-[13px] text-gray-700 active:bg-gray-50"
+                  href={exploreHref(regionKey, "type", label)}
+                  className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
                 >
-                  {area.name}
+                  <span className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${bg}`}>
+                    <Icon size={24} strokeWidth={1.8} className={fg} />
+                  </span>
+                  <span className="text-[12px] font-medium text-gray-700">{label}</span>
                 </Link>
               </li>
             ))}
           </ul>
-        </section>
-      )}
+        ) : (
+          <ul className="mt-5 grid grid-cols-5 gap-x-1 gap-y-5">
+            {MENU_CATEGORIES.map((m) => (
+              <li key={m.key}>
+                <Link
+                  href={exploreHref(regionKey, "menu", m.key)}
+                  className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
+                >
+                  <span
+                    className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#F7F5F2] text-[26px]"
+                    aria-hidden
+                  >
+                    {m.emoji}
+                  </span>
+                  <span className="w-full truncate text-center text-[12px] font-medium text-gray-700">{m.label}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
     </>
   );
 }
