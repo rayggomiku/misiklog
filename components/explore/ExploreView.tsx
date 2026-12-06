@@ -54,7 +54,16 @@ export default function ExploreView({
     mode === "category"
       ? TYPE_TABS.map((c) => ({ key: c, label: c }))
       : MENU_CATEGORIES.map((m) => ({ key: m.key, label: m.label }));
-  const [value, setValue] = useState(() => (tabs.some((t) => t.key === valueParam) ? valueParam! : tabs[0].key));
+  const validValue = (v: string | null) => (v && tabs.some((t) => t.key === v) ? v : tabs[0].key);
+  const [value, setValue] = useState(() => validValue(valueParam));
+  // Cache Components 는 화면을 떠나도 상태를 그대로 보관한다(Activity). 그래서 홈에서 다른 카테고리를 눌러
+  // 주소(value·mode)가 바뀌면 이전 탭이 남아 있지 않도록, 주소 값이 바뀔 때 탭을 다시 맞춘다 (렌더 중 이전 값 비교)
+  const paramKey = `${mode}|${valueParam ?? ""}`;
+  const [seenParamKey, setSeenParamKey] = useState(paramKey);
+  if (seenParamKey !== paramKey) {
+    setSeenParamKey(paramKey);
+    setValue(validValue(valueParam));
+  }
   const menu = MENU_CATEGORIES.find((m) => m.key === value) ?? MENU_CATEGORIES[0];
   const filter: FeedFilter = mode === "category" ? { kind: "type", category: value } : { kind: "menu", menu };
 
