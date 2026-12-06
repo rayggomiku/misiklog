@@ -3,21 +3,34 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, UserRound } from "lucide-react";
+import { Pencil, Sparkles, UserRound, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isUniqueViolation, userTag } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
 import EquippedBadge from "@/components/EquippedBadge";
 import { isMissingSchema } from "@/lib/placeMenus";
+import { withOptionalColumns } from "@/lib/optionalColumns";
+import { gradeOf } from "@/lib/spoonGrade";
+import SpoonGradeBadge from "@/components/SpoonGradeBadge";
+import { UserAvatar } from "@/components/UserListItem";
+import AvatarEditor from "@/components/mypage/AvatarEditor";
 
-type Profile = { id: string; nickname: string; avatar_url: string | null; equipped_badge: string | null };
+type Profile = {
+  id: string;
+  nickname: string;
+  avatar_url: string | null;
+  equipped_badge: string | null;
+  /** 스푼 등급 (spoon_grade.sql 실행 전이면 null → 배지 숨김) */
+  reviewer_level: number | null;
+};
 type ProfileRow = {
   id: string;
   nickname: string | null;
   avatar_url: string | null;
   agreed_terms: boolean;
   equipped_badge?: string | null;
+  reviewer_level?: number | null;
 };
 
 export default function MyPage() {
@@ -33,10 +46,10 @@ export default function MyPage() {
       if (!user) return setStatus("guest");
       const query = (columns: string) =>
         supabase.from("users").select(columns).eq("id", user.id).maybeSingle<ProfileRow>();
-      // badges.sql 실행 전이면 장착 칸 없이 다시 조회
-      let res = await query("id, nickname, avatar_url, agreed_terms, equipped_badge");
-      if (isMissingSchema(res.error)) res = await query("id, nickname, avatar_url, agreed_terms");
-      const { data, error } = res;
+      // badges.sql · spoon_grade.sql 실행 전이면 없는 칸만 빼고 다시 조회
+      const { data, error } = await withOptionalColumns(["equipped_badge", "reviewer_level"], (enabled) =>
+        query(["id, nickname, avatar_url, agreed_terms", ...enabled].join(", ")),
+      );
       // 조회 실패는 "신규 유저"가 아니므로 온보딩으로 보내지 않고 다시 시도하게 한다
       if (error) return setStatus("error");
       if (!data || !data.agreed_terms) return router.replace("/onboarding");
@@ -45,6 +58,7 @@ export default function MyPage() {
         nickname: data.nickname ?? "",
         avatar_url: data.avatar_url,
         equipped_badge: data.equipped_badge ?? null,
+        reviewer_level: data.reviewer_level ?? null,
       });
       setStatus("member");
     })();
@@ -151,17 +165,27 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
 
   return (
     <section className="p-5">
-      <h1 className="text-xl font-bold">마이페이지</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">마이페이지</h1>
+        <Link
+          href="/write?quick=1"
+          className="flex h-9 items-center gap-1 rounded-full bg-orange-50 px-3 text-xs font-semibold text-orange-600 active:bg-orange-100"
+        >
+          <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기
+        </Link>
+      </div>
 
       <div className="mt-5">
         <div className="flex items-center gap-4">
-          {profile.avatar_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.avatar_url} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" />
+          {editing ? (
+            // 수정 화면: 프로필 사진 등록·변경·기본 이미지로 (바로 저장)
+            <AvatarEditor
+              userId={profile.id}
+              url={profile.avatar_url}
+              onChange={(avatar_url) => onProfileChange({ ...profile, avatar_url })}
+            />
           ) : (
-            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gray-100">
-              <UserRound className="text-gray-400" />
-            </span>
+            <UserAvatar url={profile.avatar_url} size={64} />
           )}
           {!editing && (
             <>
@@ -171,7 +195,10 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
                   <span className="truncate text-xl font-extrabold">{profile.nickname}</span>
                   <EquippedBadge value={profile.equipped_badge} />
                 </p>
-                <p className="mt-0.5 text-xs text-gray-400">{userTag(profile.id)}</p>
+                <p className="mt-1 flex items-center gap-1.5">
+                  <SpoonGradeBadge level={profile.reviewer_level} />
+                  <span className="text-xs text-gray-400">{userTag(profile.id)}</span>
+                </p>
               </div>
               <button
                 onClick={() => {
@@ -187,6 +214,9 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
             </>
           )}
         </div>
+
+        {/* 평점 영향력 — Lv.4(골드) 이상에게만 */}
+        {!editing && <SpoonInfluence level={profile.reviewer_level} />}
 
         {editing && (
           <div className="mt-4">
@@ -204,7 +234,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
                 onClick={() => setEditing(false)}
                 className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
               >
-                취소
+                {/* 프로필 사진은 고르는 즉시 저장되므로 '취소' 대신 '닫기' */}
+                닫기
               </button>
               <button
                 onClick={saveNickname}
@@ -257,5 +288,21 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
         </div>
       )}
     </section>
+  );
+}
+
+/** 스푼 등급 평점 영향력 안내 (Lv.1~3 에게는 절대 표시하지 않는다) */
+function SpoonInfluence({ level }: { level: number | null }) {
+  if (level == null || level < 4) return null;
+  const grade = gradeOf(level);
+  if (!grade.influence) return null;
+  return (
+    <div className="mt-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 ring-1 ring-inset ring-amber-100">
+      <Sparkles size={20} className="shrink-0 text-amber-500" />
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold text-amber-700">{grade.name} 혜택</p>
+        <p className="text-sm font-bold text-gray-900">{grade.influence}</p>
+      </div>
+    </div>
   );
 }

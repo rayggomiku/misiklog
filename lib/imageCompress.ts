@@ -32,3 +32,28 @@ export async function compressImage(file: File): Promise<Blob> {
   if (!blob) throw new Error("이미지를 처리할 수 없어요.");
   return blob;
 }
+
+/**
+ * 프로필 사진용: 가운데를 정사각형으로 잘라 size×size JPEG 로 줄인다 (보통 30~60KB).
+ */
+export async function compressAvatar(file: File, size = 400): Promise<Blob> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const side = Math.min(bitmap.width, bitmap.height);
+  const sx = (bitmap.width - side) / 2;
+  const sy = (bitmap.height - side) / 2;
+  const out = Math.min(size, side);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = out;
+  canvas.height = out;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("이미지를 처리할 수 없어요.");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, out, out);
+  ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, out, out);
+  bitmap.close();
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!blob) throw new Error("이미지를 처리할 수 없어요.");
+  return blob;
+}

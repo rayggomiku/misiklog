@@ -1,21 +1,44 @@
 "use client";
 
-import { UserRound } from "lucide-react";
+import { useId } from "react";
 import FollowButton from "@/components/FollowButton";
 import { userTag } from "@/lib/nickname";
 import type { SocialUser } from "@/lib/social";
 
-/** 프로필 사진 (없으면 기본 아이콘) */
+/** 프로필 사진 (없으면 부드러운 기본 실루엣) */
 export function UserAvatar({ url, size = 36 }: { url: string | null | undefined; size?: number }) {
   const style = { width: size, height: size };
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt="" style={style} className="shrink-0 rounded-full object-cover" />;
   }
+  return <DefaultAvatar size={size} />;
+}
+
+/** 기본 프로필: 연한 하늘빛 회색 배경 + 흰 사람 실루엣 (메신저 기본 프로필 느낌) */
+export function DefaultAvatar({ size = 36 }: { size?: number }) {
+  // 한 화면에 여러 개가 그려져도 SVG id 가 겹치지 않게
+  // (useId 의 ':' '«' 같은 문자는 url(#…) 참조를 깨뜨릴 수 있어 영문·숫자만 남긴다)
+  const id = `avatar-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const bg = `${id}-bg`;
+  const clip = `${id}-clip`;
   return (
-    <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-gray-100">
-      <UserRound size={Math.round(size * 0.45)} className="text-gray-400" />
-    </span>
+    <svg width={size} height={size} viewBox="0 0 64 64" className="shrink-0 rounded-full" aria-hidden>
+      <defs>
+        <linearGradient id={bg} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#D5DFEA" />
+          <stop offset="1" stopColor="#BFCCDA" />
+        </linearGradient>
+        <clipPath id={clip}>
+          <circle cx="32" cy="32" r="32" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clip})`}>
+        <rect width="64" height="64" fill={`url(#${bg})`} />
+        <circle cx="32" cy="25" r="11" fill="#fff" />
+        <path d="M10 64c0-13 9.8-22 22-22s22 9 22 22z" fill="#fff" />
+      </g>
+    </svg>
   );
 }
 

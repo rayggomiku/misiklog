@@ -70,12 +70,18 @@ export default function MyReviewList({
   reviews,
   onUpdated,
   onDeleted,
+  writtenOpen = false,
+  onWrittenClose,
 }: {
   userId: string;
   reviews: MyReview[];
   onUpdated: (review: MyReview) => void;
   onDeleted: (id: string) => void;
+  /** [나의 기록] 요약의 '작성한 글'을 눌렀을 때: 글이 있는 리뷰만 전체보기 */
+  writtenOpen?: boolean;
+  onWrittenClose?: () => void;
 }) {
+  const writtenReviews = useMemo(() => reviews.filter((r) => (r.comment ?? "").trim().length > 0), [reviews]);
   const [allOpen, setAllOpen] = useState(false);
   const [editing, setEditing] = useState<MyReview | null>(null);
   const [deleting, setDeleting] = useState<MyReview | null>(null);
@@ -133,6 +139,17 @@ export default function MyReviewList({
           onEdit={setEditing}
           onDelete={setDeleting}
           onClose={() => setAllOpen(false)}
+        />
+      )}
+      {writtenOpen && (
+        <MyReviewAllSheet
+          title="작성한 글"
+          emptyText="아직 글을 남긴 기록이 없어요. 별점과 함께 한 줄 평을 남겨 보세요."
+          reviews={writtenReviews}
+          likes={likes}
+          onEdit={setEditing}
+          onDelete={setDeleting}
+          onClose={() => onWrittenClose?.()}
         />
       )}
       {editing && (

@@ -15,7 +15,7 @@ import {
   UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
-import { HOME_REGIONS, HOME_TABS, NEARBY_TAB, areaHref } from "@/lib/homeRegions";
+import { HOME_REGIONS, HOME_TABS, NEARBY_TAB, areaHref, categoryHref } from "@/lib/homeRegions";
 
 /** 홈 ③ 카테고리 (places.category 표준 7개 + 전체) */
 const CATEGORY_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
@@ -89,7 +89,7 @@ export default function HomeExplore() {
           {CATEGORY_ITEMS.map(({ label, icon: Icon, bg, fg }) => (
             <li key={label}>
               <Link
-                href={`/map?category=${encodeURIComponent(label)}`}
+                href={categoryHref(label, region)}
                 className="flex flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
               >
                 <span className={`flex h-14 w-14 items-center justify-center rounded-2xl ${bg}`}>

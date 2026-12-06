@@ -9,19 +9,23 @@ import { regionTextOf } from "@/lib/regions";
 import MyReviewList, { type MyReview } from "@/components/mypage/MyReviewList";
 import MyPhotoGrid from "@/components/mypage/MyPhotoGrid";
 
+export type RecordsSub = "reviews" | "bookmarks" | "photos";
+
 type Props = {
   userId: string;
   reviews: MyReview[];
   bookmarkCount: number;
+  /** 서브 탭 (프로필 지표를 누르면 부모가 바꾼다) */
+  sub: RecordsSub;
+  onSubChange: (sub: RecordsSub) => void;
   onUpdated: (review: MyReview) => void;
   onDeleted: (id: string) => void;
 };
 
-type Sub = "reviews" | "bookmarks" | "photos";
-
 /** [나의 기록] 탭: 별점·글 수 박스 + 자동 활동 칭호 + [리뷰]/[북마크]/[사진] */
-export default function RecordsTab({ userId, reviews, bookmarkCount, onUpdated, onDeleted }: Props) {
-  const [sub, setSub] = useState<Sub>("reviews");
+export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubChange: setSub, onUpdated, onDeleted }: Props) {
+  /** '작성한 글' 전체보기 시트 */
+  const [writtenOpen, setWrittenOpen] = useState(false);
 
   const total = reviews.length;
   const written = reviews.filter((r) => r.comment?.trim()).length;
@@ -33,16 +37,29 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, onUpdated, 
   return (
     <div className="flex flex-col">
       {/* 요약: 프로필 '내 평가 | 방문식당 | 북마크' 박스와 같은 디자인 */}
-      <ul className="flex items-center rounded-2xl bg-stone-100/80 py-3.5 text-center">
-        {[
-          { label: "통산 매긴 별점", value: total },
-          { label: "작성한 글", value: written },
-        ].map((m, i) => (
-          <li key={m.label} className={`flex-1 ${i > 0 ? "border-l border-stone-300/70" : ""}`}>
-            <p className="text-lg font-bold tabular-nums text-gray-900">{m.value}</p>
-            <p className="mt-0.5 text-xs text-gray-500">{m.label}</p>
-          </li>
-        ))}
+      <ul className="flex items-center rounded-2xl bg-stone-100/80 py-1.5 text-center">
+        <li className="flex-1">
+          <div className="py-2">
+            <p className="text-lg font-bold tabular-nums text-gray-900">{total}</p>
+            <p className="mt-0.5 text-xs text-gray-500">통산 매긴 별점</p>
+          </div>
+        </li>
+        {/* '작성한 글' → 글이 있는 리뷰만 전체보기 */}
+        <li className="flex-1 border-l border-stone-300/70 px-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSub("reviews");
+              setWrittenOpen(true);
+            }}
+            className="w-full rounded-xl py-2 active:bg-stone-200/70"
+          >
+            <p className="text-lg font-bold tabular-nums text-gray-900">{written}</p>
+            <p className="mt-0.5 flex items-center justify-center gap-0.5 text-xs text-gray-500">
+              작성한 글 <ChevronRight size={12} className="text-gray-400" />
+            </p>
+          </button>
+        </li>
       </ul>
 
       {/* 활동 칭호: 박스 없이 포인트 컬러 텍스트 */}
@@ -85,7 +102,16 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, onUpdated, 
       </div>
 
       <div className="mt-3">
-        {sub === "reviews" && <MyReviewList userId={userId} reviews={reviews} onUpdated={onUpdated} onDeleted={onDeleted} />}
+        {sub === "reviews" && (
+          <MyReviewList
+            userId={userId}
+            reviews={reviews}
+            onUpdated={onUpdated}
+            onDeleted={onDeleted}
+            writtenOpen={writtenOpen}
+            onWrittenClose={() => setWrittenOpen(false)}
+          />
+        )}
         {sub === "bookmarks" && <BookmarkList userId={userId} />}
         {sub === "photos" && <MyPhotoGrid userId={userId} reviews={reviews} onUpdated={onUpdated} />}
       </div>

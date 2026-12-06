@@ -1,0 +1,320 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { CATEGORIES, type Category } from "@/lib/categories";
+import { PLACE_COLUMNS, distanceMeters, pickPlace, type Place } from "@/lib/places";
+
+/** 검색 결과 한 줄 (매장 + 공식 별점). PlaceBarList 가 그리는 단위 */
+export type PlaceBarItem = Place & {
+  avg_rating: number | null;
+  reviewer_count: number;
+  /** 내 위치에서의 거리(m) — 위치 기반 추천일 때만 */
+  distance?: number;
+  /** 리뷰 별점 단순 평균 — 공식 별점(3명 이상)이 아직 없는 '평가 중' 매장용 */
+  raw_rating?: number | null;
+};
+
+/** 음식 이름 → 표준 카테고리 ("라멘" 으로 검색하면 일식 매장도 함께 찾는다) */
+const FOOD_TO_CATEGORY: Record<string, Category> = {};
+(
+  [
+    ["일식", ["라멘", "초밥", "스시", "돈카츠", "돈까스", "우동", "소바", "오마카세", "이자카야", "텐동", "규동", "사시미", "회"]],
+    ["중식", ["짜장", "짜장면", "짬뽕", "마라", "마라탕", "딤섬", "탕수육", "훠궈", "중국집"]],
+    ["양식", ["파스타", "피자", "스테이크", "버거", "햄버거", "브런치", "이탈리안", "레스토랑"]],
+    ["카페", ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익"]],
+    ["분식", ["떡볶이", "김밥", "순대", "튀김", "라면"]],
+    ["한식", ["국밥", "삼겹살", "갈비", "냉면", "찌개", "백반", "한정식", "곱창", "고깃집"]],
+  ] as const
+).forEach(([category, foods]) => foods.forEach((f) => (FOOD_TO_CATEGORY[f] = category)));
+
+/**
+ * 지역 단어 → 지번 주소(address)에서 찾을 글자. 지역 단어는 상호명이 아니라 주소로만 찾는다
+ * ("강남" 이 춘천 '강남점' 같은 상호명에 걸리지 않게, 그리고 주소 인덱스 하나만 타서 빠르게).
+ */
+const REGION_TO_ADDRESS: Record<string, string> = {
+  서울: "서울", 부산: "부산", 대구: "대구", 인천: "인천", 광주: "광주", 대전: "대전", 울산: "울산", 세종: "세종",
+  경기: "경기", 강원: "강원", 충북: "충청북도", 충남: "충청남도", 전북: "전북", 전남: "전라남도", 경북: "경상북도",
+  경남: "경상남도", 제주: "제주",
+  강남: "강남구", 서초: "서초구", 송파: "송파구", 마포: "마포구", 용산: "용산구", 성동: "성동구",
+  성수: "성수동", 을지로: "을지로", 연남: "연남동", 홍대: "서교동", 합정: "합정동", 망원: "망원동",
+  이태원: "이태원동", 한남: "한남동", 잠실: "잠실동", 여의도: "여의도동", 종로: "종로", 익선: "익선동",
+  해운대: "해운대구", 광안리: "광안동", 서면: "부전동", 전포: "전포동", 남포: "남포동",
+  판교: "판교", 분당: "분당구", 일산: "일산", 수원: "수원시", 송도: "송도동", 부평: "부평구",
+  동성로: "동성로", 수성: "수성구", 둔산: "둔산동", 충장로: "충장로",
+  애월: "애월읍", 서귀포: "서귀포시", 성산: "성산읍", 강릉: "강릉시", 속초: "속초시", 춘천: "춘천시",
+};
+
+/**
+ * 지역 단어면 주소에서 찾을 글자, 아니면 null. "OO동 / OO구 / OO군 / OO읍 / 을지로3가" 도 지역으로 본다.
+ * ('시'·'면'으로 끝나는 단어는 스시·쫄면 같은 음식과 헷갈려 제외)
+ */
+export function addressOfKeyword(token: string): string | null {
+  if (REGION_TO_ADDRESS[token]) return REGION_TO_ADDRESS[token];
+  if (/^[가-힣]{1,}(동|구|군|읍)$/.test(token) || /\d가$/.test(token)) return token;
+  return null;
+}
+
+/** 검색어 한 단어가 가리키는 카테고리 (없으면 null) */
+export function categoryOfKeyword(token: string): Category | null {
+  if ((CATEGORIES as readonly string[]).includes(token)) return token as Category;
+  return FOOD_TO_CATEGORY[token] ?? null;
+}
+
+/** PostgREST or() 문법을 깨뜨리는 문자 제거 */
+const sanitize = (s: string) => s.replace(/[,()"\\*%:]/g, "").trim();
+
+export const SEARCH_RESULT_LIMIT = 50;
+
+/**
+ * 통합 검색: 검색어를 공백으로 쪼개 단어마다 조건을 걸고, 모든 단어를 만족하는 매장만 (AND).
+ *  - 음식·카테고리 단어 → 상호명에 포함 또는 그 카테고리   ("라멘" → 이름에 '라멘' 또는 일식)
+ *  - 지역 단어        → 지번 주소에 포함                ("성수" → 주소에 '성수동')
+ *  - 그 밖의 단어      → 상호명 또는 주소에 포함
+ * 예) "성수 라멘" → 주소 '성수동' + (이름 '라멘' 또는 일식) / "강남 카페" → 주소 '강남구' + 카페
+ */
+export async function searchPlaces(
+  supabase: SupabaseClient,
+  query: string,
+  options: { category?: Category | null; signal?: AbortSignal; limit?: number } = {}
+): Promise<PlaceBarItem[]> {
+  const tokens = [...new Set(query.split(/\s+/).map(sanitize).filter(Boolean))].slice(0, 4);
+  if (tokens.length === 0) return [];
+
+  let q = supabase.from("places").select(PLACE_COLUMNS);
+  for (const t of tokens) {
+    const cat = categoryOfKeyword(t); // 음식 이름이 먼저 (스시·라면 등)
+    const area = cat ? null : addressOfKeyword(t);
+    if (cat) q = q.or(`name.ilike.*${t}*,category.eq.${cat}`);
+    else if (area) q = q.ilike("address", `%${area}%`);
+    else q = q.or(`name.ilike.*${t}*,address.ilike.*${t}*`);
+  }
+  if (options.category) q = q.eq("category", options.category);
+  q = q.limit(options.limit ?? SEARCH_RESULT_LIMIT);
+  if (options.signal) q = q.abortSignal(options.signal);
+
+  const { data, error } = await q.overrideTypes<Place[], { merge: false }>();
+  if (error) throw error;
+  const places = (data ?? []).map(pickPlace);
+  if (places.length === 0) return [];
+
+  // 공식 별점 (3명 미만이면 avg_rating null → '평가 중')
+  let statsQuery = supabase
+    .from("place_stats")
+    .select("place_id, reviewer_count, avg_rating")
+    .in("place_id", places.map((p) => p.id));
+  if (options.signal) statsQuery = statsQuery.abortSignal(options.signal);
+  const { data: statRows } = await statsQuery;
+  const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
+  (statRows ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+
+  // 정렬: ① 상호명에 검색어가 들어간 매장 ② 공식 별점 높은 순 ③ 리뷰어 수
+  const hits = new Map(
+    places.map((p) => [p.id, tokens.filter((t) => p.name.toLowerCase().includes(t.toLowerCase())).length])
+  );
+  return places
+    .map((p): PlaceBarItem => {
+      const s = stats.get(p.id);
+      return { ...p, avg_rating: s?.avg_rating ?? null, reviewer_count: s?.reviewer_count ?? 0 };
+    })
+    .sort((a, b) => {
+      const h = hits.get(b.id)! - hits.get(a.id)!;
+      if (h !== 0) return h;
+      const ra = a.avg_rating === null ? -1 : Number(a.avg_rating);
+      const rb = b.avg_rating === null ? -1 : Number(b.avg_rating);
+      if (ra !== rb) return rb - ra;
+      return b.reviewer_count - a.reviewer_count;
+    });
+}
+
+/** 인기 매장이 모자랄 때 채우는 주요 지역 (지번 주소 기준) */
+const FEATURED_AREAS = ["성수동", "강남구", "연남동", "해운대구", "을지로", "제주시"];
+
+/**
+ * 검색어 없이 보여줄 기본 매장 목록: 리뷰가 많이 달린 매장 → 모자라면 주요 지역 대표 매장으로 채운다.
+ */
+export async function fetchPopularPlaces(supabase: SupabaseClient, limit = 30): Promise<PlaceBarItem[]> {
+  const { data: statRows, error } = await supabase
+    .from("place_stats")
+    .select("place_id, reviewer_count, avg_rating")
+    .order("reviewer_count", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
+  (statRows ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+
+  const popular: Place[] = [];
+  if (stats.size > 0) {
+    const { data } = await supabase
+      .from("places")
+      .select(PLACE_COLUMNS)
+      .in("id", [...stats.keys()])
+      .overrideTypes<Place[], { merge: false }>();
+    popular.push(...(data ?? []).map(pickPlace));
+    popular.sort((a, b) => stats.get(b.id)!.reviewer_count - stats.get(a.id)!.reviewer_count);
+  }
+
+  // 주요 지역 대표 매장으로 채우기 (지역마다 고르게)
+  const missing = limit - popular.length;
+  if (missing > 0) {
+    const per = Math.ceil(missing / FEATURED_AREAS.length);
+    const lists = await Promise.all(
+      FEATURED_AREAS.map((area) =>
+        supabase
+          .from("places")
+          .select(PLACE_COLUMNS)
+          .ilike("address", `%${area}%`)
+          .neq("category", "기타")
+          .limit(per + 2)
+          .overrideTypes<Place[], { merge: false }>()
+          .then(({ data }) => (data ?? []).map(pickPlace))
+      )
+    );
+    const seen = new Set(popular.map((p) => p.id));
+    for (let i = 0; popular.length < limit && lists.some((l) => i < l.length); i++) {
+      for (const list of lists) {
+        const p = list[i];
+        if (p && !seen.has(p.id) && popular.length < limit) {
+          seen.add(p.id);
+          popular.push(p);
+        }
+      }
+    }
+  }
+
+  return popular.map((p) => {
+    const s = stats.get(p.id);
+    return { ...p, avg_rating: s?.avg_rating ?? null, reviewer_count: s?.reviewer_count ?? 0 };
+  });
+}
+
+/** 위치 기반 추천에서 '별점 있는 매장'을 찾는 반경 (위도 ±0.05° ≈ 5.5km) */
+const NEARBY_RATED_DEG = 0.05;
+/** 가까운 매장을 찾을 때 넓혀 가는 반경 (≈ 0.5km → 1.5km → 4.5km) */
+const NEARBY_STEPS_DEG = [0.005, 0.015, 0.04];
+
+type Center = { lat: number; lng: number };
+
+/** 중심 주변 박스 (경도는 위도에 따라 보정) */
+function boxQuery(supabase: SupabaseClient, center: Center, deg: number, columns: string) {
+  const lngDeg = deg / Math.cos((center.lat * Math.PI) / 180);
+  return supabase
+    .from("places")
+    .select(columns)
+    .gte("lat", center.lat - deg)
+    .lte("lat", center.lat + deg)
+    .gte("lng", center.lng - lngDeg)
+    .lte("lng", center.lng + lngDeg);
+}
+
+/**
+ * 내 위치 기반 추천 (빠른 별점 기본 목록). 세 종류를 번갈아 섞는다:
+ *  ① 근처(≈5km) 공식 평균 별점(3명 이상) 높은 곳
+ *  ② 근처 '평가 중' 매장 중 받은 별점이 높은 곳
+ *  ③ 가장 가까운 곳 (가봤을 가능성이 큰 곳)
+ */
+export async function fetchNearbyRecommendations(
+  supabase: SupabaseClient,
+  center: Center,
+  limit = 30
+): Promise<PlaceBarItem[]> {
+  // 1) 근처 매장에 달린 리뷰 (places 가 80만 행이라 places→reviews 조인은 느림 → 작은 reviews 쪽에서 시작)
+  const lngDeg = NEARBY_RATED_DEG / Math.cos((center.lat * Math.PI) / 180);
+  const { data: reviewRows, error } = await supabase
+    .from("reviews")
+    .select(`place_id, rating, place:places!inner(${PLACE_COLUMNS})`)
+    .gte("place.lat", center.lat - NEARBY_RATED_DEG)
+    .lte("place.lat", center.lat + NEARBY_RATED_DEG)
+    .gte("place.lng", center.lng - lngDeg)
+    .lte("place.lng", center.lng + lngDeg)
+    .limit(2000)
+    .overrideTypes<{ place_id: string; rating: number; place: Place }[], { merge: false }>();
+  if (error) throw error;
+  const reviewed = new Map<string, Place>();
+  const sums = new Map<string, { sum: number; n: number }>();
+  (reviewRows ?? []).forEach((r) => {
+    reviewed.set(r.place_id, pickPlace(r.place));
+    const s = sums.get(r.place_id) ?? { sum: 0, n: 0 };
+    sums.set(r.place_id, { sum: s.sum + Number(r.rating), n: s.n + 1 });
+  });
+  // 리뷰 별점 단순 평균 (공식 별점이 아직 없는 '평가 중' 매장용)
+  const raw = new Map<string, number>();
+  sums.forEach(({ sum, n }, id) => raw.set(id, Math.round((sum / n) * 10) / 10));
+
+  // 2) 공식 별점 (3명 이상)
+  const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
+  if (reviewed.size > 0) {
+    const { data } = await supabase
+      .from("place_stats")
+      .select("place_id, reviewer_count, avg_rating")
+      .in("place_id", [...reviewed.keys()]);
+    (data ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+  }
+
+  const toItem = (p: Place): PlaceBarItem => {
+    const s = stats.get(p.id);
+    return {
+      ...p,
+      avg_rating: s?.avg_rating ?? null,
+      reviewer_count: s?.reviewer_count ?? 0,
+      distance: distanceMeters(center, p),
+      raw_rating: raw.get(p.id) ?? null,
+    };
+  };
+  const reviewedItems = [...reviewed.values()].map(toItem);
+  // ① 공식 별점 높은 순 (같으면 가까운 순)
+  const official = reviewedItems
+    .filter((p) => p.avg_rating !== null)
+    .sort((a, b) => Number(b.avg_rating) - Number(a.avg_rating) || a.distance! - b.distance!);
+  // ② 평가 중 매장: 받은 별점 높은 순
+  const rising = reviewedItems
+    .filter((p) => p.avg_rating === null && p.raw_rating !== null)
+    .sort((a, b) => b.raw_rating! - a.raw_rating! || a.distance! - b.distance!);
+
+  // 3) ③ 가장 가까운 매장: 작은 반경부터 넓혀 가며 충분히 모이면 거리순
+  let nearRows: Place[] = [];
+  for (const deg of NEARBY_STEPS_DEG) {
+    const { data } = await boxQuery(supabase, center, deg, PLACE_COLUMNS)
+      .limit(200)
+      .overrideTypes<Place[], { merge: false }>();
+    nearRows = data ?? [];
+    if (nearRows.length >= limit) break;
+  }
+  const nearest = nearRows
+    .map(pickPlace)
+    .filter((p) => !reviewed.has(p.id))
+    .map(toItem)
+    .sort((a, b) => a.distance! - b.distance!);
+
+  // ①②③ 을 번갈아 섞기 (어느 한쪽이 떨어지면 남은 쪽으로 채움)
+  const lists = [official, rising, nearest];
+  const result: PlaceBarItem[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; result.length < limit && lists.some((l) => i < l.length); i++) {
+    for (const list of lists) {
+      const p = list[i];
+      if (p && !seen.has(p.id) && result.length < limit) {
+        seen.add(p.id);
+        result.push(p);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * 결과를 지도에서 볼 때의 중심: 첫 번째(가장 관련 높은) 매장 주변 5km 안 매장들의 평균 좌표.
+ * (전국에 흩어진 결과를 그냥 평균 내면 엉뚱한 바다 한가운데가 될 수 있어서)
+ */
+export function resultsCenter(items: Place[]) {
+  if (items.length === 0) return null;
+  const first = items[0];
+  const near = items.filter((p) => Math.abs(p.lat - first.lat) < 0.045 && Math.abs(p.lng - first.lng) < 0.057);
+  const lat = near.reduce((sum, p) => sum + p.lat, 0) / near.length;
+  const lng = near.reduce((sum, p) => sum + p.lng, 0) / near.length;
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+}
+
+/** 주소 요약: "서울 성동구 성수동2가 273" → "성동구 성수동2가" */
+export function shortAddress(p: Pick<Place, "address" | "road_address">) {
+  const address = p.address ?? p.road_address;
+  if (!address) return "";
+  return address.split(/\s+/).slice(1, 3).join(" ");
+}

@@ -4,7 +4,8 @@
  */
 
 export type HomeArea = { name: string; lat: number; lng: number; level?: number };
-export type HomeRegion = { key: string; label: string; areas: HomeArea[] };
+/** center: 카테고리를 누를 때 지도를 옮길 지역 대표 좌표 (없으면 첫 번째 상권) */
+export type HomeRegion = { key: string; label: string; areas: HomeArea[]; center?: HomeArea };
 
 /** '내 주변' 탭은 상권 대신 /map?locate=1 로 이동한다 */
 export const NEARBY_TAB = "내 주변";
@@ -20,7 +21,7 @@ const SEOUL_AREAS: HomeArea[] = [
 
 export const HOME_REGIONS: HomeRegion[] = [
   { key: "전국", label: "전국", areas: SEOUL_AREAS },
-  { key: "서울", label: "서울", areas: SEOUL_AREAS },
+  { key: "서울", label: "서울", areas: SEOUL_AREAS, center: { name: "서울시청", lat: 37.5666, lng: 126.9784 } },
   {
     key: "경기",
     label: "경기",
@@ -34,6 +35,7 @@ export const HOME_REGIONS: HomeRegion[] = [
   {
     key: "부산",
     label: "부산",
+    center: { name: "서면", lat: 35.1578, lng: 129.06 },
     areas: [
       { name: "해운대", lat: 35.1631, lng: 129.1636 },
       { name: "광안리", lat: 35.1532, lng: 129.1187 },
@@ -54,6 +56,7 @@ export const HOME_REGIONS: HomeRegion[] = [
   {
     key: "인천",
     label: "인천",
+    center: { name: "인천시청", lat: 37.4563, lng: 126.7052 },
     areas: [
       { name: "송도", lat: 37.3925, lng: 126.639 },
       { name: "부평", lat: 37.4895, lng: 126.724 },
@@ -99,3 +102,14 @@ export const HOME_REGIONS: HomeRegion[] = [
 export const HOME_TABS = ["전국", NEARBY_TAB, ...HOME_REGIONS.filter((r) => r.key !== "전국").map((r) => r.key)];
 
 export const areaHref = (a: HomeArea) => `/map?lat=${a.lat}&lng=${a.lng}&level=${a.level ?? 4}`;
+
+/**
+ * 홈 카테고리 아이콘 링크. '전국'이 아닌 지역을 고른 상태면 그 지역 대표 좌표·줌도 함께 넘겨
+ * /map 이 현재 위치(GPS) 대신 그 지역으로 이동하게 한다.
+ */
+export function categoryHref(category: string, region: HomeRegion) {
+  const base = `/map?category=${encodeURIComponent(category)}`;
+  if (region.key === "전국") return base;
+  const c = region.center ?? region.areas[0];
+  return `${base}&lat=${c.lat}&lng=${c.lng}&level=${c.level ?? 4}`;
+}

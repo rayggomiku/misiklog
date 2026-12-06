@@ -6,7 +6,7 @@ import { BookOpen, ChevronRight, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
 
-/** 홈 ① 파스텔 헤더: 로고 · [스푼마크 가이드] · 알약 검색창(→ /map?focus=search) · 미니 히어로 배너(전체 기록 수) */
+/** 홈 ① 파스텔 헤더: 로고 · [스푼마크 가이드] · 알약 검색창(→ /search) · 미니 히어로 배너(전체 기록 수) */
 export default function HomeHeader() {
   const [reviewCount, setReviewCount] = useState<number | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -53,9 +53,9 @@ export default function HomeHeader() {
       </div>
       {welcomeOpen && <WelcomeModal onClose={() => setWelcomeOpen(false)} />}
 
-      {/* 검색창 (누르면 지도 검색으로) */}
+      {/* 검색창 (누르면 전용 검색 화면으로) */}
       <Link
-        href="/map?focus=search"
+        href="/search"
         className="mt-3 flex h-12 items-center gap-2.5 rounded-full bg-white px-4 text-[15px] text-gray-400 shadow-[0_4px_14px_rgba(234,88,12,0.10)] active:bg-gray-50"
       >
         <Search size={18} className="shrink-0 text-orange-400" />

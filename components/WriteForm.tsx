@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, CircleHelp, MapPin, Search, UserRound, X } from "lucide-react";
+import { Camera, CircleHelp, MapPin, Search, UserRound, X, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import { compressImage } from "@/lib/imageCompress";
@@ -31,6 +31,8 @@ import {
 import StarRatingInput from "@/components/StarRatingInput";
 import RatingGuideDialog, { RatingGuideLine } from "@/components/RatingGuideDialog";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
+import QuickRateOnboarding, { QUICK_RATE_GOAL, hasFinishedQuickRate } from "@/components/QuickRateOnboarding";
+import { PHOTO_TAGS, type PhotoTag } from "@/lib/spoonGrade";
 
 const PHOTO_BUCKET = "review-photos";
 
@@ -50,6 +52,8 @@ export default function WriteForm() {
   const router = useRouter();
   const [auth, setAuth] = useState<"loading" | "guest" | "ready">("loading");
   const [userId, setUserId] = useState<string | null>(null);
+  /** 빠른 별점 온보딩 화면을 보여줄지 (처음 들어온 유저 / [빠른 별점 매기기] / ?quick=1) */
+  const [quickRate, setQuickRate] = useState(false);
 
   const [place, setPlace] = useState<Place | null>(null);
   const [placeQuery, setPlaceQuery] = useState("");
@@ -72,6 +76,8 @@ export default function WriteForm() {
   const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  /** 사진 유형 (사진을 붙이면 기본 '음식') */
+  const [photoTag, setPhotoTag] = useState<PhotoTag | null>("음식");
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +134,21 @@ export default function WriteForm() {
       const { data: profile } = await supabase.from("users").select("agreed_terms").eq("id", user.id).maybeSingle();
       if (profile && !profile.agreed_terms) return router.replace("/onboarding");
       setUserId(user.id);
+
+      // 빠른 별점 온보딩: ?quick=1 이면 항상, 아니면 (?placeId 없이 + 리뷰 10개 미만 + 완료/건너뛰기 전) 처음에 보여준다
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("quick") === "1") {
+        window.history.replaceState(null, "", "/write");
+        setQuickRate(true);
+      } else if (!params.get("placeId") && !hasFinishedQuickRate()) {
+        const { count } = await supabase
+          .from("reviews")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id);
+        if (cancelled) return;
+        if ((count ?? 0) < QUICK_RATE_GOAL) setQuickRate(true);
+      }
+
       const now = today();
       setTodayStr(now);
       setVisitedAt((v) => v || now);
@@ -197,6 +218,7 @@ export default function WriteForm() {
   function removePhoto() {
     if (photo) URL.revokeObjectURL(photo.previewUrl);
     setPhoto(null);
+    setPhotoTag("음식");
   }
 
   function resetForm() {
@@ -280,7 +302,7 @@ export default function WriteForm() {
 
     // 2) 리뷰 저장 (추천 메뉴·가격대는 고른 경우에만 보낸다)
     const menuName = recommendedMenu.trim().replace(/\s+/g, " ");
-    const { error: insertError } = await supabase.from("reviews").insert({
+    const row = {
       user_id: userId,
       place_id: place.id,
       rating,
@@ -291,7 +313,15 @@ export default function WriteForm() {
       visit_count: visitCount,
       ...(menuName ? { recommended_menu: menuName } : {}),
       ...(priceRange ? { price_range: priceRange } : {}),
-    });
+    };
+    const tag = photoUrl ? photoTag : null;
+    const withTag: Record<string, unknown> = tag ? { ...row, photo_tag: tag } : row;
+    let { error: insertError } = await supabase.from("reviews").insert(withTag);
+    // spoon_grade.sql 실행 전이라 photo_tag 칸이 없으면 사진 유형만 빼고 다시 저장
+    // (없는 칸에 insert 하면 PGRST204 · 42703 등으로 오므로 에러 메시지의 칸 이름으로 판단)
+    if (tag && insertError?.message?.includes("photo_tag")) {
+      ({ error: insertError } = await supabase.from("reviews").insert(row));
+    }
     if (insertError) {
       console.error("[WriteForm] 리뷰 저장 실패", insertError);
       if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
@@ -342,11 +372,24 @@ export default function WriteForm() {
     );
   }
 
+  if (quickRate && userId) {
+    return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;
+  }
+
   const trimmedQuery = placeQuery.trim();
 
   return (
     <section className="px-5 pt-5">
-      <h1 className="text-xl font-bold">기록하기</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">기록하기</h1>
+        <button
+          type="button"
+          onClick={() => setQuickRate(true)}
+          className="flex h-9 items-center gap-1 rounded-full bg-orange-50 px-3 text-xs font-semibold text-orange-600 active:bg-orange-100"
+        >
+          <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기
+        </button>
+      </div>
 
       {/* 1. 식당 */}
       <div className="mt-5">
@@ -449,7 +492,7 @@ export default function WriteForm() {
           onChange={(e) => setComment(e.target.value)}
           maxLength={REVIEW_COMMENT_MAX}
           rows={3}
-          placeholder="어떤 점이 좋았나요?"
+          placeholder="사진과 함께 정성껏 기록할수록 내 별점의 신뢰도가 높아지고, 가게 점수에 더 크게 반영돼요."
           className="w-full resize-none rounded-xl border border-gray-300 px-4 py-3 text-base leading-relaxed outline-none focus:border-orange-500"
         />
         <p className="mt-1 text-right text-xs text-gray-400">
@@ -594,6 +637,30 @@ export default function WriteForm() {
             <Camera size={24} />
             {photoBusy ? "사진 줄이는 중…" : "사진 추가"}
           </button>
+        )}
+        <p className="mt-1.5 text-xs text-gray-400">음식 · 메뉴판 · 가게 사진은 스푼 등급 경험치가 더 커요</p>
+
+        {/* 사진 유형 (reviews.photo_tag) — 기본 '음식', 다시 누르면 선택 해제 */}
+        {photo && (
+          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="사진 유형">
+            {PHOTO_TAGS.map((tag) => {
+              const on = photoTag === tag;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setPhotoTag(on ? null : tag)}
+                  className={`h-9 rounded-full border px-4 text-sm transition-colors ${
+                    on ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-200 bg-white text-gray-600 active:bg-gray-50"
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchFollowCounts } from "@/lib/social";
 import { withOptionalColumns } from "@/lib/optionalColumns";
@@ -9,8 +9,9 @@ import type { PlaceLocation } from "@/lib/regions";
 import ConquestMap from "@/components/mypage/ConquestMap";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import FollowSheet, { type FollowTab } from "@/components/mypage/FollowSheet";
-import RecordsTab from "@/components/mypage/RecordsTab";
+import RecordsTab, { type RecordsSub } from "@/components/mypage/RecordsTab";
 import TasteTab from "@/components/mypage/TasteTab";
+import TasteLock from "@/components/mypage/TasteLock";
 import BadgeTab from "@/components/mypage/BadgeTab";
 
 const TABS = [
@@ -45,6 +46,16 @@ export default function MyActivity({
   const [loadError, setLoadError] = useState(false);
   const [sheet, setSheet] = useState<FollowTab | null>(null);
   const [tab, setTab] = useState<TabKey>("home");
+  /** [나의 기록] 의 서브 탭 (리뷰/북마크/사진) — 지표를 누르면 여기서 맞춘다 */
+  const [recordsSub, setRecordsSub] = useState<RecordsSub>("reviews");
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  /** 지표 클릭: [나의 기록] 탭 + 서브 탭 전환, 탭 영역이 보이도록 스크롤 */
+  function openRecords(sub: RecordsSub) {
+    setTab("records");
+    setRecordsSub(sub);
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -75,6 +86,13 @@ export default function MyActivity({
       setReviews(reviewsRes.data ?? []);
       setBookmarkCount(bookmarksRes.count ?? 0);
       setFollow(followCounts ?? { followers: 0, following: 0 });
+      // ?tab=taste 처럼 들어오면 그 탭을 연다 (빠른 별점 완료 → 입맛 분석)
+      const wanted = new URLSearchParams(window.location.search).get("tab");
+      const match = TABS.find((t) => t.key === wanted);
+      if (match) {
+        setTab(match.key);
+        window.history.replaceState(null, "", "/mypage");
+      }
     });
     return () => {
       cancelled = true;
@@ -116,16 +134,24 @@ export default function MyActivity({
         </button>
       </div>
 
-      {/* 핵심 지표: 하나의 둥근 박스 안에 세로 구분선 */}
-      <ul className="mt-3 flex items-center rounded-2xl bg-stone-100/80 py-3.5 text-center">
-        {[
-          { label: "내 평가", value: reviews.length },
-          { label: "방문식당", value: placeCount },
-          { label: "북마크", value: bookmarkCount ?? 0 },
-        ].map((m, i) => (
-          <li key={m.label} className={`flex-1 ${i > 0 ? "border-l border-stone-300/70" : ""}`}>
-            <p className="text-lg font-bold tabular-nums text-gray-900">{m.value}</p>
-            <p className="mt-0.5 text-xs text-gray-500">{m.label}</p>
+      {/* 핵심 지표: 누르면 [나의 기록] 탭의 해당 서브 탭으로 */}
+      <ul className="mt-3 flex items-center rounded-2xl bg-stone-100/80 py-1.5 text-center">
+        {(
+          [
+            { label: "내 평가", value: reviews.length, sub: "reviews" },
+            { label: "방문식당", value: placeCount, sub: "reviews" },
+            { label: "북마크", value: bookmarkCount ?? 0, sub: "bookmarks" },
+          ] as const
+        ).map((m, i) => (
+          <li key={m.label} className={`flex-1 px-1.5 ${i > 0 ? "border-l border-stone-300/70" : ""}`}>
+            <button
+              type="button"
+              onClick={() => openRecords(m.sub)}
+              className="w-full rounded-xl py-2 active:bg-stone-200/70"
+            >
+              <p className="text-lg font-bold tabular-nums text-gray-900">{m.value}</p>
+              <p className="mt-0.5 text-xs text-gray-500">{m.label}</p>
+            </button>
           </li>
         ))}
       </ul>
@@ -145,6 +171,7 @@ export default function MyActivity({
 
       {/* 밑줄 탭 */}
       <div
+        ref={tabsRef}
         role="tablist"
         aria-label="마이페이지 메뉴"
         className="sticky top-0 z-10 -mx-5 mt-5 flex border-b border-gray-200 bg-white px-5"
@@ -179,11 +206,18 @@ export default function MyActivity({
             userId={userId}
             reviews={reviews}
             bookmarkCount={bookmarkCount ?? 0}
+            sub={recordsSub}
+            onSubChange={setRecordsSub}
             onUpdated={onUpdated}
             onDeleted={onDeleted}
           />
         )}
-        {tab === "taste" && <TasteTab reviews={reviews} />}
+        {tab === "taste" && (
+          // 리뷰 10개 미만이면 흐린 미리보기 + 잠금 안내
+          <TasteLock reviewCount={reviews.length}>
+            <TasteTab reviews={reviews} />
+          </TasteLock>
+        )}
         {tab === "badges" && <BadgeTab userId={userId} reviews={reviews} equipped={equipped} onEquip={onEquip} />}
       </div>
 

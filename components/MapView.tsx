@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LocateFixed, Plus, Search, Star, Store, X } from "lucide-react";
+import { LocateFixed, Plus, Search, Star, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { createPinElement, pinZIndex, type PinKind, type PinScore } from "@/lib/mapPin";
@@ -19,9 +19,9 @@ type Box = { minLat: number; maxLat: number; minLng: number; maxLng: number };
 
 const SEOUL_CITY_HALL = { lat: 37.5666, lng: 126.9784 };
 const DEFAULT_LEVEL = 4;
-/** '전체 매장 보기'는 이 줌 레벨 이하(가까이 볼 때)에서만 핀을 보여준다 */
+/** '주변 전체 매장'은 이 줌 레벨 이하(가까이 볼 때)에서만 핀을 보여준다 */
 const ALL_MODE_MAX_LEVEL = 4;
-/** '전체 매장 보기'에서 지도 중심에 가까운 순으로 보여줄 핀 개수 */
+/** '주변 전체 매장'에서 지도 중심에 가까운 순으로 보여줄 핀 개수 */
 const NEAREST_COUNT = 50;
 /** 한 번 조회할 때 가져오는 최대 행 수 */
 const FETCH_CAP = 300;
@@ -30,6 +30,8 @@ const FETCH_CAP = 300;
 const SEARCH_NEAR_DEG = 0.05;
 /** 검색 결과 거리 구간(m). 같은 구간 안에서는 공식 별점이 높은 매장을 먼저 보여준다 */
 const DISTANCE_BANDS = [500, 1000, 3000, 10_000, Infinity];
+/** 상호명 검색: 주변 / 전체 검색 각각 가져오는 최대 행 수 */
+const SEARCH_FETCH_LIMIT = 50;
 
 type SearchResult = Place & { distance: number; avg_rating: number | null; reviewer_count: number };
 
@@ -66,7 +68,11 @@ export default function MapView() {
   const filterRef = useRef<Filter>("전체");
   const modeRef = useRef<Mode>("records");
   const bookmarksRef = useRef<Place[]>([]);
+  /** 내가 리뷰한 매장 (스위치 ON 일 때 표시) */
+  const myReviewedRef = useRef<Place[]>([]);
   const requestIdRef = useRef(0);
+  /** 내 위치 요청 번호. URL 좌표로 이동하면 올려서, 늦게 도착한 GPS 응답이 그 위치를 덮어쓰지 않게 한다 */
+  const locateSeqRef = useRef(0);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +99,7 @@ export default function MapView() {
   /** 내 북마크 매장 id (바텀시트 버튼 상태용, bookmarksRef 와 항상 같이 갱신) */
   const [bookmarkIds, setBookmarkIds] = useState<Set<string>>(new Set());
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
   /** 장소 직접 등록 모드 (null 이면 꺼짐, 문자열은 미리 채울 상호명) */
   const [addingName, setAddingName] = useState<string | null>(null);
@@ -103,11 +110,11 @@ export default function MapView() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2500);
   }, []);
 
-  /** 영역(box) 안의 매장 조회. 옵션으로 리뷰가 있는 매장만. */
-  const queryBox = useCallback((box: Box, onlyReviewed: boolean) => {
+  /** 영역(box) 안의 매장 조회 */
+  const queryBox = useCallback((box: Box) => {
     let q = createClient()
       .from("places")
-      .select(onlyReviewed ? `${PLACE_COLUMNS}, reviews!inner()` : PLACE_COLUMNS)
+      .select(PLACE_COLUMNS)
       .gte("lat", box.minLat)
       .lte("lat", box.maxLat)
       .gte("lng", box.minLng)
@@ -117,20 +124,14 @@ export default function MapView() {
     return q.overrideTypes<Place[], { merge: false }>();
   }, []);
 
-  /** 기본 모드: 리뷰가 있는 매장 + 내 북마크 매장 */
-  const fetchRecords = useCallback(
-    async (box: Box): Promise<MapPlace[]> => {
-      const { data, error } = await queryBox(box, true);
-      if (error) throw error;
-      const byId = new Map<string, MapPlace>();
-      (data ?? []).forEach((p) => byId.set(p.id, { ...pickPlace(p), kind: "reviewed" }));
-      bookmarksRef.current
-        .filter((p) => inBox(p, box) && (filterRef.current === "전체" || p.category === filterRef.current))
-        .forEach((p) => byId.set(p.id, { ...p, kind: "bookmarked" }));
-      return [...byId.values()];
-    },
-    [queryBox]
-  );
+  /** 기본 모드(스위치 ON): 내가 리뷰한 매장 + 내 북마크 매장 (미리 불러둔 목록에서 화면 영역만 고른다) */
+  const fetchRecords = useCallback(async (box: Box): Promise<MapPlace[]> => {
+    const visible = (p: Place) => inBox(p, box) && (filterRef.current === "전체" || p.category === filterRef.current);
+    const byId = new Map<string, MapPlace>();
+    myReviewedRef.current.filter(visible).forEach((p) => byId.set(p.id, { ...p, kind: "reviewed" }));
+    bookmarksRef.current.filter(visible).forEach((p) => byId.set(p.id, { ...p, kind: "bookmarked" }));
+    return [...byId.values()];
+  }, []);
 
   /**
    * 전체 모드: 지도 중심에서 가까운 매장 NEAREST_COUNT 개.
@@ -149,7 +150,7 @@ export default function MapView() {
           minLng: center.lng - halfLng * f,
           maxLng: center.lng + halfLng * f,
         };
-        const { data, error } = await queryBox(box, false);
+        const { data, error } = await queryBox(box);
         if (error) throw error;
         rows = data ?? [];
         if (rows.length >= NEAREST_COUNT) break;
@@ -201,22 +202,35 @@ export default function MapView() {
     }
   }, [fetchNearestAll, fetchRecords, showToast]);
 
-  /** 로그인한 경우 내 북마크 매장을 한 번 불러둔다 */
+  /** 로그인한 경우 내 북마크 매장 + 내가 리뷰한 매장을 한 번 불러둔다 (화면이 다시 보일 때마다 최신으로) */
   const loadBookmarks = useCallback(async () => {
     const supabase = createClient();
     const { data: { session } } = await supabase.auth.getSession();
     myIdRef.current = session?.user.id ?? null;
+    setLoggedIn(!!session);
     if (!session) {
       bookmarksRef.current = [];
+      myReviewedRef.current = [];
       setBookmarkIds(new Set());
       return;
     }
-    const { data } = await supabase
-      .from("bookmarks")
-      .select(`place:places(${PLACE_COLUMNS})`)
-      .eq("user_id", session.user.id)
-      .overrideTypes<{ place: Place | null }[], { merge: false }>();
-    bookmarksRef.current = (data ?? []).flatMap((row) => (row.place ? [pickPlace(row.place)] : []));
+    const [bookmarkRes, reviewRes] = await Promise.all([
+      supabase
+        .from("bookmarks")
+        .select(`place:places(${PLACE_COLUMNS})`)
+        .eq("user_id", session.user.id)
+        .overrideTypes<{ place: Place | null }[], { merge: false }>(),
+      supabase
+        .from("reviews")
+        .select(`place:places(${PLACE_COLUMNS})`)
+        .eq("user_id", session.user.id)
+        .limit(5000)
+        .overrideTypes<{ place: Place | null }[], { merge: false }>(),
+    ]);
+    bookmarksRef.current = (bookmarkRes.data ?? []).flatMap((row) => (row.place ? [pickPlace(row.place)] : []));
+    const reviewed = new Map<string, Place>();
+    (reviewRes.data ?? []).forEach((row) => row.place && reviewed.set(row.place.id, pickPlace(row.place)));
+    myReviewedRef.current = [...reviewed.values()];
     setBookmarkIds(new Set(bookmarksRef.current.map((p) => p.id)));
   }, []);
 
@@ -348,8 +362,10 @@ export default function MapView() {
       const map = mapRef.current;
       const kakao = kakaoRef.current;
       if (!map || !kakao) return;
+      const seq = ++locateSeqRef.current;
 
       const fallback = (message: string) => {
+        if (seq !== locateSeqRef.current) return; // 그 사이 다른 위치(URL 좌표 등)로 이동했으면 무시
         map.setCenter(new kakao.LatLng(SEOUL_CITY_HALL.lat, SEOUL_CITY_HALL.lng));
         if (!silent) showToast(message);
       };
@@ -357,6 +373,7 @@ export default function MapView() {
 
       navigator.geolocation.getCurrentPosition(
         ({ coords }) => {
+          if (seq !== locateSeqRef.current) return;
           const position = new kakao.LatLng(coords.latitude, coords.longitude);
           myLocationRef.current?.setMap(null);
           const dot = document.createElement("div");
@@ -380,6 +397,7 @@ export default function MapView() {
    *  ?lat=…&lng=…&level=… 그 좌표로 이동 (인기 상권)
    *  ?locate=1           내 위치(GPS)로 이동해 표시 (홈 '내 주변')
    *  ?focus=search       검색창에 바로 포커스
+   *  ?add=상호명          장소 직접 등록 시작 (검색 화면에서)
    */
   const applyUrlParams = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
@@ -401,6 +419,7 @@ export default function MapView() {
     const lng = Number(params.get("lng"));
     if (params.has("lat") && params.has("lng") && Number.isFinite(lat) && Number.isFinite(lng)) {
       const level = Number(params.get("level"));
+      locateSeqRef.current++; // 진행 중인 GPS 이동 취소 (URL 좌표가 우선)
       setSelected(null);
       map.setLevel(Number.isInteger(level) && level >= 1 && level <= 14 ? level : DEFAULT_LEVEL);
       map.setCenter(new kakao.LatLng(lat, lng));
@@ -431,6 +450,7 @@ export default function MapView() {
         .maybeSingle()
         .overrideTypes<Place, { merge: false }>();
       if (data) {
+        locateSeqRef.current++;
         setAddingName(null);
         setSelected(pickPlace(data));
         map.setLevel(3);
@@ -444,8 +464,12 @@ export default function MapView() {
       setSearchOpen(true);
       searchInputRef.current?.focus();
     }
+
+    // ?add=상호명 : 검색 화면(/search)의 [직접 등록하기] → 바로 장소 등록 시작
+    const addName = params.get("add");
+    if (addName !== null) startAddPlace(addName);
     return positioned;
-  }, [locate]);
+  }, [locate, startAddPlace]);
 
   // 1) 지도 생성
   // cacheComponents 가 켜져 있어 다른 탭에 갔다 오면 이 화면은 숨겨졌다가 다시 보이고,
@@ -478,6 +502,11 @@ export default function MapView() {
       const positionedFromUrl = await applyUrlParams();
       if (firstTime && !positionedFromUrl) locate(true);
       await loadBookmarks();
+      // 비로그인은 '내 기록·북마크'가 없으니 처음엔 스위치 OFF(주변 전체 매장)로 시작
+      if (firstTime && !myIdRef.current && modeRef.current === "records") {
+        modeRef.current = "all";
+        setMode("all");
+      }
       if (!cancelled) refresh(); // 방금 쓴 리뷰가 있으면 기록 매장 핀으로 바로 반영
     })().catch((e: Error) => !cancelled && setMapError(e.message));
 
@@ -522,6 +551,8 @@ export default function MapView() {
     const q = query.trim();
     if (!q) return;
     let active = true;
+    // 새 검색어가 들어오면 이전 요청은 네트워크에서 바로 끊는다 (늦게 온 이전 결과가 덮어쓰지 않게)
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       const supabase = createClient();
       const c = mapRef.current?.getCenter();
@@ -535,10 +566,12 @@ export default function MapView() {
           .lte("lat", center.lat + SEARCH_NEAR_DEG)
           .gte("lng", center.lng - SEARCH_NEAR_DEG * 1.27)
           .lte("lng", center.lng + SEARCH_NEAR_DEG * 1.27)
-          .limit(100)
+          .limit(SEARCH_FETCH_LIMIT)
+          .abortSignal(controller.signal)
           .overrideTypes<Place[], { merge: false }>(),
-        byName().limit(100).overrideTypes<Place[], { merge: false }>(),
+        byName().limit(SEARCH_FETCH_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>(),
       ]);
+      if (!active) return;
 
       // 합치고(중복 제거) 가까운 순으로 상위 40개만 별점 조회
       const merged = new Map<string, Place>();
@@ -553,7 +586,8 @@ export default function MapView() {
         const { data } = await supabase
           .from("place_stats")
           .select("place_id, reviewer_count, avg_rating")
-          .in("place_id", candidates.map((p) => p.id));
+          .in("place_id", candidates.map((p) => p.id))
+          .abortSignal(controller.signal);
         (data ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
       }
       if (!active) return;
@@ -571,6 +605,7 @@ export default function MapView() {
     return () => {
       active = false;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [query]);
 
@@ -642,7 +677,7 @@ export default function MapView() {
         </>
       )}
 
-      {/* 상단: 검색창 + 전체 매장 토글 + 카테고리 칩 */}
+      {/* 상단: 검색창 + 표시 범위 토글 + 카테고리 칩 */}
       <div className={`absolute inset-x-0 top-0 z-20 px-4 pt-3 ${adding ? "hidden" : ""}`}>
         <div className="relative">
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -724,18 +759,6 @@ export default function MapView() {
 
         {!resultsOpen && (
           <div className="-mx-4 mt-2 flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
-            <button
-              type="button"
-              onClick={() => changeMode(mode === "all" ? "records" : "all")}
-              aria-pressed={mode === "all"}
-              className={`flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-semibold shadow-sm ${
-                mode === "all" ? "border-gray-900 bg-gray-900 text-white" : "border-gray-300 bg-white text-gray-800"
-              }`}
-            >
-              <Store size={15} />
-              전체 매장 보기
-            </button>
-            <span className="h-5 w-px shrink-0 bg-gray-300" aria-hidden />
             {(["전체", ...CATEGORIES] as Filter[]).map((c) => (
               <button
                 key={c}
@@ -751,6 +774,35 @@ export default function MapView() {
             ))}
           </div>
         )}
+
+        {/* 지도 표시 범위: 작은 ON/OFF 스위치 (ON = 기록·북마크 매장만 / OFF = 주변 전체 매장) */}
+        {!resultsOpen && (
+          <div className="pointer-events-none mt-1 flex justify-end">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mode === "records"}
+              aria-label="내가 리뷰한 곳·북마크만 보기"
+              onClick={() => changeMode(mode === "records" ? "all" : "records")}
+              className="pointer-events-auto flex h-8 items-center gap-2 rounded-full bg-white/95 pl-3 pr-1.5 text-xs font-semibold text-gray-700 shadow-md active:bg-gray-50"
+            >
+              내 기록·북마크
+              {/* 막대(36px) 안쪽 여백 2px → 동그라미(16px)는 0 ~ 16px 만 움직여 밖으로 나가지 않는다 */}
+              <span
+                aria-hidden
+                className={`flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                  mode === "records" ? "bg-orange-500" : "bg-gray-300"
+                }`}
+              >
+                <span
+                  className={`block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                    mode === "records" ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 검색 결과가 열려 있을 때 지도 터치로 닫기 */}
@@ -761,13 +813,15 @@ export default function MapView() {
       {/* 하단 안내 */}
       {showEmptyRecords ? (
         <div className="absolute bottom-4 left-4 right-20 z-10 flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 shadow-lg">
-          <p className="text-sm text-gray-700">이 지역에 아직 기록된 매장이 없어요</p>
+          <p className="text-sm text-gray-700">
+            {loggedIn ? "이 지역에 내 기록·북마크가 없어요" : "로그인하면 내 기록·북마크가 보여요"}
+          </p>
           <button
             type="button"
             onClick={() => changeMode("all")}
             className="h-10 shrink-0 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-white active:bg-orange-600"
           >
-            전체 매장 보기
+            주변 전체 보기
           </button>
         </div>
       ) : (

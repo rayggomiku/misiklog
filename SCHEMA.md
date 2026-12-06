@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`)
 
 ## 테이블
 
@@ -15,7 +15,13 @@
 | avatar_url | text | 소셜 프로필 이미지 |
 | agreed_terms | boolean | 기본 false, not null |
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
+| reviewer_level | integer | not null, 기본 1, 1~7. 스푼 등급 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 블랙 · 7 마스터). **앱에서 수정 불가** — DB가 자동 계산 |
+| trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **앱에서 수정 불가** — DB가 자동 계산 |
 | created_at | timestamptz | 기본 now() |
+
+> **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
+> 신뢰도 점수 자체는 저장하지 않는다(비공개). 규칙·등급 이름·영향력 문구는 `lib/spoonGrade.ts` (숫자를 바꿀 땐 SQL 도 함께).
+> 로그인 유저가 users 를 update 해도 이 두 칸은 트리거(`users_guard_reviewer_grade`)가 원래 값으로 되돌린다. `recalc_reviewer_grade` 는 앱에서 직접 호출 불가.
 
 > 리뷰 작성자에 장착 항목을 함께 붙일 때: `user:users!reviews_user_id_fkey(nickname, avatar_url, equipped_badge)`
 
@@ -43,6 +49,7 @@
 | rating | numeric(2,1) | not null, 0.5 ~ 5.0 |
 | comment | text | 최대 500자 |
 | photo_url | text | `review-photos` 버킷의 공개 URL |
+| photo_tag | text | 사진 종류 (선택): `'음식'` / `'메뉴판'` / `'가게 내·외부'` 또는 null. 메뉴판·가게 사진은 신뢰도 가산 |
 | visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일) |
 | visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 → 화면 표시 "2026.12.05" / "2026.12" |
 | visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
@@ -110,7 +117,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | --- | --- | --- |
 | place_id | uuid | |
 | reviewer_count | int | 리뷰를 남긴 서로 다른 유저 수 |
-| avg_rating | numeric | 평균 별점(소수 둘째 자리). **reviewer_count가 3 미만이면 null** → 화면에는 "평가 중"으로 표시 |
+| avg_rating | numeric | **가중 평균** 별점(소수 둘째 자리) = `SUM(trust_weight × rating) / SUM(trust_weight)` (리뷰어별 `users.trust_weight`). **reviewer_count가 3 미만이면 null** → 화면에는 "평가 중"으로 표시 |
 
 - 한 유저가 같은 식당에 리뷰를 여러 개 남겨도 **가장 최근 것 1개만** 반영된다 (`visited_at` → `created_at` 순으로 최신).
 - 리뷰가 하나도 없는 식당은 이 뷰에 행이 없다. 조회 시 left join 하거나 없으면 "평가 중"으로 처리한다.

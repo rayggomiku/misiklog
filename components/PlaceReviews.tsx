@@ -10,6 +10,7 @@ import FollowButton from "@/components/FollowButton";
 import { UserAvatar } from "@/components/UserListItem";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import EquippedBadge from "@/components/EquippedBadge";
+import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 
 type Review = {
   id: string;
@@ -23,36 +24,65 @@ type Review = {
   /** menus.sql 실행 전 DB 에는 없음 → undefined */
   recommended_menu?: string | null;
   price_range?: string | null;
-  user: { nickname: string | null; avatar_url: string | null; equipped_badge?: string | null } | null;
+  created_at: string;
+  user: {
+    nickname: string | null;
+    avatar_url: string | null;
+    equipped_badge?: string | null;
+    /** spoon_grade.sql 실행 전 DB 에는 없음 → undefined (배지 숨김) */
+    reviewer_level?: number | null;
+  } | null;
 };
 
+type SortMode = "recommended" | "latest";
+
 /** 새 SQL 실행 전 DB 에는 없을 수 있는 칸들 (없으면 빼고 다시 조회) */
-const OPTIONAL = ["recommended_menu", "price_range", "equipped_badge"];
+const USER_OPTIONAL = ["equipped_badge", "reviewer_level"];
+const OPTIONAL = ["recommended_menu", "price_range", ...USER_OPTIONAL];
 const columnsFor = (enabled: string[]) =>
   [
-    "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count",
-    ...enabled.filter((c) => c !== "equipped_badge"),
-    // 작성자 + 이름 옆 대표 칭호·뱃지
-    `user:users!reviews_user_id_fkey(nickname, avatar_url${enabled.includes("equipped_badge") ? ", equipped_badge" : ""})`,
+    "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at",
+    ...enabled.filter((c) => !USER_OPTIONAL.includes(c)),
+    // 작성자 + 이름 옆 대표 칭호·뱃지 + 스푼 등급
+    `user:users!reviews_user_id_fkey(${["nickname", "avatar_url", ...enabled.filter((c) => USER_OPTIONAL.includes(c))].join(", ")})`,
   ].join(", ");
+
+/**
+ * 추천순 점수: 사진 + 30자 이상 정성 글 + 작성자 스푼 등급 + 좋아요 수 (좋아요는 20개까지만 반영)
+ * 동점이면 최신순(원래 순서) — 정렬하는 쪽에서 처리
+ */
+function recommendScore(r: Review, likes: number) {
+  return (
+    (r.photo_url ? 3 : 0) +
+    ((r.comment ?? "").trim().length >= 30 ? 3 : 0) +
+    ((r.user?.reviewer_level ?? 1) - 1) +
+    Math.min(likes, 20) * 0.5
+  );
+}
 
 /**
  * 매장 리뷰 목록 (지도 요약 시트 · 가게 상세 페이지 공용).
  * '팔로잉' 친구 배지 · 친구 리뷰 상단 정렬 · '친구 리뷰만' 필터 · 좋아요(하트) · 작성자 팔로우 · 추천 메뉴 · 가격대.
  * 로그인이 필요한 동작은 onRequireLogin(안내 문구) 으로 부모가 팝업을 띄운다.
  * preview: 상세 페이지 [홈] 탭의 최신 리뷰 미리보기 (제목·친구 필터 없이 최신순)
+ * sortable: [추천순 | 최신순] 토글 표시 (기본 추천순) — 상세 페이지 [리뷰] 탭
  */
 export default function PlaceReviews({
   placeId,
   limit = 20,
   preview = false,
+  sortable = false,
   onRequireLogin,
 }: {
   placeId: string;
   limit?: number;
   preview?: boolean;
+  sortable?: boolean;
   onRequireLogin: (message: string) => void;
 }) {
+  const [sortMode, setSortMode] = useState<SortMode>("recommended");
+  /** 추천순 정렬에 쓰는 좋아요 수 — 처음 불러온 값으로 고정 (좋아요를 눌러도 목록이 갑자기 튀지 않게) */
+  const [sortLikeCounts, setSortLikeCounts] = useState<Map<string, number>>(new Map());
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   /** 작성자 user_id → 그 유저가 쓴 전체 리뷰 수 */
@@ -121,6 +151,7 @@ export default function PlaceReviews({
         .then(({ counts, mine }) => {
           if (cancelled) return;
           setLikeCounts(counts);
+          setSortLikeCounts(counts);
           setLikedIds(mine);
         })
         .catch((error) => console.error("[PlaceReviews] review_likes 조회 실패", error));
@@ -188,14 +219,20 @@ export default function PlaceReviews({
     }
   };
 
-  // 친구 리뷰를 위로 (같은 그룹 안에서는 원래 순서 = 최신 방문순 유지), 토글 시 친구 리뷰만
+  // 친구 리뷰를 위로 → (추천순이면) 추천 점수 높은 순 → 원래 순서(최신 방문순), 토글 시 친구 리뷰만
   const friendReviewCount = reviews?.filter((r) => followingIds.has(r.user_id)).length ?? 0;
   const showFriendsOnly = friendsOnly && friendReviewCount > 0;
+  const byRecommend = sortable && sortMode === "recommended";
   const visibleReviews = (reviews ?? [])
     .filter((r) => !showFriendsOnly || followingIds.has(r.user_id))
     // 미리보기는 순수 최신순
-    .map((r, i) => ({ r, i, friend: !preview && friendOrderIds.has(r.user_id) }))
-    .sort((a, b) => Number(b.friend) - Number(a.friend) || a.i - b.i)
+    .map((r, i) => ({
+      r,
+      i,
+      friend: !preview && friendOrderIds.has(r.user_id),
+      score: byRecommend ? recommendScore(r, sortLikeCounts.get(r.id) ?? 0) : 0,
+    }))
+    .sort((a, b) => Number(b.friend) - Number(a.friend) || b.score - a.score || a.i - b.i)
     .map(({ r }) => r);
 
   return (
@@ -217,7 +254,34 @@ export default function PlaceReviews({
           </button>
         )}
       </div>
-      {loadError && <p className="mt-2 text-sm text-red-500">기록을 불러오지 못했어요.</p>}
+      {/* 정렬: 추천순(기본) | 최신순 */}
+      {sortable && !preview && reviews && reviews.length > 1 && (
+        <div className="mt-2 inline-flex rounded-full bg-gray-100 p-1" role="radiogroup" aria-label="리뷰 정렬">
+          {(
+            [
+              ["recommended", "추천순"],
+              ["latest", "최신순"],
+            ] as const
+          ).map(([mode, label]) => {
+            const on = sortMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setSortMode(mode)}
+                className={`h-8 rounded-full px-3.5 text-xs transition-colors ${
+                  on ? "bg-white font-bold text-gray-900 shadow-sm" : "text-gray-500"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {loadError &&<p className="mt-2 text-sm text-red-500">기록을 불러오지 못했어요.</p>}
       {reviews === null ? (
         <p className="mt-3 text-sm text-gray-400">불러오는 중…</p>
       ) : reviews.length === 0 ? (
@@ -243,6 +307,7 @@ export default function PlaceReviews({
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1">
                       <span className="truncate text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
+                      <SpoonGradeBadge level={r.user?.reviewer_level} size="sm" />
                       <EquippedBadge value={r.user?.equipped_badge} size="sm" />
                       <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
                       {isFriend && (

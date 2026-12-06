@@ -152,12 +152,17 @@ export function ReviewCard({
 
 /** '내 기록 전체보기' 전체 화면 시트 (상단 '< 내 기록' + 우측 정렬) */
 export default function MyReviewAllSheet({
+  title = "내 기록",
+  emptyText = "아직 남긴 기록이 없어요.",
   reviews,
   likes,
   onEdit,
   onDelete,
   onClose,
 }: {
+  /** 상단 제목 (기본 '내 기록', 작성한 글 보기는 '작성한 글') */
+  title?: string;
+  emptyText?: string;
   reviews: MyReview[];
   likes: Map<string, number>;
   onEdit: (r: MyReview) => void;
@@ -193,14 +198,14 @@ export default function MyReviewAllSheet({
   const sortLabel = REVIEW_SORTS.find((s) => s.key === sort)?.label;
 
   return (
-    <div className="fixed inset-0 z-[60] mx-auto flex max-w-[430px] flex-col bg-white" role="dialog" aria-modal aria-label="내 기록 전체보기">
+    <div className="fixed inset-0 z-[60] mx-auto flex max-w-[430px] flex-col bg-white" role="dialog" aria-modal aria-label={`${title} 전체보기`}>
       <header className="flex h-14 shrink-0 items-center border-b border-gray-100 px-2">
         <button
           type="button"
           onClick={onClose}
           className="flex h-11 items-center gap-0.5 rounded-lg pl-1 pr-3 text-base font-bold active:bg-gray-100"
         >
-          <ChevronLeft size={24} /> 내 기록
+          <ChevronLeft size={24} /> {title}
           <span className="ml-1 text-sm font-medium text-gray-400">{reviews.length}</span>
         </button>
         <button
@@ -217,7 +222,7 @@ export default function MyReviewAllSheet({
         {needAverages ? (
           <p className="mt-6 text-center text-sm text-gray-400">정렬하는 중…</p>
         ) : reviews.length === 0 ? (
-          <p className="mt-10 text-center text-sm text-gray-400">아직 남긴 기록이 없어요.</p>
+          <p className="mt-10 px-6 text-center text-sm text-gray-400">{emptyText}</p>
         ) : (
           <ul className="divide-y divide-gray-100">
             {sorted.map((r) => (

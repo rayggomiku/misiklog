@@ -326,7 +326,7 @@ export default function PlaceDetail({ id }: { id: string }) {
             )}
             {tab === "review" && (
               <div className="px-5 pb-8 pt-5">
-                <PlaceReviews placeId={place.id} limit={50} onRequireLogin={setLoginPrompt} />
+                <PlaceReviews placeId={place.id} limit={50} sortable onRequireLogin={setLoginPrompt} />
               </div>
             )}
             {tab === "photo" && <PlacePhotoTab photos={photos} />}
