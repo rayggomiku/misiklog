@@ -27,7 +27,11 @@ language plpgsql
 set search_path = public
 as $$
 begin
-  new.created_by := old.created_by;
+  -- 작성자는 고정. 단, 작성자가 탈퇴해 외래키가 null 로 바꾸는 경우(on delete set null)는 그대로 둔다
+  if not (new.created_by is null and old.created_by is not null
+          and not exists (select 1 from public.users where id = old.created_by)) then
+    new.created_by := old.created_by;
+  end if;
   new.created_at := old.created_at;
   new.place_id := old.place_id; -- 다른 매장으로 옮기기 금지
   return new;
