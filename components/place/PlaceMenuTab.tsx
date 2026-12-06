@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import { formatPrice, normalizeMenuName, type PlaceMenu } from "@/lib/placeMenus";
 import MenuFormSheet from "@/components/place/MenuFormSheet";
+import MenuPhotoStrip from "@/components/place/MenuPhotoStrip";
 
 /** 메뉴 한 줄 (홈 탭 미리보기와 공용) */
 export function MenuRow({ menu, recommendCount }: { menu: PlaceMenu; recommendCount: number }) {
@@ -76,6 +77,16 @@ export default function PlaceMenuTab({
 
   return (
     <div className="px-5 pb-8 pt-5">
+      {/* 메뉴판 사진 제보 (+ AI 메뉴 읽기) */}
+      <MenuPhotoStrip
+        placeId={place.id}
+        myId={myId}
+        menus={menus}
+        onMenusAdded={(added) => onChange([...added, ...menus])}
+        onRequireLogin={onRequireLogin}
+        onToast={onToast}
+      />
+
       <div className="flex items-center justify-between">
         <h3 className="text-base font-bold">
           메뉴 <span className="text-sm font-medium text-gray-400">{menus.length || ""}</span>

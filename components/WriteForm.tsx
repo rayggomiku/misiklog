@@ -33,8 +33,16 @@ import RatingGuideDialog, { RatingGuideLine } from "@/components/RatingGuideDial
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 import QuickRateOnboarding, { QUICK_RATE_GOAL, hasFinishedQuickRate } from "@/components/QuickRateOnboarding";
 import { PHOTO_TAGS, type PhotoTag } from "@/lib/spoonGrade";
+import { hasMenuPhoto } from "@/lib/menuPhotos";
+import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 
 const PHOTO_BUCKET = "review-photos";
+
+/** "12000" → 12000, 비었거나 0이면 null (place_menus.price) */
+const parseMenuPrice = (s: string) => {
+  const n = Number(s);
+  return s && Number.isFinite(n) && n > 0 ? n : null;
+};
 
 /** 오늘 날짜 (기기 시간대 기준 YYYY-MM-DD) */
 const today = () => {
@@ -64,6 +72,11 @@ export default function WriteForm() {
   /** 선택한 매장의 메뉴 (추천 메뉴 칩) */
   const [placeMenus, setPlaceMenus] = useState<PlaceMenu[]>([]);
   const [recommendedMenu, setRecommendedMenu] = useState("");
+  /** 새 추천 메뉴의 가격 (숫자만, 선택) */
+  const [menuPrice, setMenuPrice] = useState("");
+  /** 선택한 매장에 메뉴판 사진이 0장이면 true (모르면 null) */
+  const [menuPhotoMissing, setMenuPhotoMissing] = useState<boolean | null>(null);
+  const [menuNotice, setMenuNotice] = useState<string | null>(null);
   const [priceRange, setPriceRange] = useState<PriceRange | null>(null);
   const menuPlaceRef = useRef<string | null>(null);
   // 오늘 날짜는 브라우저에서만 계산 (cacheComponents 사전 렌더링 중 new Date() 금지)
@@ -106,10 +119,14 @@ export default function WriteForm() {
     setPreviousCount(null);
     setLastVisit(null);
     setRecommendedMenu("");
+    setMenuPrice("");
     setPlaceMenus([]);
+    setMenuPhotoMissing(null);
+    setMenuNotice(null);
     menuPlaceRef.current = next.id;
     // 그 사이 다른 매장으로 바꿨으면 늦게 온 결과는 버린다
     fetchPlaceMenus(createClient(), next.id).then((list) => menuPlaceRef.current === next.id && setPlaceMenus(list));
+    hasMenuPhoto(createClient(), next.id).then((has) => menuPlaceRef.current === next.id && setMenuPhotoMissing(has === false));
     const { data, count } = await createClient()
       .from("reviews")
       .select("visited_at, visited_precision", { count: "exact" })
@@ -228,6 +245,9 @@ export default function WriteForm() {
     setComment("");
     setPlaceMenus([]);
     setRecommendedMenu("");
+    setMenuPrice("");
+    setMenuPhotoMissing(null);
+    setMenuNotice(null);
     setPriceRange(null);
     const now = today();
     setVisitedAt(now);
@@ -335,9 +355,11 @@ export default function WriteForm() {
       return;
     }
 
-    // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록 (가격 미정) — 실패해도 리뷰는 저장된 것
+    // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록 (입력한 가격, 없으면 null) — 실패해도 리뷰는 저장된 것
     if (menuName && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menuName))) {
-      const { error: menuError } = await supabase.from("place_menus").insert({ place_id: place.id, name: menuName });
+      const { error: menuError } = await supabase
+        .from("place_menus")
+        .insert({ place_id: place.id, name: menuName, price: parseMenuPrice(menuPrice) });
       // 23505: 그 사이 누가 같은 메뉴를 등록함 → 괜찮음
       if (menuError && menuError.code !== "23505") console.error("[WriteForm] 추천 메뉴 자동 등록 실패", menuError);
     }
@@ -353,6 +375,16 @@ export default function WriteForm() {
     setSaving(false);
     router.push(`/map?placeId=${placeId}`);
   }
+
+  // 메뉴판 사진 올리기 (메뉴판이 없는 매장일 때 배너에서)
+  const menuPhotoUpload = useMenuPhotoUpload({
+    placeId: place?.id ?? "",
+    userId,
+    menus: placeMenus,
+    onUploaded: () => setMenuPhotoMissing(false),
+    onMenusAdded: (added) => setPlaceMenus((list) => [...added, ...list]),
+    onToast: setMenuNotice,
+  });
 
   if (auth === "loading") return <p className="p-5 text-sm text-gray-400">불러오는 중…</p>;
 
@@ -371,6 +403,10 @@ export default function WriteForm() {
       </section>
     );
   }
+
+  /** 직접 입력한 추천 메뉴가 이 가게 메뉴에 없는 새 메뉴인지 */
+  const isNewMenu =
+    !!recommendedMenu.trim() && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu));
 
   if (quickRate && userId) {
     return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;
@@ -492,7 +528,7 @@ export default function WriteForm() {
           onChange={(e) => setComment(e.target.value)}
           maxLength={REVIEW_COMMENT_MAX}
           rows={3}
-          placeholder="사진과 함께 정성껏 기록할수록 내 별점의 신뢰도가 높아지고, 가게 점수에 더 크게 반영돼요."
+          placeholder="정성껏 기록할수록 내 별점의 신뢰도가 높아지고, 가게 점수에 더 크게 반영돼요."
           className="w-full resize-none rounded-xl border border-gray-300 px-4 py-3 text-base leading-relaxed outline-none focus:border-orange-500"
         />
         <p className="mt-1 text-right text-xs text-gray-400">
@@ -512,7 +548,10 @@ export default function WriteForm() {
                   key={m.id}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => setRecommendedMenu(on ? "" : m.name)}
+                  onClick={() => {
+                    setRecommendedMenu(on ? "" : m.name);
+                    setMenuPrice("");
+                  }}
                   className={`h-9 max-w-full truncate rounded-full px-3 text-sm transition-colors ${
                     on ? "bg-orange-500 font-semibold text-white" : "border border-gray-300 bg-white text-gray-700 active:bg-gray-50"
                   }`}
@@ -523,18 +562,31 @@ export default function WriteForm() {
             })}
           </div>
         )}
-        <input
-          value={recommendedMenu}
-          onChange={(e) => setRecommendedMenu(e.target.value)}
-          maxLength={MENU_NAME_MAX}
-          disabled={!place}
-          placeholder={placeMenus.length > 0 ? "목록에 없으면 직접 입력" : "메뉴 이름 직접 입력 (예: 김치찌개)"}
-          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500 disabled:bg-gray-50"
-        />
-        {recommendedMenu.trim() &&
-          !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu)) && (
-            <p className="mt-1 text-xs text-gray-400">새 메뉴예요. 저장하면 이 가게 메뉴에도 함께 등록돼요.</p>
+        <div className="flex gap-2">
+          <input
+            value={recommendedMenu}
+            onChange={(e) => setRecommendedMenu(e.target.value)}
+            maxLength={MENU_NAME_MAX}
+            disabled={!place}
+            placeholder={placeMenus.length > 0 ? "목록에 없으면 직접 입력" : "메뉴 이름 직접 입력 (예: 김치찌개)"}
+            className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500 disabled:bg-gray-50"
+          />
+          {/* 새 메뉴를 직접 입력할 때만: 가격(선택) */}
+          {isNewMenu && (
+            <div className="relative w-[118px] shrink-0">
+              <input
+                value={menuPrice ? Number(menuPrice).toLocaleString("ko-KR") : ""}
+                onChange={(e) => setMenuPrice(e.target.value.replace(/[^\d]/g, "").slice(0, 8))}
+                inputMode="numeric"
+                placeholder="가격(선택)"
+                aria-label="가격(선택, 원)"
+                className="h-12 w-full rounded-xl border border-gray-300 pl-3 pr-7 text-right text-base tabular-nums outline-none placeholder:text-sm focus:border-orange-500"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">원</span>
+            </div>
           )}
+        </div>
+        {isNewMenu && <p className="mt-1 text-xs text-gray-400">새 메뉴예요. 저장하면 이 가게 메뉴에도 함께 등록돼요.</p>}
       </div>
 
       {/* 3-2. 1인당 가격대 */}
@@ -638,7 +690,7 @@ export default function WriteForm() {
             {photoBusy ? "사진 줄이는 중…" : "사진 추가"}
           </button>
         )}
-        <p className="mt-1.5 text-xs text-gray-400">음식 · 메뉴판 · 가게 사진은 스푼 등급 경험치가 더 커요</p>
+        <p className="mt-1.5 text-xs text-gray-400">사진이 담긴 리뷰는 신뢰도가 높아져요.</p>
 
         {/* 사진 유형 (reviews.photo_tag) — 기본 '음식', 다시 누르면 선택 해제 */}
         {photo && (
@@ -663,6 +715,25 @@ export default function WriteForm() {
           </div>
         )}
       </div>
+
+      {/* 5-1. 메뉴판 사진이 없는 매장이면 함께 올리기 권유 */}
+      {place && userId && menuPhotoMissing && (
+        <div className="mt-3 flex items-center gap-3 rounded-xl bg-orange-50/70 px-3.5 py-3">
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-gray-700">
+            이 가게는 메뉴판 사진이 아직 없어요. 메뉴판도 함께 올려주실래요?
+          </p>
+          <button
+            type="button"
+            onClick={menuPhotoUpload.pick}
+            disabled={menuPhotoUpload.busy}
+            className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-orange-500 px-3 text-xs font-semibold text-white active:bg-orange-600 disabled:opacity-60"
+          >
+            <Camera size={14} /> {menuPhotoUpload.busy ? "올리는 중…" : "메뉴판 올리기"}
+          </button>
+        </div>
+      )}
+      {menuNotice && <p className="mt-2 text-xs text-orange-600">{menuNotice}</p>}
+      {menuPhotoUpload.element}
 
       {/* 저장 (하단 탭 바로 위에 고정) */}
       <div className="sticky bottom-[var(--nav-space)] -mx-5 mt-8 bg-white px-5 pb-3 pt-2">

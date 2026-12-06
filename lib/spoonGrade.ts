@@ -48,7 +48,14 @@ export const TRUST_POINTS = {
   perLike: 1,
   likesCapPerReview: 10,
   photoLikeMultiplier: 1.5,
+  /** 메뉴판 사진 제보: 매장 첫 제보 / 6개월 이상 지난 뒤 갱신 (보너스 합계는 menuPhotoCap 까지) */
+  menuPhotoFirst: 8,
+  menuPhotoRefresh: 4,
+  menuPhotoCap: 120,
 } as const;
+
+/** place_menu_photos.bonus_type */
+export type MenuPhotoBonus = "first" | "refresh" | "none";
 
 /** 어뷰징 방어 */
 export const TRUST_GUARDS = {
@@ -114,8 +121,13 @@ const stddevPop = (xs: number[]) => {
 /**
  * 신뢰도 점수 → 등급 → 가중치 (DB 함수 recalc_reviewer_grade 와 같은 규칙).
  * menuCount: place_menus 에 직접 등록한 메뉴 수
+ * menuPhotoBonuses: 내가 올린 메뉴판 사진들의 bonus_type
  */
-export function computeTrust(reviews: TrustReview[], menuCount: number): TrustResult {
+export function computeTrust(
+  reviews: TrustReview[],
+  menuCount: number,
+  menuPhotoBonuses: MenuPhotoBonus[] = []
+): TrustResult {
   const P = TRUST_POINTS;
   const G = TRUST_GUARDS;
 
@@ -154,12 +166,18 @@ export function computeTrust(reviews: TrustReview[], menuCount: number): TrustRe
     0
   );
 
+  const menuPhotoPoints = menuPhotoBonuses.reduce(
+    (sum, b) => sum + (b === "first" ? P.menuPhotoFirst : b === "refresh" ? P.menuPhotoRefresh : 0),
+    0
+  );
+
   const score =
     distinctPlaces * P.perPlace +
     photoPoints +
     longReviews * P.perLongReview +
     Math.min(menuCount, P.menuCap) * P.perMenu +
-    likePoints;
+    likePoints +
+    Math.min(menuPhotoPoints, P.menuPhotoCap);
 
   const level = levelForScore(score);
   let weight = gradeOf(level).baseWeight;
@@ -172,10 +190,29 @@ export function computeTrust(reviews: TrustReview[], menuCount: number): TrustRe
   return { score, level, weight, copyPasteCount, penalties: { copyPaste, bias } };
 }
 
-/** 가중 평균 공식 별점 (place_stats 뷰와 같은 식). 리뷰어 3명 미만이면 null = '평가 중' */
-export function weightedAverage(entries: { rating: number; weight: number }[]): number | null {
-  if (entries.length < 3) return null;
-  const w = entries.reduce((s, e) => s + e.weight, 0);
-  if (w === 0) return null;
-  return Math.round((entries.reduce((s, e) => s + e.weight * e.rating, 0) / w) * 100) / 100;
+/** 공식 별점 공개에 필요한 서로 다른 리뷰어 수 (place_stats 뷰의 count(*) >= 3) */
+export const OFFICIAL_MIN_REVIEWERS = 3;
+/** trust_weight 를 모를 때 쓰는 기본값 (place_stats 뷰의 coalesce(u.trust_weight, 0.60)) */
+export const DEFAULT_TRUST_WEIGHT = 0.6;
+
+/**
+ * 공식 별점 = place_stats 뷰와 완전히 같은 식.
+ *   round( SUM(coalesce(trust_weight, 0.60) × rating) / SUM(coalesce(trust_weight, 0.60)), 2 )
+ * entries 는 '리뷰어당 그 매장 최신 리뷰 1개'. 리뷰어 3명 미만이면 null = '평가 중'.
+ *
+ * 소수점 오차 없이 맞추려고 정수로 계산한다: trust_weight 는 numeric(3,2) → ×100, rating 은 numeric(2,1) → ×10.
+ * Postgres numeric round 는 .5 를 0 에서 먼 쪽으로 올린다 (별점은 양수라 일반 반올림과 같음).
+ */
+export function weightedAverage(entries: { rating: number; weight: number | null | undefined }[]): number | null {
+  if (entries.length < OFFICIAL_MIN_REVIEWERS) return null;
+  let num = 0; // Σ (w×100)(r×10)
+  let den = 0; // Σ (w×100)
+  for (const e of entries) {
+    const w = Math.round(Number(e.weight ?? DEFAULT_TRUST_WEIGHT) * 100);
+    num += w * Math.round(Number(e.rating) * 10);
+    den += w;
+  }
+  if (den === 0) return null; // nullif(…, 0)
+  // 평균×100 = num×10 / den 을 정수로 반올림
+  return Math.floor((num * 20 + den) / (2 * den)) / 100;
 }

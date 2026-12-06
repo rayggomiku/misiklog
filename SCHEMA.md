@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`)
 
 ## 테이블
 
@@ -19,7 +19,7 @@
 | trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **앱에서 수정 불가** — DB가 자동 계산 |
 | created_at | timestamptz | 기본 now() |
 
-> **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
+> **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제, 메뉴판 사진 추가·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
 > 신뢰도 점수 자체는 저장하지 않는다(비공개). 규칙·등급 이름·영향력 문구는 `lib/spoonGrade.ts` (숫자를 바꿀 땐 SQL 도 함께).
 > 로그인 유저가 users 를 update 해도 이 두 칸은 트리거(`users_guard_reviewer_grade`)가 원래 값으로 되돌린다. `recalc_reviewer_grade` 는 앱에서 직접 호출 불가.
 
@@ -74,6 +74,30 @@
 
 같은 매장 안에서 **공백 제거 + 소문자 기준 같은 이름은 한 번만** (unique index `place_menus_place_name_key`, 중복 시 에러 23505).
 메뉴의 '추천 N' 은 그 매장 reviews.recommended_menu 를 같은 기준(공백 제거·소문자)으로 세어 화면에서 계산한다.
+
+### place_menu_photos — 메뉴판 사진 제보
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| user_id | uuid | 올린 사람, 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null (사진은 남고 "탈퇴한 회원 제보") |
+| photo_url | text | not null. `review-photos/{user_id}/menus/{uuid}.jpg` 공개 URL |
+| bonus_type | text | `first` / `refresh` / `none` (기본 none). **DB 트리거가 저장 시 자동 결정** — 앱이 보낸 값은 무시 |
+| created_at | timestamptz | not null, 기본 now() (트리거가 now() 로 고정) |
+
+- 보너스 판정(`set_menu_photo_bonus`): 그 매장 메뉴판 사진 0장 → `first` (+8점) / 마지막 사진이 6개월 이상 전 → `refresh` (+4점) / 그 외 → `none` (0점, 등록은 가능). 보너스 합계는 최대 120점까지 신뢰도 점수에 반영.
+- 수정 불가(정책 없음). 추가·삭제 시 올린 사람의 스푼 등급 재계산.
+- 명예 크레딧 표시: `user:users!place_menu_photos_user_id_fkey(nickname)` → "YYYY.MM · @닉네임 님 제보"
+
+### menu_extract_logs — AI 메뉴판 추출 호출 기록 (호출 제한용)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | bigint | PK, identity |
+| user_id | uuid | not null, 기본 `auth.uid()`, `users.id` 참조 (cascade) |
+| created_at | timestamptz | not null, 기본 now() |
+
+`/api/extract-menu` 가 호출마다 한 줄 기록하고, 최근 24시간에 5줄 이상이면 거절한다. 본인 기록만 조회·추가, 수정·삭제 불가.
+AI 는 서버 환경변수 `GEMINI_API_KEY` (gemini-2.5-flash) 사용 — **NEXT_PUBLIC_ 금지**. 키가 없거나 실패해도 메뉴판 사진 업로드는 그대로 완료.
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
@@ -139,12 +163,16 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
 | place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 | 본인이 등록한 것 |
+| place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
+| menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
 
 ## 환경변수
 
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+# 서버 전용 (AI 메뉴판 읽기, 없으면 이 기능만 꺼짐)
+GEMINI_API_KEY=
 ```
 
 ## 연결 유틸

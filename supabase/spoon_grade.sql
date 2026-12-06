@@ -1,6 +1,7 @@
 -- 스푼 등급(7단계 신뢰도 레벨) + 가중치 별점 — Supabase SQL Editor 에서 한 번 실행
 -- 여러 번 실행해도 안전하다 (if not exists / create or replace / drop trigger if exists).
 -- 계산 규칙 숫자는 lib/spoonGrade.ts 와 같다. 바꿀 때는 두 곳을 함께 바꾼다. (실제 반영은 이 SQL 이 기준)
+-- menu_photos.sql 을 실행한 뒤 이 파일을 한 번 더 실행하면 메뉴판 사진 보너스까지 반영된다.
 
 -- ─────────────────────────────────────────────
 -- 1. 컬럼 추가
@@ -58,6 +59,7 @@ declare
   v_long int;          -- 30자 이상 리뷰 수 (복붙 리뷰 제외)
   v_likes numeric;     -- 좋아요 점수 (리뷰당 최대 10개, 사진 리뷰는 1.5배)
   v_menus int;         -- 직접 등록한 메뉴 수
+  v_menu_photo numeric := 0; -- 메뉴판 사진 제보 보너스 (첫 제보 8 · 갱신 4, 최대 120)
   v_dupes int;         -- 20자 이상 복붙 리뷰 수
   v_count int;         -- 전체 리뷰 수
   v_stddev numeric;    -- 별점 표준편차
@@ -114,12 +116,21 @@ begin
 
   select count(*) into v_menus from place_menus where created_by = p_user;
 
+  -- 메뉴판 사진 보너스 (menu_photos.sql 실행 전이면 테이블이 없으니 0 — 동적 SQL 로 안전하게)
+  if to_regclass('public.place_menu_photos') is not null then
+    execute $q$
+      select coalesce(sum(case bonus_type when 'first' then 8 when 'refresh' then 4 else 0 end), 0)
+      from public.place_menu_photos where user_id = $1
+    $q$ into v_menu_photo using p_user;
+  end if;
+
   -- 신뢰도 점수 (lib/spoonGrade.ts TRUST_POINTS 와 동일)
   v_score := v_places * 10
            + v_photo
            + v_long * 5
            + least(v_menus, 30) * 3
-           + v_likes;
+           + v_likes
+           + least(v_menu_photo, 120);
 
   -- 등급 (lib/spoonGrade.ts SPOON_GRADES.minScore 와 동일)
   v_level := case

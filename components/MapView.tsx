@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LocateFixed, Plus, Search, Star, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
-import { createPinElement, pinZIndex, type PinKind, type PinScore } from "@/lib/mapPin";
+import { createPinElement, pickFeaturedIds, pinZIndex, type PinKind, type PinScore, type PinVariant } from "@/lib/mapPin";
 import { fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
@@ -21,6 +21,8 @@ const SEOUL_CITY_HALL = { lat: 37.5666, lng: 126.9784 };
 const DEFAULT_LEVEL = 4;
 /** '주변 전체 매장'은 이 줌 레벨 이하(가까이 볼 때)에서만 핀을 보여준다 */
 const ALL_MODE_MAX_LEVEL = 4;
+/** 이 줌 레벨에서만 상위 10곳 강조 핀 + 나머지 점 핀 */
+const FEATURED_LEVEL = 4;
 /** '주변 전체 매장'에서 지도 중심에 가까운 순으로 보여줄 핀 개수 */
 const NEAREST_COUNT = 50;
 /** 한 번 조회할 때 가져오는 최대 행 수 */
@@ -85,6 +87,8 @@ export default function MapView() {
   const [places, setPlaces] = useState<MapPlace[]>([]);
   /** 핀 점수 (공식 별점 / 내 별점) — 화면 중심 가까운 매장 최대 50개만 계산 */
   const [scores, setScores] = useState<Map<string, PinScore>>(new Map());
+  /** 핀을 그린 시점의 줌 레벨 (4 이면 상위 10곳 강조 + 나머지 점) */
+  const [mapLevel, setMapLevel] = useState(DEFAULT_LEVEL);
   const [loaded, setLoaded] = useState(false);
   const [tooFar, setTooFar] = useState(false);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -196,6 +200,7 @@ export default function MapView() {
       setTooFar(false);
       setPlaces(next);
       setScores(nextScores);
+      setMapLevel(map.getLevel());
       setLoaded(true);
     } catch {
       if (requestId === requestIdRef.current) showToast("매장을 불러오지 못했어요.");
@@ -528,21 +533,25 @@ export default function MapView() {
     const list: MapPlace[] =
       selected && !places.some((p) => p.id === selected.id) ? [...places, { ...selected, kind: "general" }] : places;
 
+    // 줌 레벨 4: 화면 안 공식 별점 상위 10곳만 큰 점수 핀, 나머지는 작은 점 (1~3 은 기존 상세 핀)
+    const featured = mapLevel === FEATURED_LEVEL ? pickFeaturedIds(places.map((p) => p.id), scores) : null;
+
     overlaysRef.current = list.map((place) => {
       const isSelected = place.id === selected?.id;
       const score = scores.get(place.id);
+      const variant: PinVariant = !featured ? "normal" : featured.has(place.id) ? "featured" : "dot";
       const overlay = new kakao.CustomOverlay({
         position: new kakao.LatLng(place.lat, place.lng),
-        content: createPinElement(place.kind, isSelected, place.name, () => setSelected(place), score),
-        yAnchor: 1,
-        // 선택 핀 > 점수 알약 핀(공식 4.0↑ > 공식 > 내 별점) > 물방울 핀
-        zIndex: pinZIndex(place.kind, score, isSelected),
+        content: createPinElement(place.kind, isSelected, place.name, () => setSelected(place), score, variant),
+        yAnchor: variant === "dot" && !isSelected ? 0.5 : 1,
+        // 선택 핀 > 강조 핀(상위 10) > 점수 알약 핀(공식 4.0↑ > 공식 > 내 별점) > 물방울·점 핀
+        zIndex: pinZIndex(place.kind, score, isSelected, variant),
         clickable: true,
       });
       overlay.setMap(map);
       return overlay;
     });
-  }, [places, selected, scores]);
+  }, [places, selected, scores, mapLevel]);
 
   // 3) 상호명 검색: 모드·카테고리와 무관하게 항상 전체 매장에서 (입력 멈춘 뒤 0.3초)
   //    프랜차이즈처럼 같은 이름이 많아도 내 주변 매장이 빠지지 않도록
