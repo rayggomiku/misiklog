@@ -1,24 +1,38 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 
-/** 홈 하단 리스트 개수 */
-export const HOME_LIST_LIMIT = 4;
+/** 홈 '최근 기록이 올라온 매장' 개수 (나머지는 더보기 → /explore) */
+export const HOME_LIST_LIMIT = 3;
 
 export type HomeStats = { avg_rating: number | null; reviewer_count: number };
 /** place_id → 공식 별점 (서버→브라우저로 넘길 수 있게 Map 대신 일반 객체) */
 export type HomeStatsMap = Record<string, HomeStats>;
 
-/** 최근 기록이 올라온 매장 (최근 리뷰 30개에서 매장 중복을 빼고 앞에서 LIMIT 개) */
-export async function fetchRecentPlaces(supabase: SupabaseClient): Promise<Place[]> {
+/** 최근 기록이 올라온 매장 + 그 매장의 가장 최근 기록(작성 시각 · 한 줄 평 · 사진) */
+export type RecentPlace = Place & {
+  latest: { created_at: string; comment: string | null; photo_url: string | null };
+};
+
+/** 최근 기록이 올라온 매장 (최근 리뷰 30개에서 매장 중복을 빼고 앞에서 LIMIT 개, 매장마다 가장 최근 기록 1개) */
+export async function fetchRecentPlaces(supabase: SupabaseClient): Promise<RecentPlace[]> {
   const { data, error } = await supabase
     .from("reviews")
-    .select(`place_id, place:places(${PLACE_COLUMNS})`)
+    .select(`place_id, created_at, comment, photo_url, place:places(${PLACE_COLUMNS})`)
     .order("created_at", { ascending: false })
     .limit(30)
-    .overrideTypes<{ place_id: string; place: Place | null }[], { merge: false }>();
+    .overrideTypes<
+      { place_id: string; created_at: string; comment: string | null; photo_url: string | null; place: Place | null }[],
+      { merge: false }
+    >();
   if (error) throw error;
-  const seen = new Map<string, Place>();
-  (data ?? []).forEach((r) => r.place && !seen.has(r.place.id) && seen.set(r.place.id, pickPlace(r.place)));
+  const seen = new Map<string, RecentPlace>();
+  (data ?? []).forEach((r) => {
+    if (!r.place || seen.has(r.place.id)) return;
+    seen.set(r.place.id, {
+      ...pickPlace(r.place),
+      latest: { created_at: r.created_at, comment: r.comment, photo_url: r.photo_url },
+    });
+  });
   return [...seen.values()].slice(0, HOME_LIST_LIMIT);
 }
 

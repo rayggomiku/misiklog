@@ -1,5 +1,5 @@
 /**
- * 스푼 등급(7단계 신뢰도 레벨) + 타베로그식 가중치 별점.
+ * 스푼 등급(9단계 신뢰도 레벨 — Lv.7 다이아부터 고난도 구간) + 타베로그식 가중치 별점.
  *
  * 실제 저장값(users.reviewer_level, users.trust_weight)은 DB 함수 recalc_reviewer_grade 가
  * 리뷰·좋아요·메뉴가 바뀔 때마다 트리거로 다시 계산한다 (supabase/spoon_grade.sql).
@@ -7,7 +7,7 @@
  * ⚠️ 숫자를 바꿀 때는 supabase/spoon_grade.sql 도 같이 바꿔야 실제 반영된다.
  */
 
-export type SpoonLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type SpoonLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export type SpoonGrade = {
   level: SpoonLevel;
@@ -25,9 +25,12 @@ export const SPOON_GRADES: readonly SpoonGrade[] = [
   { level: 2, name: "오렌지 스푼", baseWeight: 0.8, minScore: 30, influence: null },
   { level: 3, name: "실버 스푼", baseWeight: 1.0, minScore: 100, influence: null },
   { level: 4, name: "골드 스푼", baseWeight: 1.2, minScore: 250, influence: "내 점수가 가게 평점에 더 높게 반영돼요" },
-  { level: 5, name: "플래티넘 스푼", baseWeight: 1.5, minScore: 500, influence: "내 점수가 가게 평점에 훨씬 높게 반영돼요" },
-  { level: 6, name: "블랙 스푼", baseWeight: 1.8, minScore: 1000, influence: "내 점수가 가게 평점에 아주 크게 반영돼요" },
-  { level: 7, name: "마스터 스푼", baseWeight: 2.0, minScore: 2000, influence: "내 점수가 가게 평점에 최고 비중으로 반영돼요" },
+  { level: 5, name: "플래티넘 스푼", baseWeight: 1.4, minScore: 500, influence: "내 점수가 가게 평점에 훨씬 높게 반영돼요" },
+  { level: 6, name: "에메랄드 스푼", baseWeight: 1.55, minScore: 800, influence: "내 점수가 가게 평점에 꽤 크게 반영돼요" },
+  // ↓ 고난도 구간
+  { level: 7, name: "다이아 스푼", baseWeight: 1.7, minScore: 1800, influence: "내 점수가 가게 평점에 아주 크게 반영돼요" },
+  { level: 8, name: "블랙 스푼", baseWeight: 1.85, minScore: 3500, influence: "내 점수가 가게 평점에 최상위 비중으로 반영돼요" },
+  { level: 9, name: "마스터 스푼", baseWeight: 2.0, minScore: 6000, influence: "내 점수가 가게 평점에 최고 비중으로 반영돼요" },
 ];
 
 /** 신뢰도 점수 배점 */

@@ -7,13 +7,10 @@ import Bone from "@/components/skeleton/Bone";
 export default function Loading() {
   return (
     <div className="min-h-full bg-white pb-6" role="status" aria-label="불러오는 중">
-      <div className="px-5 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
-        <div className="flex h-11 items-center justify-end">
-          <Bone className="h-6 w-6 rounded-full" />
-        </div>
-        <Bone className="h-6 w-40" />
-        <Bone className="mt-2 h-6 w-24" />
-        <Bone className="mt-5 h-12 w-full rounded-full bg-gray-100" />
+      <div className="bg-gradient-to-b from-[#FFF7F0] via-[#FFE6D2] to-[#FFD2B0] px-5 pb-7 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+        <Bone className="h-12 w-full rounded-full bg-white/90" />
+        <Bone className="mt-8 h-3 w-36 bg-white/60" />
+        <Bone className="mt-2 h-6 w-52 bg-white/70" />
       </div>
       <div className="flex gap-3 border-b border-gray-100 px-5 py-3.5">
         {Array.from({ length: 5 }, (_, i) => (

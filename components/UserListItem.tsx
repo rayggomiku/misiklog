@@ -4,7 +4,6 @@ import { useId } from "react";
 import Link from "next/link";
 import { profileHref } from "@/lib/profileLink";
 import FollowButton from "@/components/FollowButton";
-import { userTag } from "@/lib/nickname";
 import type { SocialUser } from "@/lib/social";
 
 /** 프로필 사진 (없으면 부드러운 기본 실루엣) */
@@ -45,7 +44,7 @@ export function DefaultAvatar({ size = 36 }: { size?: number }) {
 }
 
 /**
- * 유저 한 줄: 사진 · 닉네임 + 식별 태그 · (선택) 보조 문구 · 팔로우 버튼.
+ * 유저 한 줄: 사진 · 닉네임 · (선택) 보조 문구 · 팔로우 버튼.
  * 마이페이지 팔로워/팔로잉 목록과 닉네임 검색 결과에서 쓰도록 만든 공용 부품.
  * isMe 이면 팔로우 버튼 대신 '나' 표시.
  * 사진·닉네임을 누르면 그 사람 프로필 (나 자신이면 마이페이지). onOpenProfile: 이동 직전 (시트 닫기 등)
@@ -76,10 +75,7 @@ export default function UserListItem({
       >
         <UserAvatar url={user.avatar_url} size={40} />
         <div className="min-w-0 flex-1">
-          <p className="flex items-baseline gap-1">
-            <span className="truncate text-sm font-medium">{user.nickname ?? "알 수 없음"}</span>
-            <span className="shrink-0 text-[11px] text-gray-400">{userTag(user.id)}</span>
-          </p>
+          <p className="truncate text-sm font-medium">{user.nickname ?? "알 수 없음"}</p>
           {subtitle && <p className="truncate text-xs text-gray-400">{subtitle}</p>}
         </div>
       </Link>

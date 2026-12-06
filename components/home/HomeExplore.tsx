@@ -77,7 +77,7 @@ export default function HomeExplore() {
       </div>
 
       {/* [업종별] / [메뉴별] 전환 */}
-      <section className="px-5 pb-10 pt-6" aria-label="카테고리">
+      <section className="px-5 pb-6 pt-6" aria-label="카테고리">
         <div className="inline-flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="카테고리 종류">
           {(
             [

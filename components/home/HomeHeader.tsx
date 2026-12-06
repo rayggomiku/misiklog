@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
 
 /**
- * 홈 상단 (미니멀): 오른쪽 끝 [?] 가이드 버튼 · 검색창(→ /search) · "지금까지 N개의 미식 기록" 한 줄.
+ * 홈 상단(파스텔 오렌지 그라데이션): 맨 위 검색바(→ /search) + 가이드(?) · 서브 카피 + "지금까지 N개의 미식 기록" · [기록하기 >]
  * initialReviewCount: 서버가 1분 캐시로 미리 넣어 준 전체 기록 수 (없으면 브라우저에서 조회)
  */
 export default function HomeHeader({ initialReviewCount = null }: { initialReviewCount?: number | null }) {
@@ -38,47 +38,46 @@ export default function HomeHeader({ initialReviewCount = null }: { initialRevie
   }, [initialReviewCount]);
 
   return (
-    <header className="px-5 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
-      {/* 상단 바: 오른쪽 끝 가이드(?) — 누르면 웰컴 가이드 다시 보기 */}
-      <div className="flex h-11 items-center justify-end">
+    <header className="bg-gradient-to-b from-[#FFF7F0] via-[#FFE6D2] to-[#FFD2B0] px-5 pb-7 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      {/* 맨 위: 검색바(→ /search) · 가이드(?) */}
+      <div className="flex items-center gap-1">
+        <Link
+          href="/search"
+          className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full border border-orange-100 bg-white pl-5 pr-4 text-[15px] text-gray-400 shadow-[0_2px_10px_rgba(234,88,12,0.08)] active:bg-gray-50"
+        >
+          <span className="min-w-0 flex-1 truncate">지역, 음식 종류, 가게 이름 검색</span>
+          <Search size={19} className="shrink-0 text-orange-500" />
+        </Link>
         <button
           type="button"
           onClick={() => setWelcomeOpen(true)}
           aria-label="스푼마크 가이드"
-          className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-gray-400 active:bg-gray-100 active:text-gray-600"
+          className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 active:bg-white/60 active:text-gray-700"
         >
           <CircleHelp size={22} strokeWidth={1.8} />
         </button>
       </div>
       {welcomeOpen && <WelcomeModal onClose={() => setWelcomeOpen(false)} />}
 
-      {/* 기록 수 한 줄 (박스 없이 타이포그래피로만) */}
-      <div className="flex items-end justify-between gap-3">
-        <p className="text-[22px] font-bold leading-tight tracking-tight text-gray-900">
-          지금까지{" "}
-          <span className="tabular-nums text-orange-500">
-            {reviewCount === null ? "…" : reviewCount.toLocaleString("ko-KR")}
-          </span>
-          개의
-          <br />
-          미식 기록
-        </p>
+      {/* 미식 기록: 서브 카피 · 메인 문구(숫자만 진한 오렌지) · [기록하기 >] */}
+      <div className="mt-7 flex items-end justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <p className="text-[12px] font-medium tracking-wide text-orange-700/60">별점 인플레이션 없는 솔직한 기록</p>
+          <p className="mt-1 text-lg font-bold tracking-tight text-gray-900">
+            지금까지{" "}
+            <span className="tabular-nums text-[#EA580C]">
+              {reviewCount === null ? "…" : reviewCount.toLocaleString("ko-KR")}
+            </span>
+            개의 미식 기록
+          </p>
+        </div>
         <Link
           href="/write"
-          className="mb-0.5 flex h-9 shrink-0 items-center gap-0.5 text-[13px] font-semibold text-gray-500 active:text-gray-800"
+          className="flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-white/70 pl-3 pr-2 text-[12px] font-semibold text-gray-700 active:bg-white"
         >
-          기록 남기기 <ChevronRight size={15} />
+          기록하기 <ChevronRight size={14} />
         </Link>
       </div>
-
-      {/* 검색창 (누르면 전용 검색 화면으로) */}
-      <Link
-        href="/search"
-        className="mt-5 flex h-12 items-center gap-2.5 rounded-full bg-gray-100 px-4 text-[15px] text-gray-400 active:bg-gray-200"
-      >
-        <Search size={18} className="shrink-0 text-gray-500" />
-        <span className="truncate">지역, 음식 종류, 가게 이름 검색</span>
-      </Link>
     </header>
   );
 }

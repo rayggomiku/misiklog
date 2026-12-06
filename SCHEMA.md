@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`)
 
 ## 테이블
 
@@ -11,11 +11,11 @@
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
 | id | uuid | PK, `auth.users.id` 참조 (유저 삭제 시 함께 삭제) |
-| nickname | text | **중복 허용**(동명이인 가능), 첫 로그인 시 `미식가_xxxx` 자동 배정. 화면에서 동명이인은 `#` + id 앞 4자리 태그로 구분. 저장 전 화면에서 형식(2~12자) + 금지어·도배 검사 (`lib/nickname.ts` → `lib/nicknameFilter.ts`) |
+| nickname | text | **중복 허용**(동명이인 가능), 첫 로그인 시 `미식가_xxxx` 자동 배정. 화면에는 닉네임만 표시 (식별 태그 없음 — 프로필 이동·팔로우 등은 모두 id 기준). 저장 전 화면에서 형식(2~12자) + 금지어·도배 검사 (`lib/nickname.ts` → `lib/nicknameFilter.ts`) |
 | avatar_url | text | 소셜 프로필 이미지 |
 | agreed_terms | boolean | 기본 false, not null |
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
-| reviewer_level | integer | not null, 기본 1, 1~7. 스푼 등급 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 블랙 · 7 마스터). **앱에서 수정 불가** — DB가 자동 계산 |
+| reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **앱에서 수정 불가** — DB가 자동 계산 |
 | created_at | timestamptz | 기본 now() |
 

@@ -7,7 +7,6 @@ import { ArrowLeft, Star, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { fetchFollowCounts, fetchFollowingIds, setFollow } from "@/lib/social";
-import { userTag } from "@/lib/nickname";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { UserAvatar } from "@/components/UserListItem";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
@@ -36,7 +35,7 @@ type ReviewRow = {
 const REVIEW_LIMIT = 50;
 
 /**
- * 공개 프로필: 사진 · 닉네임(+식별 태그) · 스푼 등급 · 대표 뱃지 / 팔로워·팔로잉 · [팔로우] / 기록 수 · 방문 식당 / 최근 기록.
+ * 공개 프로필: 사진 · 닉네임 · 스푼 등급 · 대표 뱃지 / 팔로워·팔로잉 · [팔로우] / 기록 수 · 방문 식당 / 최근 기록.
  * 리뷰·유저·팔로우는 원래 누구나 볼 수 있는 정보만 보여준다 (북마크 등 비공개 정보는 없음).
  */
 export default function UserProfile({ id }: { id: string }) {
@@ -158,10 +157,11 @@ export default function UserProfile({ id }: { id: string }) {
             <UserAvatar url={profile.avatar_url} size={64} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-xl font-extrabold">{profile.nickname ?? "알 수 없음"}</p>
-              <p className="mt-1 flex items-center gap-1.5">
-                <SpoonGradeBadge level={profile.reviewer_level} />
-                <span className="text-xs text-gray-400">{userTag(profile.id)}</span>
-              </p>
+              {profile.reviewer_level != null && (
+                <p className="mt-1 flex items-center">
+                  <SpoonGradeBadge level={profile.reviewer_level} />
+                </p>
+              )}
             </div>
             {/* 대표 뱃지 (있을 때만) */}
             {profile.equipped_badge?.startsWith("badge:") && <BadgeMedal value={profile.equipped_badge} />}

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Heart, Star, ThumbsUp, Wallet } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
-import { userTag } from "@/lib/nickname";
 import { fetchFollowingIds, fetchReviewLikes, setFollow, setReviewLike } from "@/lib/social";
 import { deleteMyReview } from "@/lib/reviews";
 import FollowButton from "@/components/FollowButton";
@@ -356,10 +355,10 @@ export default function PlaceReviews({
                   <Link href={profileHref(r.user_id, myId)} aria-label={`${r.user?.nickname ?? "작성자"} 프로필`} className="shrink-0 rounded-full active:opacity-70">
                     <UserAvatar url={r.user?.avatar_url} size={36} />
                   </Link>
-                  {/* 작성자: 닉네임 + 식별 태그(동명이인 구분) + 팔로잉 배지 / 활동 통계 */}
+                  {/* 작성자: 닉네임 + 스푼 등급 · 대표 뱃지 + 팔로잉/내 기록 배지 / 활동 통계 */}
                   <div className="min-w-0 flex-1">
                     {/* 닉네임은 자르지 않고 전체 표시 — 배지들과 함께 줄바꿈 (flex-wrap · break-all) */}
-                    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                       <Link
                         href={profileHref(r.user_id, myId)}
                         className="min-w-0 break-all text-sm font-medium leading-snug active:opacity-70"
@@ -368,7 +367,6 @@ export default function PlaceReviews({
                       </Link>
                       <SpoonGradeBadge level={r.user?.reviewer_level} size="sm" />
                       <EquippedBadge value={r.user?.equipped_badge} size="sm" />
-                      <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
                       {isFriend && (
                         <span className="shrink-0 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
                           팔로잉

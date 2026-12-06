@@ -1,4 +1,4 @@
--- 스푼 등급(7단계 신뢰도 레벨) + 가중치 별점 — Supabase SQL Editor 에서 한 번 실행
+-- 스푼 등급(9단계 신뢰도 레벨 — Lv.7 다이아부터 고난도) + 가중치 별점 — Supabase SQL Editor 에서 한 번 실행
 -- 여러 번 실행해도 안전하다 (if not exists / create or replace / drop trigger if exists).
 -- 계산 규칙 숫자는 lib/spoonGrade.ts 와 같다. 바꿀 때는 두 곳을 함께 바꾼다. (실제 반영은 이 SQL 이 기준)
 -- menu_photos.sql 을 실행한 뒤 이 파일을 한 번 더 실행하면 메뉴판 사진 보너스까지 반영된다.
@@ -7,10 +7,23 @@
 -- 1. 컬럼 추가
 -- ─────────────────────────────────────────────
 alter table public.users
-  add column if not exists reviewer_level integer not null default 1
-    check (reviewer_level between 1 and 7),
+  add column if not exists reviewer_level integer not null default 1,
   add column if not exists trust_weight numeric(3,2) not null default 0.60
     check (trust_weight between 0.30 and 2.00);
+
+-- 등급 범위 1~9 (예전 1~7 제약이 있으면 지우고 다시 — 여러 번 실행해도 안전)
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid = 'public.users'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%reviewer_level%'
+  loop
+    execute format('alter table public.users drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.users add constraint users_reviewer_level_check check (reviewer_level between 1 and 9);
 
 alter table public.reviews
   add column if not exists photo_tag text
@@ -131,8 +144,10 @@ begin
 
   -- 등급 (lib/spoonGrade.ts SPOON_GRADES.minScore 와 동일)
   v_level := case
-    when v_score >= 2000 then 7
-    when v_score >= 1000 then 6
+    when v_score >= 6000 then 9
+    when v_score >= 3500 then 8
+    when v_score >= 1800 then 7
+    when v_score >= 800  then 6
     when v_score >= 500  then 5
     when v_score >= 250  then 4
     when v_score >= 100  then 3
@@ -142,8 +157,8 @@ begin
 
   -- 기본 가중치
   v_weight := case v_level
-    when 7 then 2.0 when 6 then 1.8 when 5 then 1.5 when 4 then 1.2
-    when 3 then 1.0 when 2 then 0.8 else 0.6
+    when 9 then 2.00 when 8 then 1.85 when 7 then 1.70 when 6 then 1.55 when 5 then 1.40
+    when 4 then 1.20 when 3 then 1.00 when 2 then 0.80 else 0.60
   end;
 
   -- 패널티: 20자 이상 복붙 3회 이상 → -0.3

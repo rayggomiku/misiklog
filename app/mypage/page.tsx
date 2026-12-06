@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Settings, Sparkles, UserRound, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { isUniqueViolation, userTag, validateNickname } from "@/lib/nickname";
+import { isUniqueViolation, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
 import BadgeMedal from "@/components/BadgeMedal";
@@ -200,15 +200,16 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
           )}
           {!editing && (
             <>
-              {/* 굵은 닉네임 + 장착한 칭호·뱃지 / 아랫줄에 동명이인 구분 태그 */}
+              {/* 굵은 닉네임 / 아랫줄에 스푼 등급 */}
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-xl font-extrabold">{profile.nickname}</span>
                 </p>
-                <p className="mt-1 flex items-center gap-1.5">
-                  <SpoonGradeBadge level={profile.reviewer_level} />
-                  <span className="text-xs text-gray-400">{userTag(profile.id)}</span>
-                </p>
+                {profile.reviewer_level != null && (
+                  <p className="mt-1 flex items-center">
+                    <SpoonGradeBadge level={profile.reviewer_level} />
+                  </p>
+                )}
               </div>
               {/* 대표 뱃지 메달 (없으면 빈 슬롯) — 누르면 [뱃지] 탭 */}
               <BadgeMedal
