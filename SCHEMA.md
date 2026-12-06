@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`)
 
 ## 테이블
 
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | id | uuid | PK, 자동 생성 |
 | name | text | not null, 인덱스 |
-| category | text | not null, 기본 '기타' |
+| category | text | not null, 기본 '기타'. 표준: 한식·중식·일식·양식·분식·카페·술집·기타 (`lib/categories.ts`, 술집은 세부 분류 없음 — `supabase/bar_category.sql`). 홈 [메뉴별]은 칸 없이 상호명 키워드로 찾음 (`lib/menuCategories.ts`) |
 | address | text | 지번 주소 |
 | road_address | text | 도로명 주소 |
 | lat | double precision | not null, (lat, lng) 인덱스 |

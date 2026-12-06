@@ -7,7 +7,7 @@ export type HomeArea = { name: string; lat: number; lng: number; level?: number 
 /** center: 카테고리를 누를 때 지도를 옮길 지역 대표 좌표 (없으면 첫 번째 상권) */
 export type HomeRegion = { key: string; label: string; areas: HomeArea[]; center?: HomeArea };
 
-/** '내 주변' 탭: 홈 안에서 내 위치(GPS) 기준 주변 식당 리스트 (components/home/HomeNearby.tsx). 홈 첫 화면 기본 탭 */
+/** '내 주변' 탭: 홈 안에서 내 위치(GPS) 기준 주변 식당 리스트 (components/home/HomePlaceFeed.tsx). 홈 첫 화면 기본 탭 */
 export const NEARBY_TAB = "내 주변";
 
 const SEOUL_AREAS: HomeArea[] = [
@@ -102,14 +102,3 @@ export const HOME_REGIONS: HomeRegion[] = [
 export const HOME_TABS = [NEARBY_TAB, ...HOME_REGIONS.map((r) => r.key)];
 
 export const areaHref = (a: HomeArea) => `/map?lat=${a.lat}&lng=${a.lng}&level=${a.level ?? 4}`;
-
-/**
- * 홈 카테고리 아이콘 링크. '전국'이 아닌 지역을 고른 상태면 그 지역 대표 좌표·줌도 함께 넘겨
- * /map 이 현재 위치(GPS) 대신 그 지역으로 이동하게 한다.
- */
-export function categoryHref(category: string, region: HomeRegion) {
-  const base = `/map?category=${encodeURIComponent(category)}`;
-  if (region.key === "전국") return base;
-  const c = region.center ?? region.areas[0];
-  return `${base}&lat=${c.lat}&lng=${c.lng}&level=${c.level ?? 4}`;
-}

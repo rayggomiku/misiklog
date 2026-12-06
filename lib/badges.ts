@@ -74,7 +74,8 @@ export async function evaluateBadges(
   if (sidos.size >= 10) earned.add("paldo");
   if (Math.max(0, ...placesBySigungu.values()) >= 50) earned.add("local_legend");
   if (Math.max(0, ...[...byPlace.values()].map((l) => l.length)) >= 10) earned.add("the_usual");
-  if (CATEGORIES.every((c) => (placesByCategory.get(c) ?? 0) >= 15)) earned.add("grand_slam");
+  // 그랜드 슬램은 처음 정한 7개 카테고리 기준 (나중에 추가된 술집은 제외)
+  if (CATEGORIES.filter((c) => c !== "술집").every((c) => (placesByCategory.get(c) ?? 0) >= 15)) earned.add("grand_slam");
 
   // 완벽한 다섯 별: 매장별 최신 리뷰가 5.0인 곳 5곳 이상 + 모두 한 줄 평 (예전 리뷰에 남긴 것도 인정)
   const fiveStar = [...byPlace.values()].filter((list) => Number(list[0].rating) === 5);

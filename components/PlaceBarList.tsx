@@ -15,6 +15,7 @@ const BADGE_COLORS: Record<string, string> = {
   양식: "bg-[#FFF8DB] text-[#B98C00]",
   카페: "bg-[#F4EDE6] text-[#8B5E3C]",
   분식: "bg-[#FFEDF3] text-[#D6336C]",
+  술집: "bg-[#F3EEFF] text-[#7048E8]",
   기타: "bg-[#EEF7EE] text-[#2F9E44]",
 };
 
