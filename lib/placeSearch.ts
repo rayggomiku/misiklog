@@ -217,22 +217,35 @@ export async function fetchNearbyRecommendations(
   const lngDeg = NEARBY_RATED_DEG / Math.cos((center.lat * Math.PI) / 180);
   const { data: reviewRows, error } = await supabase
     .from("reviews")
-    .select(`place_id, rating, place:places!inner(${PLACE_COLUMNS})`)
+    .select(`place_id, user_id, rating, visited_at, created_at, place:places!inner(${PLACE_COLUMNS})`)
     .gte("place.lat", center.lat - NEARBY_RATED_DEG)
     .lte("place.lat", center.lat + NEARBY_RATED_DEG)
     .gte("place.lng", center.lng - lngDeg)
     .lte("place.lng", center.lng + lngDeg)
     .limit(2000)
-    .overrideTypes<{ place_id: string; rating: number; place: Place }[], { merge: false }>();
+    .overrideTypes<
+      { place_id: string; user_id: string; rating: number; visited_at: string; created_at: string; place: Place }[],
+      { merge: false }
+    >();
   if (error) throw error;
   const reviewed = new Map<string, Place>();
-  const sums = new Map<string, { sum: number; n: number }>();
+  // 작성자마다 그 매장 최신 리뷰 1개만 (place_stats 와 같은 규칙: visited_at → created_at 순으로 최신)
+  const latest = new Map<string, { rating: number; visited_at: string; created_at: string }>();
   (reviewRows ?? []).forEach((r) => {
     reviewed.set(r.place_id, pickPlace(r.place));
-    const s = sums.get(r.place_id) ?? { sum: 0, n: 0 };
-    sums.set(r.place_id, { sum: s.sum + Number(r.rating), n: s.n + 1 });
+    const key = `${r.place_id}:${r.user_id}`;
+    const prev = latest.get(key);
+    const newer =
+      !prev || (r.visited_at !== prev.visited_at ? r.visited_at > prev.visited_at : r.created_at > prev.created_at);
+    if (newer) latest.set(key, r);
   });
-  // 리뷰 별점 단순 평균 (공식 별점이 아직 없는 '평가 중' 매장용)
+  const sums = new Map<string, { sum: number; n: number }>();
+  latest.forEach((r, key) => {
+    const placeId = key.slice(0, key.indexOf(":"));
+    const s = sums.get(placeId) ?? { sum: 0, n: 0 };
+    sums.set(placeId, { sum: s.sum + Number(r.rating), n: s.n + 1 });
+  });
+  // 작성자별 최신 별점의 단순 평균 (place_stats 에 아직 값이 없는 매장용 — reference_rating.sql 실행 전 DB)
   const raw = new Map<string, number>();
   sums.forEach(({ sum, n }, id) => raw.set(id, Math.round((sum / n) * 10) / 10));
 

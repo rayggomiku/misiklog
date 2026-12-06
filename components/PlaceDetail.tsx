@@ -26,6 +26,8 @@ type Stats = { reviewer_count: number; avg_rating: number | null };
 type ReviewRow = {
   user_id: string;
   rating: number;
+  visited_at: string;
+  created_at: string;
   photo_url: string | null;
   recommended_menu?: string | null;
   price_range?: string | null;
@@ -89,9 +91,9 @@ export default function PlaceDetail({ id }: { id: string }) {
           .maybeSingle()
           .overrideTypes<Place & { is_user_created: boolean | null }, { merge: false }>(),
         supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", id).maybeSingle(),
-        reviewQuery("user_id, rating, photo_url, recommended_menu, price_range").then((res) =>
+        reviewQuery("user_id, rating, visited_at, created_at, photo_url, recommended_menu, price_range").then((res) =>
           // menus.sql 실행 전이면 새 컬럼 없이 다시 조회
-          isMissingSchema(res.error) ? reviewQuery("user_id, rating, photo_url") : res,
+          isMissingSchema(res.error) ? reviewQuery("user_id, rating, visited_at, created_at, photo_url") : res,
         ),
         fetchPlaceMenus(supabase, id),
         supabase.auth.getSession(),
@@ -127,10 +129,16 @@ export default function PlaceDetail({ id }: { id: string }) {
   const recommendCounts = useMemo(() => countRecommendations(rows), [rows]);
   const sortedMenus = useMemo(() => sortMenus(menus, recommendCounts), [menus, recommendCounts]);
   const priceRange = useMemo(() => mostCommonPriceRange(rows), [rows]);
-  const fiveStarCount = useMemo(
-    () => new Set(rows.filter((r) => Number(r.rating) === 5).map((r) => r.user_id)).size,
-    [rows],
-  );
+  // 5.0점을 준 사람 수 — 작성자마다 이 매장 최신 리뷰 1개 기준 (예전에 5.0 이었다가 바꾼 사람은 빼기)
+  const fiveStarCount = useMemo(() => {
+    const latest = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const prev = latest.get(r.user_id);
+      if (!prev || r.visited_at > prev.visited_at || (r.visited_at === prev.visited_at && r.created_at > prev.created_at))
+        latest.set(r.user_id, r);
+    }
+    return [...latest.values()].filter((r) => Number(r.rating) === 5).length;
+  }, [rows]);
   const placeImage = place?.image_url ?? null;
   const photos = useMemo<PlacePhoto[]>(() => {
     const list: PlacePhoto[] = [];

@@ -70,7 +70,9 @@ create table public.bookmarks (
   unique(user_id, place_id)
 );
 
--- 5. 식당별 공식 별점 계산 뷰 (1인당 가장 최근 별점 1개만 반영 + 3명 미만 시 null)
+-- 5. 식당별 별점 뷰 — 처음 만들 때의 기본형 (1인당 가장 최근 별점 1개만 반영 + 3명 미만 시 null)
+-- ⚠️ 실제 운영 규칙(작성자 가중치 trust_weight 가중 평균 + 1~2명 참고 별점)은 spoon_grade.sql · reference_rating.sql 이 이 뷰를 덮어쓴다.
+--    이 파일을 다시 실행했다면 반드시 supabase/reference_rating.sql 을 이어서 실행할 것.
 create or replace view public.place_stats
 with (security_invoker = on) as
 with latest_user_reviews as (
