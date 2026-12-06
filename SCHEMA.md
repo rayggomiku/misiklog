@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql`, 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`)
 
 ## 테이블
 
@@ -11,7 +11,7 @@
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
 | id | uuid | PK, `auth.users.id` 참조 (유저 삭제 시 함께 삭제) |
-| nickname | text | **중복 허용**(동명이인 가능), 첫 로그인 시 `미식가_xxxx` 자동 배정. 화면에서 동명이인은 `#` + id 앞 4자리 태그로 구분 |
+| nickname | text | **중복 허용**(동명이인 가능), 첫 로그인 시 `미식가_xxxx` 자동 배정. 화면에서 동명이인은 `#` + id 앞 4자리 태그로 구분. 저장 전 화면에서 형식(2~12자) + 금지어·도배 검사 (`lib/nickname.ts` → `lib/nicknameFilter.ts`) |
 | avatar_url | text | 소셜 프로필 이미지 |
 | agreed_terms | boolean | 기본 false, not null |
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
@@ -69,9 +69,10 @@
 | name | text | not null, 1~30자 |
 | price | integer | 원 단위, 0 이상. 모르면 null → "가격 정보 없음" |
 | note | text | 짧은 메모, 최대 50자 |
-| created_by | uuid | 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null |
-| created_at | timestamptz | 기본 now() |
+| created_by | uuid | 처음 등록한 사람. 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null. **수정해도 바뀌지 않음** (트리거 `place_menus_keep_creator`) |
+| created_at | timestamptz | 기본 now() (수정해도 고정) |
 
+**로그인 유저라면 누구나 추가·수정·삭제** (함께 고치는 메뉴판, `menus_open_edit.sql`). 수정 시 created_by·created_at·place_id 는 트리거가 원래 값으로 고정.
 같은 매장 안에서 **공백 제거 + 소문자 기준 같은 이름은 한 번만** (unique index `place_menus_place_name_key`, 중복 시 에러 23505).
 메뉴의 '추천 N' 은 그 매장 reviews.recommended_menu 를 같은 기준(공백 제거·소문자)으로 세어 화면에서 계산한다.
 
@@ -98,6 +99,20 @@
 
 `/api/extract-menu` 가 AI 추출에 성공할 때마다 한 줄 기록하고, 최근 24시간에 5줄 이상이면 거절한다. 본인 기록만 조회·추가, 수정·삭제 불가.
 AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite, `GEMINI_MODEL` 로 변경 가능) 사용 — **NEXT_PUBLIC_ 금지**. 키가 없거나 실패해도 메뉴판 사진 업로드는 그대로 완료.
+
+### reports — 리뷰·가게 신고
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| reporter_id | uuid | not null, 신고한 사람, 기본 `auth.uid()`, `users.id` 참조 (cascade — 탈퇴하면 신고 내역도 삭제) |
+| target_type | text | not null, `'review'` / `'place'` |
+| target_id | uuid | not null, 신고 대상 id (reviews.id 또는 places.id, 외래키 없음 — 대상이 지워져도 신고는 남음) |
+| reason | text | not null, 1~30자. 리뷰 사유: `'욕설·비방'` / `'광고·홍보성 리뷰'` / `'허위 정보'` / `'부적절한 사진'` / `'기타'` (`components/ReportSheet.tsx`) |
+| detail | text | 추가 내용 (선택, 최대 500자) |
+| created_at | timestamptz | 기본 now() |
+
+unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신고할 수 없다 (중복 시 에러 23505). **내 리뷰는 신고 불가** (RLS).
+본인 신고만 조회 가능 → 화면에서 '신고함' 표시용. 신고 확인·처리는 운영자가 Supabase 대시보드에서 한다.
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
@@ -136,13 +151,14 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 
 ## 뷰
 
-### place_stats — 식당별 공식 별점 (읽기 전용)
+### place_stats — 식당별 별점 (읽기 전용)
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
 | place_id | uuid | |
 | reviewer_count | int | 리뷰를 남긴 서로 다른 유저 수 |
-| avg_rating | numeric | **가중 평균** 별점(소수 둘째 자리) = `SUM(trust_weight × rating) / SUM(trust_weight)` (리뷰어별 `users.trust_weight`). **reviewer_count가 3 미만이면 null** → 화면에는 "평가 중"으로 표시 |
+| avg_rating | numeric | **가중 평균** 별점(소수 둘째 자리) = `SUM(trust_weight × rating) / SUM(trust_weight)` (리뷰어별 `users.trust_weight`). 리뷰어 1명 이상이면 값이 있다 (`reference_rating.sql` 이후) |
 
+- **공식 / 참고 구분은 reviewer_count 로 화면에서**: 3명 이상 = 공식 별점(오렌지·다크), 1~2명 = 참고 별점(연한 회색), 행 없음 = "평가 중" (`lib/ratingTier.ts`). 순위·강조는 항상 공식 별점 매장을 먼저, 모자랄 때만 참고 별점으로 채운다.
 - 한 유저가 같은 식당에 리뷰를 여러 개 남겨도 **가장 최근 것 1개만** 반영된다 (`visited_at` → `created_at` 순으로 최신).
 - 리뷰가 하나도 없는 식당은 이 뷰에 행이 없다. 조회 시 left join 하거나 없으면 "평가 중"으로 처리한다.
 
@@ -162,9 +178,10 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
-| place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 | 본인이 등록한 것 |
+| place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 로그인 유저 누구나 | 로그인 유저 누구나 |
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
+| reports | 본인 | 본인 (내 리뷰는 신고 불가) | 불가 | 불가 |
 
 ## 환경변수
 

@@ -15,13 +15,15 @@ type Props = {
   onVerified: (nickname: string | null) => void;
 };
 
-/** 닉네임 입력 + [중복 확인] 버튼 */
+/** 닉네임 입력 + [중복 확인] 버튼. 형식·금지어는 입력하는 동안 바로 검사한다 */
 export default function NicknameField({ userId, value, onChange, original, verified, onVerified }: Props) {
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
   const trimmed = value.trim();
   const isOk = trimmed === original || trimmed === verified;
+  /** 실시간 검사: 형식·금지어·도배 (지금 쓰는 닉네임이면 생략) */
+  const liveError = trimmed && trimmed !== original ? validateNickname(trimmed) : null;
 
   async function check() {
     const invalid = validateNickname(trimmed);
@@ -57,14 +59,20 @@ export default function NicknameField({ userId, value, onChange, original, verif
         <button
           type="button"
           onClick={check}
-          disabled={checking || isOk || !trimmed}
+          disabled={checking || isOk || !trimmed || !!liveError}
           className="h-12 shrink-0 rounded-xl border border-gray-300 px-4 text-sm font-medium text-gray-700 active:bg-gray-50 disabled:text-gray-300"
         >
           {checking ? "확인 중…" : "중복 확인"}
         </button>
       </div>
-      <p className={`mt-2 text-xs ${message ? (message.ok ? "text-green-600" : "text-red-500") : "text-gray-400"}`}>
-        {message?.text ?? (trimmed === original ? "지금 쓰는 닉네임이에요. 원하면 바꿀 수 있어요." : NICKNAME_RULE)}
+      <p
+        className={`mt-2 text-xs ${
+          liveError ? "text-red-500" : message ? (message.ok ? "text-green-600" : "text-red-500") : "text-gray-400"
+        }`}
+      >
+        {liveError ??
+          message?.text ??
+          (trimmed === original ? "지금 쓰는 닉네임이에요. 원하면 바꿀 수 있어요." : NICKNAME_RULE)}
       </p>
     </div>
   );

@@ -18,12 +18,11 @@ type Props = {
   /** 서브 탭 (프로필 지표를 누르면 부모가 바꾼다) */
   sub: RecordsSub;
   onSubChange: (sub: RecordsSub) => void;
-  onUpdated: (review: MyReview) => void;
   onDeleted: (id: string) => void;
 };
 
 /** [나의 기록] 탭: 별점·글 수 박스 + 자동 활동 칭호 + [리뷰]/[북마크]/[사진] */
-export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubChange: setSub, onUpdated, onDeleted }: Props) {
+export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubChange: setSub, onDeleted }: Props) {
   /** '작성한 글' 전체보기 시트 */
   const [writtenOpen, setWrittenOpen] = useState(false);
 
@@ -106,14 +105,13 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubC
           <MyReviewList
             userId={userId}
             reviews={reviews}
-            onUpdated={onUpdated}
             onDeleted={onDeleted}
             writtenOpen={writtenOpen}
             onWrittenClose={() => setWrittenOpen(false)}
           />
         )}
         {sub === "bookmarks" && <BookmarkList userId={userId} />}
-        {sub === "photos" && <MyPhotoGrid userId={userId} reviews={reviews} onUpdated={onUpdated} />}
+        {sub === "photos" && <MyPhotoGrid reviews={reviews} />}
       </div>
     </div>
   );

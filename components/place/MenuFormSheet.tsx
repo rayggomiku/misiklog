@@ -57,6 +57,8 @@ export default function MenuFormSheet({
       setError(
         error?.code === "23505"
           ? "이미 등록된 메뉴예요."
+          : menu && error?.code === "PGRST116"
+            ? "이 메뉴를 고칠 권한이 없어요. (DB 업데이트 필요)"
           : isMissingSchema(error)
             ? "메뉴 기능이 아직 준비 중이에요. (DB 업데이트 필요)"
             : "저장하지 못했어요. 다시 시도해 주세요.",

@@ -1,0 +1,56 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+
+/** 홈 하단 리스트 개수 */
+export const HOME_LIST_LIMIT = 4;
+
+export type HomeStats = { avg_rating: number | null; reviewer_count: number };
+/** place_id → 공식 별점 (서버→브라우저로 넘길 수 있게 Map 대신 일반 객체) */
+export type HomeStatsMap = Record<string, HomeStats>;
+
+/** 최근 기록이 올라온 매장 (최근 리뷰 30개에서 매장 중복을 빼고 앞에서 LIMIT 개) */
+export async function fetchRecentPlaces(supabase: SupabaseClient): Promise<Place[]> {
+  const { data, error } = await supabase
+    .from("reviews")
+    .select(`place_id, place:places(${PLACE_COLUMNS})`)
+    .order("created_at", { ascending: false })
+    .limit(30)
+    .overrideTypes<{ place_id: string; place: Place | null }[], { merge: false }>();
+  if (error) throw error;
+  const seen = new Map<string, Place>();
+  (data ?? []).forEach((r) => r.place && !seen.has(r.place.id) && seen.set(r.place.id, pickPlace(r.place)));
+  return [...seen.values()].slice(0, HOME_LIST_LIMIT);
+}
+
+/** 내 북마크 매장 (최근 순 LIMIT 개) */
+export async function fetchBookmarkPlaces(supabase: SupabaseClient, userId: string): Promise<Place[]> {
+  const { data, error } = await supabase
+    .from("bookmarks")
+    .select(`place:places(${PLACE_COLUMNS})`)
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(HOME_LIST_LIMIT)
+    .overrideTypes<{ place: Place | null }[], { merge: false }>();
+  if (error) throw error;
+  return (data ?? []).flatMap((r) => (r.place ? [pickPlace(r.place)] : []));
+}
+
+/** 매장들의 공식 별점 (place_stats) */
+export async function fetchHomeStats(supabase: SupabaseClient, placeIds: string[]): Promise<HomeStatsMap> {
+  const stats: HomeStatsMap = {};
+  if (placeIds.length === 0) return stats;
+  const { data, error } = await supabase
+    .from("place_stats")
+    .select("place_id, reviewer_count, avg_rating")
+    .in("place_id", placeIds);
+  if (error) throw error;
+  (data ?? []).forEach((s) => (stats[s.place_id] = { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+  return stats;
+}
+
+/** 전체 기록(리뷰) 수 */
+export async function fetchReviewCount(supabase: SupabaseClient): Promise<number> {
+  const { count, error } = await supabase.from("reviews").select("id", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
+}

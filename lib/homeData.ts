@@ -1,0 +1,42 @@
+import { cacheLife } from "next/cache";
+import { createClient } from "@supabase/supabase-js";
+import type { Place } from "@/lib/places";
+import { fetchHomeStats, fetchRecentPlaces, fetchReviewCount, type HomeStatsMap } from "@/lib/homeQueries";
+
+export type HomeSnapshot = {
+  /** 전체 기록 수 (실패하면 null → 화면에서 다시 조회) */
+  reviewCount: number | null;
+  /** 최근 기록이 올라온 매장 + 공식 별점 (실패하면 null → 화면에서 다시 조회) */
+  recent: { places: Place[]; stats: HomeStatsMap } | null;
+};
+
+/**
+ * 홈(/) 첫 화면에 쓰는 공개 데이터 — 누구에게나 같으므로 서버에서 1분 단위로 캐시한다.
+ * (cacheLife 'minutes': 1분마다 뒤에서 새로 고치고, 그동안은 저장된 결과를 바로 보낸다)
+ * 로그인 쿠키를 쓰지 않는 공개 키 클라이언트로만 조회한다 — 캐시 안에서는 쿠키를 읽을 수 없고, 읽어서도 안 된다.
+ */
+export async function getHomeSnapshot(): Promise<HomeSnapshot> {
+  "use cache";
+  cacheLife("minutes");
+
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+
+  // 서로 독립적인 두 조회는 동시에
+  const [reviewCount, recent] = await Promise.all([
+    fetchReviewCount(supabase).catch((e) => {
+      console.error("[home] 리뷰 수 조회 실패", e);
+      return null;
+    }),
+    fetchRecentPlaces(supabase)
+      .then(async (places) => ({ places, stats: await fetchHomeStats(supabase, places.map((p) => p.id)) }))
+      .catch((e) => {
+        console.error("[home] 최근 매장 조회 실패", e);
+        return null;
+      }),
+  ]);
+  return { reviewCount, recent };
+}

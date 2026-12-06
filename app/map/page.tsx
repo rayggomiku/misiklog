@@ -1,3 +1,4 @@
+import { preconnect } from "react-dom";
 import MapView from "@/components/MapView";
 
 /**
@@ -5,5 +6,8 @@ import MapView from "@/components/MapView";
  * (쿼리 처리는 MapView 의 applyUrlParams)
  */
 export default function MapPage() {
+  // 카카오 지도 SDK(dapi.kakao.com → t1.daumcdn.net) 연결을 미리 열어 지도 첫 표시를 앞당긴다
+  preconnect("https://dapi.kakao.com");
+  preconnect("https://t1.daumcdn.net");
   return <MapView />;
 }

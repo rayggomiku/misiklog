@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { PLACE_COLUMNS, distanceMeters, pickPlace, type Place } from "@/lib/places";
+import { compareRating, isOfficial } from "@/lib/ratingTier";
 
 /** 검색 결과 한 줄 (매장 + 공식 별점). PlaceBarList 가 그리는 단위 */
 export type PlaceBarItem = Place & {
@@ -105,7 +106,7 @@ export async function searchPlaces(
   const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
   (statRows ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
 
-  // 정렬: ① 상호명에 검색어가 들어간 매장 ② 공식 별점 높은 순 ③ 리뷰어 수
+  // 정렬: ① 상호명에 검색어가 들어간 매장 ② 공식 별점 → 참고 별점(1~2명) 높은 순 ③ 리뷰어 수
   const hits = new Map(
     places.map((p) => [p.id, tokens.filter((t) => p.name.toLowerCase().includes(t.toLowerCase())).length])
   );
@@ -117,10 +118,7 @@ export async function searchPlaces(
     .sort((a, b) => {
       const h = hits.get(b.id)! - hits.get(a.id)!;
       if (h !== 0) return h;
-      const ra = a.avg_rating === null ? -1 : Number(a.avg_rating);
-      const rb = b.avg_rating === null ? -1 : Number(b.avg_rating);
-      if (ra !== rb) return rb - ra;
-      return b.reviewer_count - a.reviewer_count;
+      return compareRating(a, b) || b.reviewer_count - a.reviewer_count;
     });
 }
 
@@ -261,12 +259,13 @@ export async function fetchNearbyRecommendations(
   const reviewedItems = [...reviewed.values()].map(toItem);
   // ① 공식 별점 높은 순 (같으면 가까운 순)
   const official = reviewedItems
-    .filter((p) => p.avg_rating !== null)
+    .filter((p) => isOfficial(p))
     .sort((a, b) => Number(b.avg_rating) - Number(a.avg_rating) || a.distance! - b.distance!);
-  // ② 평가 중 매장: 받은 별점 높은 순
+  // ② 공식 별점 전(1~2명) 매장: 참고 별점(없으면 단순 평균) 높은 순
+  const early = (p: PlaceBarItem) => (p.avg_rating !== null ? Number(p.avg_rating) : p.raw_rating!);
   const rising = reviewedItems
-    .filter((p) => p.avg_rating === null && p.raw_rating !== null)
-    .sort((a, b) => b.raw_rating! - a.raw_rating! || a.distance! - b.distance!);
+    .filter((p) => !isOfficial(p) && (p.avg_rating !== null || p.raw_rating !== null))
+    .sort((a, b) => early(b) - early(a) || a.distance! - b.distance!);
 
   // 3) ③ 가장 가까운 매장: 작은 반경부터 넓혀 가며 충분히 모이면 거리순
   let nearRows: Place[] = [];

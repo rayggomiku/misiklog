@@ -7,8 +7,9 @@ import { createClient } from "@/lib/supabase/client";
 import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
 
 /** 홈 ① 파스텔 헤더: 로고 · [스푼마크 가이드] · 알약 검색창(→ /search) · 미니 히어로 배너(전체 기록 수) */
-export default function HomeHeader() {
-  const [reviewCount, setReviewCount] = useState<number | null>(null);
+/** initialReviewCount: 서버가 1분 캐시로 미리 넣어 준 전체 기록 수 (없으면 브라우저에서 조회) */
+export default function HomeHeader({ initialReviewCount = null }: { initialReviewCount?: number | null }) {
+  const [reviewCount, setReviewCount] = useState<number | null>(initialReviewCount);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
 
   // 첫 방문(비로그인 포함)이면 홈이 그려진 뒤 웰컴 팝업을 한 번 띄운다
@@ -20,6 +21,7 @@ export default function HomeHeader() {
   }, []);
 
   useEffect(() => {
+    if (initialReviewCount != null) return;
     let cancelled = false;
     createClient()
       .from("reviews")
@@ -31,7 +33,7 @@ export default function HomeHeader() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialReviewCount]);
 
   return (
     <header className="bg-gradient-to-b from-[#FFE7D6] via-[#FFF1E4] to-[#FFF7EE] px-5 pb-12 pt-[calc(0.75rem+env(safe-area-inset-top))]">

@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Sparkles, UserRound, Zap } from "lucide-react";
+import { Pencil, Settings, Sparkles, UserRound, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { isUniqueViolation, userTag } from "@/lib/nickname";
+import { isUniqueViolation, userTag, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
-import EquippedBadge from "@/components/EquippedBadge";
+import BadgeMedal from "@/components/BadgeMedal";
 import { isMissingSchema } from "@/lib/placeMenus";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { gradeOf } from "@/lib/spoonGrade";
@@ -42,7 +42,9 @@ export default function MyPage() {
   useEffect(() => {
     const supabase = createClient();
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      // 기기에 저장된 로그인 정보만 읽는다 (getUser 는 매번 인증 서버를 다녀와 느림 — 데이터 보호는 DB 의 RLS 가 담당)
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
       if (!user) return setStatus("guest");
       const query = (columns: string) =>
         supabase.from("users").select(columns).eq("id", user.id).maybeSingle<ProfileRow>();
@@ -103,20 +105,39 @@ export default function MyPage() {
 }
 
 function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileChange: (p: Profile) => void }) {
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [nickname, setNickname] = useState(profile.nickname);
   const [verified, setVerified] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [withdrawing, setWithdrawing] = useState(false);
+  /** 대표 뱃지 메달 → [뱃지] 탭 열기 요청 */
+  const [tabRequest, setTabRequest] = useState<{ tab: "badges"; n: number } | undefined>(undefined);
+
+  function startEdit() {
+    setNickname(profile.nickname);
+    setVerified(null);
+    setError(null);
+    setEditing(true);
+  }
+
+  // 설정 > [프로필 수정] (/mypage?edit=1) 로 들어오면 바로 수정 화면
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("edit") !== "1") return;
+    window.history.replaceState(null, "", "/mypage");
+    // 주소(외부 상태)를 읽어 한 번만 여는 것 — 화면이 캐시돼 있다가 다시 보일 때도 동작해야 해서 effect 에서 연다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    startEdit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const trimmed = nickname.trim();
-  const canSave = !saving && trimmed !== profile.nickname && trimmed === verified;
+  const canSave = !saving && trimmed !== profile.nickname && trimmed === verified && !validateNickname(trimmed);
 
   async function saveNickname() {
     if (!canSave) return;
+    // 금지어·형식 재확인 (저장 직전)
+    const invalid = validateNickname(trimmed);
+    if (invalid) return setError(invalid);
     setSaving(true);
     setError(null);
     const { error } = await createClient().from("users").update({ nickname: trimmed }).eq("id", profile.id);
@@ -143,36 +164,26 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     return null;
   }
 
-  async function logout() {
-    await createClient().auth.signOut();
-    router.replace("/");
-    router.refresh();
-  }
-
-  async function withdraw() {
-    setWithdrawing(true);
-    const res = await fetch("/api/auth/withdraw", { method: "POST" });
-    if (!res.ok) {
-      const { error } = await res.json().catch(() => ({ error: null }));
-      alert(error ?? "탈퇴 처리 중 문제가 생겼어요.");
-      setWithdrawing(false);
-      return;
-    }
-    await createClient().auth.signOut({ scope: "local" });
-    router.replace("/");
-    router.refresh();
-  }
-
   return (
     <section className="p-5">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold">마이페이지</h1>
-        <Link
-          href="/write?quick=1"
-          className="flex h-9 items-center gap-1 rounded-full bg-orange-50 px-3 text-xs font-semibold text-orange-600 active:bg-orange-100"
-        >
-          <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기
-        </Link>
+        <div className="flex items-center gap-1">
+          <Link
+            href="/write?quick=1"
+            className="flex h-9 items-center gap-1 rounded-full bg-orange-50 px-3 text-xs font-semibold text-orange-600 active:bg-orange-100"
+          >
+            <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기
+          </Link>
+          {/* 설정: 프로필 수정 · 로그아웃 · 가이드 · 약관 · 버전 · 회원 탈퇴 */}
+          <Link
+            href="/settings"
+            aria-label="설정"
+            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-gray-600 active:bg-gray-100"
+          >
+            <Settings size={22} />
+          </Link>
+        </div>
       </div>
 
       <div className="mt-5">
@@ -193,21 +204,20 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate text-xl font-extrabold">{profile.nickname}</span>
-                  <EquippedBadge value={profile.equipped_badge} />
                 </p>
                 <p className="mt-1 flex items-center gap-1.5">
                   <SpoonGradeBadge level={profile.reviewer_level} />
                   <span className="text-xs text-gray-400">{userTag(profile.id)}</span>
                 </p>
               </div>
+              {/* 대표 뱃지 메달 (없으면 빈 슬롯) — 누르면 [뱃지] 탭 */}
+              <BadgeMedal
+                value={profile.equipped_badge}
+                onClick={() => setTabRequest((r) => ({ tab: "badges", n: (r?.n ?? 0) + 1 }))}
+              />
               <button
-                onClick={() => {
-                  setNickname(profile.nickname);
-                  setVerified(null);
-                  setError(null);
-                  setEditing(true);
-                }}
-                className="flex h-10 items-center gap-1 rounded-lg px-3 text-sm text-gray-600 active:bg-gray-100"
+                onClick={startEdit}
+                className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-sm text-gray-600 active:bg-gray-100"
               >
                 <Pencil size={16} /> 수정
               </button>
@@ -250,43 +260,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
       </div>
 
       {/* 팔로워·팔로잉 / 핵심 지표 / [홈]·[나의 기록]·[입맛 분석]·[뱃지] 탭 */}
-      <MyActivity userId={profile.id} equipped={profile.equipped_badge} onEquip={equip} />
+      <MyActivity userId={profile.id} equipped={profile.equipped_badge} onEquip={equip} tabRequest={tabRequest} />
 
-      <div className="mt-10 flex flex-col gap-2">
-        <button onClick={logout} className="h-12 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50">
-          로그아웃
-        </button>
-        <button onClick={() => setConfirmOpen(true)} className="h-12 rounded-xl text-sm text-gray-400 underline active:bg-gray-50">
-          회원탈퇴
-        </button>
-      </div>
-
-      {confirmOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-8" role="dialog" aria-modal>
-          <div className="w-full max-w-[340px] rounded-2xl bg-white p-6">
-            <h2 className="text-lg font-bold">정말 탈퇴하시겠어요?</h2>
-            <p className="mt-2 text-sm leading-relaxed text-gray-500">
-              작성한 리뷰, 사진, 북마크가 모두 즉시 삭제되며 되돌릴 수 없어요.
-            </p>
-            <div className="mt-6 flex gap-2">
-              <button
-                onClick={() => setConfirmOpen(false)}
-                disabled={withdrawing}
-                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
-              >
-                취소
-              </button>
-              <button
-                onClick={withdraw}
-                disabled={withdrawing}
-                className="h-12 flex-1 rounded-xl bg-red-500 text-sm font-semibold text-white active:bg-red-600 disabled:opacity-60"
-              >
-                {withdrawing ? "처리 중…" : "탈퇴하기"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

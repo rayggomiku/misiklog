@@ -2,28 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Camera, ChevronLeft, ChevronRight, Pencil, Star, X } from "lucide-react";
 import { formatVisitDate } from "@/lib/visitDate";
-import { FIVE_STAR_DEMOTE_TO } from "@/lib/ratingGuide";
-import { EditSheet, type MyReview } from "@/components/mypage/MyReviewList";
+import type { MyReview } from "@/components/mypage/MyReviewList";
 
 /**
  * [나의 기록] > [사진]: 사진이 있는 내 리뷰를 인스타그램 프로필처럼 3열 정사각형 격자로.
  * 누르면 크게 보기 + 그날의 리뷰 정보, 좌우(버튼·스와이프·키보드)로 넘기기, [식당 상세 보기]/[리뷰 수정].
  */
-export default function MyPhotoGrid({
-  userId,
-  reviews,
-  onUpdated,
-}: {
-  userId: string;
-  reviews: MyReview[];
-  onUpdated: (review: MyReview) => void;
-}) {
+export default function MyPhotoGrid({ reviews }: { reviews: MyReview[] }) {
+  const router = useRouter();
   // 최신 방문순 (내 리뷰 목록과 같은 순서)
   const photos = useMemo(() => reviews.filter((r) => r.photo_url), [reviews]);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<MyReview | null>(null);
 
   const index = openId ? photos.findIndex((r) => r.id === openId) : -1;
 
@@ -60,23 +52,8 @@ export default function MyPhotoGrid({
           photos={photos}
           index={index}
           onMove={(i) => setOpenId(photos[i].id)}
-          onEdit={(r) => setEditing(r)}
+          onEdit={(r) => router.push(`/write?edit=${r.id}`)}
           onClose={() => setOpenId(null)}
-        />
-      )}
-      {editing && (
-        <EditSheet
-          review={editing}
-          userId={userId}
-          onClose={() => setEditing(null)}
-          onSaved={(r) => {
-            onUpdated(r);
-            setEditing(null);
-          }}
-          onDemoted={(id) => {
-            const demoted = reviews.find((x) => x.id === id);
-            if (demoted) onUpdated({ ...demoted, rating: FIVE_STAR_DEMOTE_TO });
-          }}
         />
       )}
     </div>

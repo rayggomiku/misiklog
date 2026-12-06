@@ -30,32 +30,37 @@ const GLYPHS = {
 
 // ───────── 점수 알약 핀 (꼬리 달린 말풍선) ─────────
 
-/** 점수 핀: 공식 별점(3명 이상) 또는 공식 별점 전 '내 별점' */
-export type PinScore = { kind: "official"; rating: number; reviewers?: number } | { kind: "mine"; rating: number };
+/** 점수 핀: 공식 별점(3명 이상) · 참고 별점(1~2명, 연한 회색) · 공식 별점 전 '내 별점' */
+export type PinScore =
+  | { kind: "official"; rating: number; reviewers?: number }
+  | { kind: "reference"; rating: number; reviewers: number }
+  | { kind: "mine"; rating: number };
 
 /**
  * 핀 표시 방식
  *  - normal:   기존 (점수 알약 또는 물방울)
- *  - featured: 줌 레벨 4 에서 화면 안 별점 상위 10곳 — 더 크고 선명한 점수 알약
- *  - dot:      줌 레벨 4 에서 나머지 — 글자 없는 작은 점 (지도가 지저분하지 않게)
+ *  - featured: 줌 레벨 2~4 에서 화면 전체 별점 상위 N곳 — 더 크고 선명한 점수 알약
  */
-export type PinVariant = "normal" | "featured" | "dot";
+export type PinVariant = "normal" | "featured";
 
-/** 줌 레벨 4 강조 핀 개수 */
-export const FEATURED_PIN_COUNT = 10;
+/** 줌 레벨별 화면 전체 별점 상위 핀 개수 (없는 레벨은 상위 N 제한 없음) */
+export const TOP_PIN_COUNT: Partial<Record<number, number>> = { 2: 15, 3: 12, 4: 8 };
 
 /**
- * 강조할 매장 id: 공식 별점이 있는 매장을 별점 높은 순(동점이면 리뷰어 많은 순)으로 상위 n개.
- * placeIds 는 지금 화면 영역 안의 매장.
+ * 강조할 매장 id 상위 n개 (순서 유지). placeIds 는 지금 화면 영역 안의 매장.
+ * 공식 별점(3명 이상) 매장을 먼저 별점 높은 순(동점이면 리뷰어 많은 순)으로,
+ * 모자랄 때만 참고 별점(1~2명) 매장으로 채운다 — 1~2명 고득점이 공식 맛집보다 앞서지 않게.
  */
-export function pickFeaturedIds(placeIds: string[], scores: Map<string, PinScore>, n = FEATURED_PIN_COUNT) {
+export function pickFeaturedIds(placeIds: Iterable<string>, scores: Map<string, PinScore>, n: number) {
+  const ranked = [...placeIds].flatMap((id) => {
+    const s = scores.get(id);
+    if (s?.kind === "official") return [{ id, tier: 2, rating: s.rating, reviewers: s.reviewers ?? 0 }];
+    if (s?.kind === "reference") return [{ id, tier: 1, rating: s.rating, reviewers: s.reviewers }];
+    return [];
+  });
   return new Set(
-    placeIds
-      .flatMap((id) => {
-        const s = scores.get(id);
-        return s?.kind === "official" ? [{ id, rating: s.rating, reviewers: s.reviewers ?? 0 }] : [];
-      })
-      .sort((a, b) => b.rating - a.rating || b.reviewers - a.reviewers)
+    ranked
+      .sort((a, b) => b.tier - a.tier || b.rating - a.rating || b.reviewers - a.reviewers)
       .slice(0, n)
       .map((x) => x.id),
   );
@@ -69,21 +74,28 @@ const PILL_STYLES = {
   top: { bg: "#1F2937", border: "#ffffff", text: "#ffffff", star: BRAND }, // 공식 4.0 이상
   official: { bg: BRAND, border: "#ffffff", text: "#ffffff", star: "#ffffff" }, // 공식 4.0 미만
   mine: { bg: "#ffffff", border: BRAND, text: "#ea580c", star: BRAND }, // 공식 전 · 내 별점
+  reference: { bg: "#F9FAFB", border: "#D1D5DB", text: "#6B7280", star: "#9CA3AF" }, // 참고 별점 (1~2명)
 } satisfies Record<string, PillStyle>;
 
 /** 겹칠 때 위에 보일 순서 (선택 핀 > 점수 핀 > 물방울 핀) — CustomOverlay zIndex 로 쓴다 */
 export function pinZIndex(kind: PinKind, score: PinScore | undefined, selected: boolean, variant: PinVariant = "normal") {
   if (selected) return 100;
-  if (variant === "featured") return 60 + Math.round((score?.rating ?? 0) * 2); // 상위 10곳끼리도 높은 점수가 위
-  if (variant === "dot") return kind === "general" ? 1 : 2;
+  if (variant === "featured") return 60 + Math.round((score?.rating ?? 0) * 2); // 상위 N곳끼리도 높은 점수가 위
   if (score?.kind === "official") return score.rating >= TOP_RATING ? 40 : 30;
   if (score?.kind === "mine") return 20;
+  if (score?.kind === "reference") return 10;
   return kind === "general" ? 1 : 2;
 }
 
 function createScorePill(score: PinScore, selected: boolean, big = false) {
   const style =
-    score.kind === "mine" ? PILL_STYLES.mine : score.rating >= TOP_RATING ? PILL_STYLES.top : PILL_STYLES.official;
+    score.kind === "mine"
+      ? PILL_STYLES.mine
+      : score.kind === "reference"
+        ? PILL_STYLES.reference
+        : score.rating >= TOP_RATING
+          ? PILL_STYLES.top
+          : PILL_STYLES.official;
   const wrap = document.createElement("span");
   wrap.style.cssText = `display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3));${
     selected ? "transform:scale(1.18);transform-origin:50% 100%;" : ""
@@ -117,9 +129,20 @@ function createScorePill(score: PinScore, selected: boolean, big = false) {
   return wrap;
 }
 
+/** 같은 위치에 겹친 매장 수 배지 ("+2") — 핀 그림의 오른쪽 위 */
+function appendGroupBadge(target: HTMLElement, extra: number) {
+  target.style.position = "relative";
+  const badge = document.createElement("span");
+  badge.textContent = `+${extra}`;
+  badge.style.cssText =
+    "position:absolute;top:-7px;right:-10px;min-width:20px;height:20px;padding:0 5px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1;color:#fff;background:#111827;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);";
+  target.append(badge);
+}
+
 /**
  * 지도 핀 DOM. score 가 있으면 점수 알약 핀, 없으면 기존 물방울 핀.
  * selected 이면 크게 + 위쪽에 상호명 라벨.
+ * groupExtra 가 1 이상이면 같은 위치의 다른 매장 수를 "+N" 배지로 붙인다.
  */
 export function createPinElement(
   kind: PinKind,
@@ -128,12 +151,15 @@ export function createPinElement(
   onClick: () => void,
   score?: PinScore,
   variant: PinVariant = "normal",
+  groupExtra = 0,
 ) {
   const el = document.createElement("button");
   el.type = "button";
   el.setAttribute(
     "aria-label",
-    score ? `${name} ${score.kind === "mine" ? "내 별점" : "별점"} ${score.rating.toFixed(1)}` : name,
+    score
+      ? `${name} ${score.kind === "mine" ? "내 별점" : score.kind === "reference" ? "참고 별점" : "별점"} ${score.rating.toFixed(1)}`
+      : name,
   );
   el.className = "flex flex-col items-center";
   el.onclick = (e) => {
@@ -150,19 +176,10 @@ export function createPinElement(
     el.append(label);
   }
 
-  // 줌 레벨 4 의 나머지 매장: 작은 점 (overlay yAnchor 0.5 로 좌표 중심에 놓는다)
-  if (variant === "dot" && !selected) {
-    el.style.padding = "8px"; // 보이는 점은 작아도 누르는 범위는 넉넉하게
-    const dot = document.createElement("span");
-    dot.style.cssText = `display:block;width:12px;height:12px;border-radius:9999px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.35);background:${
-      kind === "general" ? "#fdba74" : BRAND
-    };`;
-    el.append(dot);
-    return el;
-  }
-
   if (score) {
-    el.append(createScorePill(score, selected, variant === "featured" && !selected));
+    const pill = createScorePill(score, selected, variant === "featured" && !selected);
+    if (groupExtra > 0) appendGroupBadge(pill, groupExtra);
+    el.append(pill);
     return el;
   }
 
@@ -176,6 +193,7 @@ export function createPinElement(
       fill="${style.fill}" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>
     ${GLYPHS[style.glyph]}
   </svg>`;
+  if (groupExtra > 0) appendGroupBadge(pin, groupExtra);
   el.append(pin);
   return el;
 }

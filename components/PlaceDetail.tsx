@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, PenLine, Sparkles, Star } from "lucide-react";
+import { ArrowLeft, Bookmark, PenLine, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import {
@@ -19,6 +19,7 @@ import PlaceHomeTab from "@/components/place/PlaceHomeTab";
 import PlaceMenuTab from "@/components/place/PlaceMenuTab";
 import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import PlaceRatingSummary from "@/components/PlaceRatingSummary";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 /** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
@@ -52,6 +53,9 @@ export default function PlaceDetail({ id }: { id: string }) {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
+  /** 내 리뷰를 삭제하면 올려서 별점 통계·리뷰 수·사진을 다시 불러온다 */
+  const [reloadKey, setReloadKey] = useState(0);
+  const onReviewDeleted = useCallback(() => setReloadKey((k) => k + 1), []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -117,7 +121,7 @@ export default function PlaceDetail({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
   // 리뷰에서 계산하는 값들
   const recommendCounts = useMemo(() => countRecommendations(rows), [rows]);
@@ -239,23 +243,8 @@ export default function PlaceDetail({ id }: { id: string }) {
           <section className="px-5 pb-5 pt-5">
             <p className="text-sm font-medium text-orange-500">{place.category}</p>
             <h2 className="mt-0.5 text-2xl font-bold leading-snug">{place.name}</h2>
-            <div className="mt-3 flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
-              {stats === null ? (
-                <p className="text-sm text-gray-400">불러오는 중…</p>
-              ) : stats.avg_rating !== null ? (
-                <>
-                  <Star size={24} className="fill-orange-500 text-orange-500" />
-                  <span className="text-3xl font-bold">{Number(stats.avg_rating).toFixed(1)}</span>
-                  <span className="text-sm text-gray-500">{stats.reviewer_count}명 평가</span>
-                </>
-              ) : (
-                <>
-                  <span className="shrink-0 rounded-full bg-white px-3 py-1 text-sm font-semibold text-orange-600">평가 중</span>
-                  <span className="text-xs leading-snug text-gray-500">
-                    {stats.reviewer_count}명 기록 · 3명 이상 기록하면 별점이 공개돼요
-                  </span>
-                </>
-              )}
+            <div className="mt-3">
+              <PlaceRatingSummary stats={stats} large />
             </div>
             {fiveStarCount > 0 && (
               <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white">
@@ -311,6 +300,7 @@ export default function PlaceDetail({ id }: { id: string }) {
                 onCopy={copyAddress}
                 onTab={selectTab}
                 onRequireLogin={setLoginPrompt}
+                onReviewDeleted={onReviewDeleted}
               />
             )}
             {tab === "menu" && (
@@ -326,7 +316,13 @@ export default function PlaceDetail({ id }: { id: string }) {
             )}
             {tab === "review" && (
               <div className="px-5 pb-8 pt-5">
-                <PlaceReviews placeId={place.id} limit={50} sortable onRequireLogin={setLoginPrompt} />
+                <PlaceReviews
+                  placeId={place.id}
+                  limit={50}
+                  sortable
+                  onRequireLogin={setLoginPrompt}
+                  onReviewDeleted={onReviewDeleted}
+                />
               </div>
             )}
             {tab === "photo" && <PlacePhotoTab photos={photos} />}

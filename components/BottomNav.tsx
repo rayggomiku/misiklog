@@ -28,7 +28,9 @@ export default function BottomNav() {
     >
       <ul className="grid h-16 grid-cols-4 px-1.5">
         {tabs.map(({ href, label, icon: Icon }) => {
-          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          // 설정 화면은 마이페이지에서 들어가므로 '마이' 탭으로 표시
+          const active =
+            href === "/" ? pathname === "/" : pathname.startsWith(href) || (href === "/mypage" && pathname.startsWith("/settings"));
           return (
             <li key={href} className="flex items-center justify-center">
               <Link

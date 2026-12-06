@@ -6,11 +6,15 @@ import { createClient } from "@/lib/supabase/client";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { userTag } from "@/lib/nickname";
 import { fetchFollowingIds, fetchReviewLikes, setFollow, setReviewLike } from "@/lib/social";
+import { deleteMyReview } from "@/lib/reviews";
 import FollowButton from "@/components/FollowButton";
 import { UserAvatar } from "@/components/UserListItem";
+import Link from "next/link";
+import { profileHref } from "@/lib/profileLink";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import EquippedBadge from "@/components/EquippedBadge";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
+import ReportSheet from "@/components/ReportSheet";
 
 type Review = {
   id: string;
@@ -66,6 +70,8 @@ function recommendScore(r: Review, likes: number) {
  * 로그인이 필요한 동작은 onRequireLogin(안내 문구) 으로 부모가 팝업을 띄운다.
  * preview: 상세 페이지 [홈] 탭의 최신 리뷰 미리보기 (제목·친구 필터 없이 최신순)
  * sortable: [추천순 | 최신순] 토글 표시 (기본 추천순) — 상세 페이지 [리뷰] 탭
+ * 다른 사람 리뷰에는 [신고] (사유 선택 시트, 같은 리뷰는 한 번만)
+ * 내 리뷰에는 [삭제] (확인 후 DB 리뷰 + 첨부 사진 삭제) → onReviewDeleted 로 부모가 별점·지도 핀을 갱신
  */
 export default function PlaceReviews({
   placeId,
@@ -73,12 +79,15 @@ export default function PlaceReviews({
   preview = false,
   sortable = false,
   onRequireLogin,
+  onReviewDeleted,
 }: {
   placeId: string;
   limit?: number;
   preview?: boolean;
   sortable?: boolean;
   onRequireLogin: (message: string) => void;
+  /** 내 리뷰를 삭제한 뒤 (별점 통계·지도 핀 갱신용) */
+  onReviewDeleted?: () => void;
 }) {
   const [sortMode, setSortMode] = useState<SortMode>("recommended");
   /** 추천순 정렬에 쓰는 좋아요 수 — 처음 불러온 값으로 고정 (좋아요를 눌러도 목록이 갑자기 튀지 않게) */
@@ -99,6 +108,12 @@ export default function PlaceReviews({
   const [likeBusy, setLikeBusy] = useState<Set<string>>(new Set());
   const [friendsOnly, setFriendsOnly] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 삭제 확인 팝업을 띄운 내 리뷰 */
+  const [confirmDelete, setConfirmDelete] = useState<Review | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  /** 신고 시트를 연 리뷰 · 내가 이미 신고한 리뷰 id */
+  const [reportTarget, setReportTarget] = useState<Review | null>(null);
+  const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -155,6 +170,17 @@ export default function PlaceReviews({
           setLikedIds(mine);
         })
         .catch((error) => console.error("[PlaceReviews] review_likes 조회 실패", error));
+
+      // 내가 이미 신고한 리뷰 (reports.sql 실행 전이면 조용히 넘어간다)
+      if (me) {
+        supabase
+          .from("reports")
+          .select("target_id")
+          .eq("reporter_id", me)
+          .eq("target_type", "review")
+          .in("target_id", list.map((r) => r.id))
+          .then(({ data }) => !cancelled && data && setReportedIds(new Set(data.map((row) => row.target_id))));
+      }
 
       // 이 작성자들 중 내가 팔로우한 사람 = 친구
       if (me) {
@@ -217,6 +243,29 @@ export default function PlaceReviews({
       bump(like ? -1 : 1);
       showNotice("좋아요를 반영하지 못했어요. 다시 시도해 주세요.");
     }
+  };
+
+  /** 내 리뷰 삭제 (DB 리뷰 + Storage 사진) → 목록에서 바로 빼고 부모에 알림 */
+  const removeReview = async (review: Review) => {
+    if (!myId || review.user_id !== myId || deleteBusy) return;
+    setDeleteBusy(true);
+    const error = await deleteMyReview(createClient(), myId, review);
+    setDeleteBusy(false);
+    if (error) return showNotice("삭제하지 못했어요. 다시 시도해 주세요.");
+    setConfirmDelete(null);
+    setReviews((list) => list?.filter((x) => x.id !== review.id) ?? list);
+    setAuthorReviewCounts((m) =>
+      m.has(review.user_id) ? new Map(m).set(review.user_id, Math.max(0, m.get(review.user_id)! - 1)) : m,
+    );
+    showNotice("기록을 삭제했어요");
+    onReviewDeleted?.();
+  };
+
+  /** 신고 시트 열기 (로그인 필요) */
+  const openReport = (review: Review) => {
+    if (myId === undefined) return;
+    if (myId === null) return onRequireLogin("리뷰를 신고하려면 로그인해 주세요.");
+    setReportTarget(review);
   };
 
   // 친구 리뷰를 위로 → (추천순이면) 추천 점수 높은 순 → 원래 순서(최신 방문순), 토글 시 친구 리뷰만
@@ -301,12 +350,22 @@ export default function PlaceReviews({
                 key={r.id}
                 className={isFriend ? "-mx-3 my-1 rounded-2xl border-transparent bg-orange-50/70 px-3 py-3" : "py-3"}
               >
-                <div className="flex items-center gap-2.5">
-                  <UserAvatar url={r.user?.avatar_url} size={36} />
+                {/* 닉네임이 길어 두 줄이 돼도 사진·오른쪽 버튼은 위쪽에 고정 (items-start) */}
+                <div className="flex items-start gap-2.5">
+                  {/* 사진·닉네임을 누르면 그 사람 프로필 (내 기록이면 마이페이지) */}
+                  <Link href={profileHref(r.user_id, myId)} aria-label={`${r.user?.nickname ?? "작성자"} 프로필`} className="shrink-0 rounded-full active:opacity-70">
+                    <UserAvatar url={r.user?.avatar_url} size={36} />
+                  </Link>
                   {/* 작성자: 닉네임 + 식별 태그(동명이인 구분) + 팔로잉 배지 / 활동 통계 */}
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1">
-                      <span className="truncate text-sm font-medium">{r.user?.nickname ?? "알 수 없음"}</span>
+                    {/* 닉네임은 자르지 않고 전체 표시 — 배지들과 함께 줄바꿈 (flex-wrap · break-all) */}
+                    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                      <Link
+                        href={profileHref(r.user_id, myId)}
+                        className="min-w-0 break-all text-sm font-medium leading-snug active:opacity-70"
+                      >
+                        {r.user?.nickname ?? "알 수 없음"}
+                      </Link>
                       <SpoonGradeBadge level={r.user?.reviewer_level} size="sm" />
                       <EquippedBadge value={r.user?.equipped_badge} size="sm" />
                       <span className="shrink-0 text-[11px] text-gray-400">{userTag(r.user_id)}</span>
@@ -320,12 +379,33 @@ export default function PlaceReviews({
                           내 기록
                         </span>
                       )}
-                    </p>
+                    </div>
                     <p className="text-xs text-gray-400">
                       {authorReviewCounts.has(r.user_id) ? `리뷰 ${authorReviewCounts.get(r.user_id)}개` : " "}
                     </p>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end">
+                  <div className="flex shrink-0 flex-col items-end self-start">
+                    {/* 내 리뷰에만: 오른쪽 위 [삭제] */}
+                    {isMine && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(r)}
+                        className="-mr-2 -mt-1 mb-0.5 h-8 rounded-lg px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 active:text-red-500"
+                      >
+                        삭제
+                      </button>
+                    )}
+                    {/* 다른 사람 리뷰에만: 오른쪽 위 [신고] */}
+                    {!isMine && (
+                      <button
+                        type="button"
+                        onClick={() => openReport(r)}
+                        disabled={reportedIds.has(r.id)}
+                        className="-mr-2 -mt-1 mb-0.5 h-8 rounded-lg px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 disabled:text-gray-300"
+                      >
+                        {reportedIds.has(r.id) ? "신고함" : "신고"}
+                      </button>
+                    )}
                     <span className="flex items-center gap-0.5 text-sm font-semibold text-orange-500">
                       <Star size={13} className="fill-orange-500" />
                       {Number(r.rating).toFixed(1)}
@@ -388,6 +468,54 @@ export default function PlaceReviews({
             );
           })}
         </ul>
+      )}
+
+      {reportTarget && myId && (
+        <ReportSheet
+          reviewId={reportTarget.id}
+          myId={myId}
+          onClose={() => setReportTarget(null)}
+          onReported={(message) => {
+            setReportedIds((s) => withItem(s, reportTarget.id, true));
+            setReportTarget(null);
+            showNotice(message);
+          }}
+        />
+      )}
+
+      {/* 내 리뷰 삭제 확인 */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-[80] mx-auto flex max-w-[430px] items-center justify-center bg-black/40 px-8"
+          role="dialog"
+          aria-modal
+          aria-label="기록 삭제"
+        >
+          <div className="w-full max-w-[340px] rounded-2xl bg-white p-6">
+            <h2 className="text-lg font-bold">이 기록을 삭제할까요?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-500">
+              {confirmDelete.photo_url ? "첨부한 사진도 함께 삭제되며" : "삭제하면"} 되돌릴 수 없어요.
+            </p>
+            <div className="mt-6 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                disabled={deleteBusy}
+                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => removeReview(confirmDelete)}
+                disabled={deleteBusy}
+                className="h-12 flex-1 rounded-xl bg-red-500 text-sm font-semibold text-white active:bg-red-600 disabled:opacity-60"
+              >
+                {deleteBusy ? "삭제 중…" : "삭제하기"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 팔로우·좋아요 실패 안내 (시트·페이지 어디서든 보이도록 화면 기준) */}

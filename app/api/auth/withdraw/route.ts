@@ -4,8 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * 회원탈퇴: 로그인한 본인 계정을 즉시 삭제한다.
- * auth.users 삭제 → public.users / reviews / bookmarks 는 cascade 로 함께 삭제,
- * 본인이 등록한 places 는 created_by 만 null 이 된다.
+ * auth.users 삭제 → public.users / reviews / bookmarks / follows / review_likes / reports 등은 cascade 로 함께 삭제,
+ * 여러 사람이 함께 쓰는 places · place_menus · place_menu_photos 는 작성자 칸만 null 이 된다 ('탈퇴한 회원 제보').
  */
 export async function POST() {
   const supabase = await createClient();
@@ -18,10 +18,14 @@ export async function POST() {
 
   const admin = createAdminClient();
 
-  // 리뷰 사진(review-photos/{user_id}/...) 정리 — 실패해도 탈퇴는 진행
-  const { data: files } = await admin.storage.from("review-photos").list(user.id, { limit: 1000 });
-  if (files?.length) {
-    await admin.storage.from("review-photos").remove(files.map((f) => `${user.id}/${f.name}`));
+  // 개인 사진 정리 — 실패해도 탈퇴는 진행
+  //  · {user_id}/*.jpg 리뷰 사진 · avatars/ 프로필 사진 · hall-of-fame/ 명예의 전당 사진 → 삭제
+  //  · places/ (직접 등록한 가게 사진) · menus/ (메뉴판 사진 제보) → 다른 회원도 보는 정보라 남긴다
+  for (const folder of [user.id, `${user.id}/avatars`, `${user.id}/hall-of-fame`]) {
+    const { data: files } = await admin.storage.from("review-photos").list(folder, { limit: 1000 });
+    // 폴더 항목(id 없음)은 빼고 파일만
+    const paths = (files ?? []).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
+    if (paths.length) await admin.storage.from("review-photos").remove(paths);
   }
 
   const { error } = await admin.auth.admin.deleteUser(user.id);

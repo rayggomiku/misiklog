@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpDown, Check, ChevronLeft, Heart, Star } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { isOfficial } from "@/lib/ratingTier";
 import { fetchReviewLikes } from "@/lib/social";
 import { formatVisitDate } from "@/lib/visitDate";
 import type { MyReview } from "@/components/mypage/MyReviewList";
@@ -33,13 +34,17 @@ export async function fetchMyLikeCounts(supabase: SupabaseClient, reviewIds: str
   return counts;
 }
 
-/** 식당별 공식 평균 별점 (place_stats, 평가 중이면 null) */
+/** 식당별 공식 평균 별점 (place_stats, 공식 별점 전(리뷰어 3명 미만)이면 null = 평가 중) */
 async function fetchPlaceAverages(supabase: SupabaseClient, placeIds: string[]) {
   const averages = new Map<string, number | null>();
   for (const ids of chunks(placeIds)) {
-    const { data, error } = await supabase.from("place_stats").select("place_id, avg_rating").in("place_id", ids);
+    const { data, error } = await supabase
+      .from("place_stats")
+      .select("place_id, reviewer_count, avg_rating")
+      .in("place_id", ids);
     if (error) throw error;
-    (data ?? []).forEach((row) => averages.set(row.place_id, row.avg_rating === null ? null : Number(row.avg_rating)));
+    // 참고 별점(1~2명)은 '식당 평균'으로 쓰지 않는다
+    (data ?? []).forEach((row) => averages.set(row.place_id, isOfficial(row) ? Number(row.avg_rating) : null));
   }
   return averages;
 }

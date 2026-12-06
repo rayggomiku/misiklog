@@ -28,7 +28,7 @@ export function MenuRow({ menu, recommendCount }: { menu: PlaceMenu; recommendCo
   );
 }
 
-/** [메뉴] 탭: 유저가 직접 메뉴·가격을 추가하고, 본인 등록 메뉴는 수정·삭제 */
+/** [메뉴] 탭: 로그인한 유저라면 누구나 메뉴·가격을 추가·수정·삭제 (함께 고치는 메뉴판, menus_open_edit.sql) */
 export default function PlaceMenuTab({
   place,
   menus,
@@ -58,15 +58,28 @@ export default function PlaceMenuTab({
     setEditing("new");
   }
 
+  function openEdit(menu: PlaceMenu) {
+    if (myId === undefined) return;
+    if (myId === null) return onRequireLogin("메뉴를 고치려면 로그인해 주세요.");
+    setEditing(menu);
+  }
+
+  function askDelete(menu: PlaceMenu) {
+    if (myId === undefined) return;
+    if (myId === null) return onRequireLogin("메뉴를 지우려면 로그인해 주세요.");
+    setConfirmDelete(menu.id);
+  }
+
   async function remove(menu: PlaceMenu) {
     if (!myId) return;
     setDeleting(true);
-    const { error } = await createClient().from("place_menus").delete().eq("id", menu.id).eq("created_by", myId);
+    // 지워진 행을 돌려받아 확인 (권한 정책에 막히면 에러 없이 0행이 된다)
+    const { data, error } = await createClient().from("place_menus").delete().eq("id", menu.id).select("id");
     setDeleting(false);
     setConfirmDelete(null);
-    if (error) {
-      console.error("[PlaceMenuTab] 메뉴 삭제 실패", error);
-      return onToast("삭제하지 못했어요. 다시 시도해 주세요.");
+    if (error || !data?.length) {
+      console.error("[PlaceMenuTab] 메뉴 삭제 실패", error ?? "권한 정책에 막힘 (menus_open_edit.sql 실행 필요)");
+      return onToast(error ? "삭제하지 못했어요. 다시 시도해 주세요." : "이 메뉴를 지울 권한이 없어요. (DB 업데이트 필요)");
     }
     onChange(menus.filter((m) => m.id !== menu.id));
     onToast("메뉴를 삭제했어요");
@@ -124,12 +137,11 @@ export default function PlaceMenuTab({
       ) : (
         <ul className="mt-2 divide-y divide-gray-100">
           {menus.map((m) => {
-            const mine = !!myId && m.created_by === myId;
             return (
               <li key={m.id} className="flex items-start gap-2 py-4">
                 <MenuRow menu={m} recommendCount={recommendCounts.get(normalizeMenuName(m.name)) ?? 0} />
-                {mine &&
-                  (confirmDelete === m.id ? (
+                {/* 수정·삭제: 누구나 (비로그인은 눌렀을 때 로그인 안내) */}
+                {confirmDelete === m.id ? (
                     <div className="flex shrink-0 gap-1">
                       <button
                         type="button"
@@ -151,7 +163,7 @@ export default function PlaceMenuTab({
                     <div className="-mr-2 flex shrink-0">
                       <button
                         type="button"
-                        onClick={() => setEditing(m)}
+                        onClick={() => openEdit(m)}
                         aria-label={`${m.name} 수정`}
                         className="flex h-10 w-10 items-center justify-center rounded-full text-gray-500 active:bg-gray-100"
                       >
@@ -159,14 +171,14 @@ export default function PlaceMenuTab({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmDelete(m.id)}
+                        onClick={() => askDelete(m)}
                         aria-label={`${m.name} 삭제`}
                         className="flex h-10 w-10 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
                       >
                         <Trash2 size={16} />
                       </button>
                     </div>
-                  ))}
+                  )}
               </li>
             );
           })}
@@ -174,7 +186,7 @@ export default function PlaceMenuTab({
       )}
       {menus.length > 0 && (
         <p className="mt-2 text-xs leading-relaxed text-gray-400">
-          메뉴와 가격은 스푼마크 유저들이 직접 등록한 정보예요. 실제와 다를 수 있어요.
+          메뉴와 가격은 스푼마크 유저들이 함께 등록·수정하는 정보예요. 틀린 곳이 있으면 직접 고쳐 주세요.
         </p>
       )}
 

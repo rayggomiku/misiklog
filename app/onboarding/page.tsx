@@ -43,13 +43,15 @@ export default function OnboardingPage() {
 
   const allAgreed = agreed.service && agreed.privacy;
   const trimmed = nickname.trim();
-  // 닉네임은 중복 허용 → 형식(2~12자 등)만 확인
+  // 닉네임은 중복 허용 → 형식(2~12자 등) + 금지어·도배만 실시간 확인
   const nicknameError = trimmed === "" ? null : validateNickname(trimmed);
   const nicknameOk = trimmed !== "" && nicknameError === null;
   const canSubmit = allAgreed && nicknameOk && !saving;
 
   async function submit() {
     if (!userId || !canSubmit) return;
+    const invalid = validateNickname(trimmed);
+    if (invalid) return setError(invalid);
     setSaving(true);
     setError(null);
     const { error } = await createClient()

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Coffee,
   CookingPot,
@@ -16,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { HOME_REGIONS, HOME_TABS, NEARBY_TAB, areaHref, categoryHref } from "@/lib/homeRegions";
+import HomeNearby from "@/components/home/HomeNearby";
 
 /** 홈 ③ 카테고리 (places.category 표준 7개 + 전체) */
 const CATEGORY_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
@@ -39,15 +39,17 @@ const AREA_TINTS = [
   "from-[#EDE5FF] to-[#F7F3FF]",
 ];
 
-/** 홈 ②③④: 지역 퀵 탭 · 카테고리 아이콘 · 선택한 지역의 원형 인기 상권 */
+/**
+ * 홈 ②③④: 지역 퀵 탭 · 카테고리 아이콘 · (내 주변) 주변 식당 리스트 / (지역) 원형 인기 상권
+ * 첫 화면 기본 탭은 '내 주변'.
+ */
 export default function HomeExplore() {
-  const router = useRouter();
-  const [regionKey, setRegionKey] = useState("전국");
+  const [regionKey, setRegionKey] = useState(NEARBY_TAB);
+  const nearbyActive = regionKey === NEARBY_TAB;
+  // '내 주변'은 지역이 아니므로 카테고리 링크는 '전국'(= 지도가 내 위치로)과 같게
   const region = HOME_REGIONS.find((r) => r.key === regionKey) ?? HOME_REGIONS[0];
 
   function selectTab(tab: string) {
-    // '내 주변' 은 상권 대신 지도에서 내 위치(GPS)를 보여준다
-    if (tab === NEARBY_TAB) return router.push("/map?locate=1");
     setRegionKey(tab);
   }
 
@@ -102,8 +104,13 @@ export default function HomeExplore() {
         </ul>
       </section>
 
-      {/* ④ 원형 인기 상권 (선택한 지역에 따라 바뀜) */}
-      <section className="pt-7" aria-label={`${region.label} 인기 상권`}>
+      {/* ④-a 내 주변: 위치 기준 세로 리스트 (탭을 바꿔도 위치·목록을 유지하도록 숨기기만 한다) */}
+      <div hidden={!nearbyActive}>
+        <HomeNearby />
+      </div>
+
+      {/* ④-b 원형 인기 상권 (선택한 지역에 따라 바뀜) */}
+      <section hidden={nearbyActive} className="pt-7" aria-label={`${region.label} 인기 상권`}>
         <h2 className="px-5 text-[17px] font-bold text-gray-900">
           {region.key === "전국" ? "요즘 뜨는 상권" : `${region.label} 인기 상권`}
         </h2>

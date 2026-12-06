@@ -21,6 +21,7 @@ export default function PlaceHomeTab({
   onCopy,
   onTab,
   onRequireLogin,
+  onReviewDeleted,
 }: {
   place: Place;
   isUserCreated: boolean;
@@ -32,6 +33,7 @@ export default function PlaceHomeTab({
   onCopy: (text: string) => void;
   onTab: (tab: "menu" | "review") => void;
   onRequireLogin: (message: string) => void;
+  onReviewDeleted?: () => void;
 }) {
   const address = place.road_address ?? place.address;
 
@@ -128,7 +130,13 @@ export default function PlaceHomeTab({
           리뷰 <span className="text-sm font-medium text-gray-400">{reviewCount || ""}</span>
         </h3>
         <div className="mt-1">
-          <PlaceReviews placeId={place.id} limit={3} preview onRequireLogin={onRequireLogin} />
+          <PlaceReviews
+            placeId={place.id}
+            limit={3}
+            preview
+            onRequireLogin={onRequireLogin}
+            onReviewDeleted={onReviewDeleted}
+          />
         </div>
         {reviewCount > 0 && <MoreButton onClick={() => onTab("review")}>리뷰 더보기</MoreButton>}
       </section>

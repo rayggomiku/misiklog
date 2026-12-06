@@ -4,73 +4,66 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bookmark, ChevronRight, PenLine, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import type { Place } from "@/lib/places";
+import { ratingTier } from "@/lib/ratingTier";
+import { fetchBookmarkPlaces, fetchHomeStats, fetchRecentPlaces, type HomeStatsMap } from "@/lib/homeQueries";
 
-const LIMIT = 4;
-
-type Stats = { avg_rating: number | null; reviewer_count: number };
 type ListState =
   | { kind: "loading" }
-  | { kind: "bookmarks"; places: Place[]; stats: Map<string, Stats> }
-  | { kind: "recent"; places: Place[]; stats: Map<string, Stats> };
+  | { kind: "bookmarks"; places: Place[]; stats: HomeStatsMap }
+  | { kind: "recent"; places: Place[]; stats: HomeStatsMap };
 
 /**
  * 홈 ⑤ 하단 리스트.
  * 로그인 + 북마크 있음 → "찜해둔 매장, 다녀오셨나요?" (+ 기록하기)
  * 그 외 → "최근 기록이 올라온 매장"
+ *
+ * initialRecent: 서버가 1분 캐시로 미리 넣어 준 '최근 기록' 목록 (app/page.tsx).
+ * 있으면 바로 그려 두고, 로그인 + 북마크가 있을 때만 브라우저에서 북마크 목록으로 바꾼다.
  */
-export default function HomePlaceList() {
-  const [state, setState] = useState<ListState>({ kind: "loading" });
+export default function HomePlaceList({
+  initialRecent,
+}: {
+  initialRecent?: { places: Place[]; stats: HomeStatsMap } | null;
+}) {
+  const [state, setState] = useState<ListState>(
+    initialRecent ? { kind: "recent", ...initialRecent } : { kind: "loading" },
+  );
 
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
     (async () => {
+      // 기기에 저장된 로그인 정보만 읽는다 (서버 왕복 없음)
       const { data: { session } } = await supabase.auth.getSession();
-      let kind: "bookmarks" | "recent" = "recent";
-      let places: Place[] = [];
 
-      if (session) {
-        const { data, error } = await supabase
-          .from("bookmarks")
-          .select(`place:places(${PLACE_COLUMNS})`)
-          .eq("user_id", session.user.id)
-          .order("created_at", { ascending: false })
-          .limit(LIMIT)
-          .overrideTypes<{ place: Place | null }[], { merge: false }>();
-        if (error) console.error("[HomePlaceList] bookmarks 조회 실패", error);
-        places = (data ?? []).flatMap((r) => (r.place ? [pickPlace(r.place)] : []));
-        if (places.length > 0) kind = "bookmarks";
-      }
+      // 북마크 조회와 (서버 캐시가 없을 때) 최근 기록 조회를 동시에
+      const [bookmarks, recent] = await Promise.all([
+        session
+          ? fetchBookmarkPlaces(supabase, session.user.id).catch((e) => {
+              console.error("[HomePlaceList] bookmarks 조회 실패", e);
+              return [] as Place[];
+            })
+          : Promise.resolve([] as Place[]),
+        initialRecent
+          ? Promise.resolve(null)
+          : fetchRecentPlaces(supabase).catch((e) => {
+              console.error("[HomePlaceList] 최근 리뷰 조회 실패", e);
+              return [] as Place[];
+            }),
+      ]);
 
-      if (kind === "recent") {
-        // 최근 리뷰를 넉넉히 받아 매장 기준으로 중복을 빼고 앞에서 LIMIT 개
-        const { data, error } = await supabase
-          .from("reviews")
-          .select(`place_id, place:places(${PLACE_COLUMNS})`)
-          .order("created_at", { ascending: false })
-          .limit(30)
-          .overrideTypes<{ place_id: string; place: Place | null }[], { merge: false }>();
-        if (error) console.error("[HomePlaceList] 최근 리뷰 조회 실패", error);
-        const seen = new Map<string, Place>();
-        (data ?? []).forEach((r) => r.place && !seen.has(r.place.id) && seen.set(r.place.id, pickPlace(r.place)));
-        places = [...seen.values()].slice(0, LIMIT);
-      }
-
-      const stats = new Map<string, Stats>();
-      if (places.length > 0) {
-        const { data } = await supabase
-          .from("place_stats")
-          .select("place_id, reviewer_count, avg_rating")
-          .in("place_id", places.map((p) => p.id));
-        (data ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
-      }
+      // 북마크가 없고 서버가 준 목록이 있으면 그대로 둔다
+      if (bookmarks.length === 0 && !recent) return;
+      const kind = bookmarks.length > 0 ? "bookmarks" : "recent";
+      const places = kind === "bookmarks" ? bookmarks : (recent ?? []);
+      const stats = await fetchHomeStats(supabase, places.map((p) => p.id)).catch(() => ({}) as HomeStatsMap);
       if (!cancelled) setState({ kind, places, stats });
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialRecent]);
 
   const bookmarks = state.kind === "bookmarks";
   return (
@@ -95,7 +88,7 @@ export default function HomePlaceList() {
       ) : (
         <ul className="mt-1 divide-y divide-gray-100">
           {state.places.map((p) => {
-            const s = state.stats.get(p.id);
+            const s = state.stats[p.id];
             return (
               <li key={p.id} className="flex items-center gap-3 py-3">
                 <Link href={`/places/${p.id}`} className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70">
@@ -107,8 +100,13 @@ export default function HomePlaceList() {
                     <span className="mt-0.5 block truncate text-xs text-gray-400">
                       {p.category}
                       {" · "}
-                      {s?.avg_rating != null ? (
-                        <span className="font-semibold text-orange-500">★ {Number(s.avg_rating).toFixed(1)}</span>
+                      {ratingTier(s) === "official" ? (
+                        <span className="font-semibold text-orange-500">★ {Number(s!.avg_rating).toFixed(1)}</span>
+                      ) : ratingTier(s) === "reference" ? (
+                        // 참고 별점 (1~2명): 연한 회색
+                        <span className="font-medium text-gray-400" title="참고 별점">
+                          ☆ {Number(s!.avg_rating).toFixed(1)}
+                        </span>
                       ) : (
                         "평가 중"
                       )}

@@ -187,6 +187,7 @@ export default function FollowSheet({
                   following={followingIds.has(u.id)}
                   followBusy={busy.has(u.id)}
                   onToggleFollow={() => toggle(u)}
+                  onOpenProfile={onClose}
                 />
               </li>
             ))}

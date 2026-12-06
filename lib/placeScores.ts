@@ -4,10 +4,11 @@ import { OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
  * 지도 핀 점수 계산 — place_stats 뷰(supabase/spoon_grade.sql)와 완전히 같은 규칙을 브라우저에서 계산.
- * 뷰 전체를 조회하면 느리므로, 화면에 보일 매장 id(최대 50개)의 리뷰 + 작성자 trust_weight 만 가져온다.
+ * 뷰 전체를 조회하면 느리므로, 화면 영역 안 매장의 리뷰(fetchBoxScores) 또는
+ * 매장 id(최대 50개)의 리뷰(fetchPinScores) + 작성자 trust_weight 만 가져온다.
  *  - 유저마다 그 매장 최신 리뷰 1개만 반영 (visited_at → created_at 순으로 최신)
  *  - 서로 다른 리뷰어 3명 이상이면 공식 별점 = 가중 평균 (lib/spoonGrade.ts weightedAverage)
- *  - 공식 별점 전이면, 로그인 유저가 남긴 최신 별점을 '내 별점'으로
+ *  - 1~2명이면: 로그인 유저가 남긴 곳은 '내 별점', 아니면 같은 식의 '참고 별점'(연한 회색 핀)
  */
 
 export { OFFICIAL_MIN_REVIEWERS };
@@ -44,13 +45,18 @@ export function computePinScores(rows: ReviewRow[], myId: string | null) {
 
   const scores = new Map<string, PinScore>();
   for (const [placeId, byUser] of latest) {
-    const official = weightedAverage(
+    // 1명 이상이면 같은 가중 평균 식으로 계산 (3명 이상 = 공식 / 1~2명 = 참고)
+    const average = weightedAverage(
       [...byUser.values()].map((r) => ({ rating: Number(r.rating), weight: r.user?.trust_weight ?? null })),
+      1,
     );
-    if (official !== null) {
-      scores.set(placeId, { kind: "official", rating: official, reviewers: byUser.size });
+    if (average === null) continue;
+    if (byUser.size >= OFFICIAL_MIN_REVIEWERS) {
+      scores.set(placeId, { kind: "official", rating: average, reviewers: byUser.size });
     } else if (myId && byUser.has(myId)) {
       scores.set(placeId, { kind: "mine", rating: Number(byUser.get(myId)!.rating) });
+    } else {
+      scores.set(placeId, { kind: "reference", rating: average, reviewers: byUser.size });
     }
   }
   return scores;
@@ -77,6 +83,53 @@ export async function fetchPinScores(supabase: SupabaseClient, placeIds: string[
     if (res.error) {
       console.error("[placeScores] reviews 조회 실패", res.error);
       return new Map<string, PinScore>();
+    }
+    const page = (res.data ?? []) as unknown as ReviewRow[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+  return computePinScores(rows, myId);
+}
+
+export type ScoreBox = { minLat: number; maxLat: number; minLng: number; maxLng: number };
+
+/** 화면 영역 조회용: 매장 위치·카테고리로 거른다 (places!inner → 조건에 맞는 매장의 리뷰만) */
+const BOX_COLUMNS = (base: string) => `${base}, place:places!inner(lat, lng, category)`;
+
+/**
+ * 화면 영역(box) 안 모든 매장의 핀 점수 — 줌 레벨 1~4 처럼 영역이 좁을 때 쓴다.
+ * 리뷰에 매장 좌표 조건을 걸어 '리뷰가 있는 매장'만 가져오므로, 중심 50곳 제한 없이
+ * 화면 전체에서 공식 별점 상위 매장을 고를 수 있다. 실패하면 null (호출한 쪽이 기존 방식으로).
+ */
+export async function fetchBoxScores(
+  supabase: SupabaseClient,
+  box: ScoreBox,
+  category: string | null,
+  myId: string | null,
+): Promise<Map<string, PinScore> | null> {
+  let columns = BOX_COLUMNS(WITH_WEIGHT);
+  const query = (from: number) => {
+    let q = supabase
+      .from("reviews")
+      .select(columns)
+      .gte("place.lat", box.minLat)
+      .lte("place.lat", box.maxLat)
+      .gte("place.lng", box.minLng)
+      .lte("place.lng", box.maxLng);
+    if (category) q = q.eq("place.category", category);
+    return q.order("id").range(from, from + PAGE - 1);
+  };
+
+  const rows: ReviewRow[] = [];
+  for (let from = 0; from < MAX_ROWS; from += PAGE) {
+    let res = await query(from);
+    if (res.error && columns === BOX_COLUMNS(WITH_WEIGHT) && res.error.message?.includes("trust_weight")) {
+      columns = BOX_COLUMNS(BASE_COLUMNS);
+      res = await query(from);
+    }
+    if (res.error) {
+      console.error("[placeScores] 영역 리뷰 조회 실패", res.error);
+      return null;
     }
     const page = (res.data ?? []) as unknown as ReviewRow[];
     rows.push(...page);

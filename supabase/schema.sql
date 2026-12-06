@@ -204,8 +204,8 @@ create unique index if not exists place_menus_place_name_key
 
 alter table public.place_menus enable row level security;
 
--- 권한: 조회는 누구나, 추가는 로그인 유저(created_by 는 본인 또는 null), 수정·삭제는 본인이 등록한 메뉴만
--- (남의 메뉴 가격을 고치게 하면 이름까지 바꿀 수 있어 안전하지 않으므로 '본인 수정만' 정책을 쓴다)
+-- 권한: 조회는 누구나, 추가는 로그인 유저(created_by 는 본인 또는 null), 수정·삭제도 로그인 유저 누구나
+-- (함께 고치는 메뉴판. 처음 등록한 사람·시각은 menus_open_edit.sql 의 트리거가 고정)
 drop policy if exists "누구나 메뉴 조회 가능" on public.place_menus;
 drop policy if exists "로그인 유저 메뉴 추가 가능" on public.place_menus;
 drop policy if exists "본인 메뉴만 수정 가능" on public.place_menus;
@@ -213,9 +213,13 @@ drop policy if exists "본인 메뉴만 삭제 가능" on public.place_menus;
 create policy "누구나 메뉴 조회 가능" on public.place_menus for select using (true);
 create policy "로그인 유저 메뉴 추가 가능" on public.place_menus for insert
   with check (auth.role() = 'authenticated' and (created_by is null or created_by = auth.uid()));
-create policy "본인 메뉴만 수정 가능" on public.place_menus for update
-  using (auth.uid() = created_by) with check (auth.uid() = created_by);
-create policy "본인 메뉴만 삭제 가능" on public.place_menus for delete using (auth.uid() = created_by);
+-- 수정·삭제: 로그인 유저 누구나 (처음 등록한 사람은 트리거로 고정 — menus_open_edit.sql)
+drop policy if exists "로그인 유저 누구나 메뉴 수정 가능" on public.place_menus;
+drop policy if exists "로그인 유저 누구나 메뉴 삭제 가능" on public.place_menus;
+create policy "로그인 유저 누구나 메뉴 수정 가능" on public.place_menus for update
+  using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
+create policy "로그인 유저 누구나 메뉴 삭제 가능" on public.place_menus for delete
+  using (auth.role() = 'authenticated');
 
 grant select on public.place_menus to anon;
 grant select, insert, update, delete on public.place_menus to authenticated, service_role;

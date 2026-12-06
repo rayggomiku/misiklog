@@ -2,8 +2,10 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, Star } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import RatingBadge from "@/components/RatingBadge";
 import { shortAddress, type PlaceBarItem } from "@/lib/placeSearch";
+import { formatDistance } from "@/lib/places";
 
 /** 카테고리 배지 색 (홈 카테고리 아이콘과 같은 톤) */
 const BADGE_COLORS: Record<string, string> = {
@@ -30,10 +32,12 @@ type Props = {
   showRating?: boolean;
   /** 강조할 바 (예: 이미 평가한 매장) */
   isHighlighted?: (item: PlaceBarItem) => boolean;
+  /** 주소 줄 앞에 거리("320m") 표시 — item.distance 가 있을 때 */
+  showDistance?: boolean;
 };
 
 /**
- * 바(Bar) 형식 매장 리스트: 상호명 · 카테고리 배지 · 주소 요약 · 공식 별점(또는 평가 중).
+ * 바(Bar) 형식 매장 리스트: 상호명 · 카테고리 배지 · 주소 요약 · 별점(공식 / 참고 / 평가 중).
  * 검색 화면(/search)과 빠른 별점 화면(QuickRateOnboarding)에서 함께 쓴다.
  */
 export default function PlaceBarList({
@@ -44,6 +48,7 @@ export default function PlaceBarList({
   renderFooter,
   showRating = true,
   isHighlighted,
+  showDistance = false,
 }: Props) {
   return (
     <ul className="space-y-2">
@@ -64,7 +69,14 @@ export default function PlaceBarList({
                   {p.category}
                 </span>
               </span>
-              {area && <span className="mt-0.5 block truncate text-xs text-gray-400">{area}</span>}
+              {showDistance && p.distance !== undefined ? (
+                <span className="mt-0.5 block truncate text-xs text-gray-400">
+                  <span className="font-semibold text-gray-600">{formatDistance(p.distance)}</span>
+                  {area && ` · ${area}`}
+                </span>
+              ) : (
+                area && <span className="mt-0.5 block truncate text-xs text-gray-400">{area}</span>
+              )}
             </span>
             {!renderAction && showRating && <Rating item={p} />}
             {!renderAction && href && <ChevronRight size={16} className="shrink-0 text-gray-300" />}
@@ -102,13 +114,7 @@ export default function PlaceBarList({
   );
 }
 
+/** 공식 별점(진한 오렌지) · 참고 별점(연한 회색) · 평가 중 */
 function Rating({ item }: { item: PlaceBarItem }) {
-  return item.avg_rating !== null ? (
-    <span className="flex shrink-0 items-center gap-0.5 text-sm font-bold text-orange-500">
-      <Star size={13} className="fill-orange-500" />
-      {Number(item.avg_rating).toFixed(1)}
-    </span>
-  ) : (
-    <span className="shrink-0 text-xs text-gray-400">평가 중</span>
-  );
+  return <RatingBadge stats={item} />;
 }

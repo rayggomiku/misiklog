@@ -1,11 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { checkNicknameContent } from "@/lib/nicknameFilter";
 
 export const NICKNAME_RULE = "2~12자, 한글·영문·숫자·밑줄(_)만 사용할 수 있어요.";
 const NICKNAME_PATTERN = /^[가-힣a-zA-Z0-9_]{2,12}$/;
 
-/** 형식이 맞지 않으면 에러 문구, 맞으면 null */
+/** 형식이 맞지 않거나 금지어·도배가 있으면 에러 문구, 괜찮으면 null */
 export function validateNickname(nickname: string): string | null {
-  return NICKNAME_PATTERN.test(nickname) ? null : NICKNAME_RULE;
+  if (!NICKNAME_PATTERN.test(nickname)) return NICKNAME_RULE;
+  return checkNicknameContent(nickname);
 }
 
 /** 미식가_xxxx 형태의 랜덤 닉네임 */

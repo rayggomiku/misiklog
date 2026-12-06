@@ -1,28 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LocateFixed, Plus, Search, Star, X } from "lucide-react";
+import { ChevronRight, LocateFixed, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES, type Category } from "@/lib/categories";
-import { createPinElement, pickFeaturedIds, pinZIndex, type PinKind, type PinScore, type PinVariant } from "@/lib/mapPin";
-import { fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
+import {
+  TOP_PIN_COUNT,
+  createPinElement,
+  pickFeaturedIds,
+  pinZIndex,
+  type PinKind,
+  type PinScore,
+  type PinVariant,
+} from "@/lib/mapPin";
+import { fetchBoxScores, fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
 import AddPlacePanel, { type NewPlaceInput } from "@/components/AddPlacePanel";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import RatingBadge from "@/components/RatingBadge";
+import { compareRating, type RatingStats } from "@/lib/ratingTier";
 
 type MapPlace = Place & { kind: PinKind };
 type Filter = "전체" | Category;
 type Mode = "records" | "all";
 type Box = { minLat: number; maxLat: number; minLng: number; maxLng: number };
+/** 검색으로 골라 지도에 고정해 둔 매장 (X 를 누르거나 다른 매장을 고를 때만 해제) */
+type Pinned = { place: Place; stats: RatingStats };
 
 const SEOUL_CITY_HALL = { lat: 37.5666, lng: 126.9784 };
 const DEFAULT_LEVEL = 4;
 /** '주변 전체 매장'은 이 줌 레벨 이하(가까이 볼 때)에서만 핀을 보여준다 */
 const ALL_MODE_MAX_LEVEL = 4;
-/** 이 줌 레벨에서만 상위 10곳 강조 핀 + 나머지 점 핀 */
-const FEATURED_LEVEL = 4;
+/** 이 거리(m) 안에 있는 매장들은 핀 하나로 묶고 "+N" 배지 */
+const GROUP_RADIUS_M = 5;
 /** '주변 전체 매장'에서 지도 중심에 가까운 순으로 보여줄 핀 개수 */
 const NEAREST_COUNT = 50;
 /** 한 번 조회할 때 가져오는 최대 행 수 */
@@ -39,15 +51,20 @@ type SearchResult = Place & { distance: number; avg_rating: number | null; revie
 
 const bandOf = (m: number) => DISTANCE_BANDS.findIndex((limit) => m <= limit);
 
-/** 정렬: ① 거리 구간(가까운 구간 먼저) ② 공식 별점(3명 이상) 높은 순 ③ 거리 */
+/** 정렬: ① 거리 구간(가까운 구간 먼저) ② 공식 별점(3명 이상) → 참고 별점(1~2명) → 평가 중, 각각 높은 순 ③ 거리 */
 function compareSearchResults(a: SearchResult, b: SearchResult) {
   const band = bandOf(a.distance) - bandOf(b.distance);
   if (band !== 0) return band;
-  const ra = a.avg_rating === null ? -1 : Number(a.avg_rating);
-  const rb = b.avg_rating === null ? -1 : Number(b.avg_rating);
-  if (ra !== rb) return rb - ra;
-  return a.distance - b.distance;
+  return compareRating(a, b) || a.distance - b.distance;
 }
+
+/** 지도 핀 점수 → 별점 배지용 값 (공식·참고만. '내 별점'은 따로 표시) */
+const statsOfScore = (s: PinScore | undefined): RatingStats =>
+  s?.kind === "official"
+    ? { avg_rating: s.rating, reviewer_count: s.reviewers ?? 3 }
+    : s?.kind === "reference"
+      ? { avg_rating: s.rating, reviewer_count: s.reviewers }
+      : null;
 
 /** ilike 검색어의 특수문자(%, _) 이스케이프 */
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -55,9 +72,9 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const inBox = (p: Place, b: Box) => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng;
 
 /** 지도 중심에서 가까운 순으로 n개 (경도는 위도에 따라 거리 보정) */
-function nearest(places: Place[], center: { lat: number; lng: number }, n: number) {
+function nearest<T extends Place>(places: T[], center: { lat: number; lng: number }, n: number): T[] {
   const k = Math.cos((center.lat * Math.PI) / 180);
-  const dist = (p: Place) => (p.lat - center.lat) ** 2 + ((p.lng - center.lng) * k) ** 2;
+  const dist = (p: T) => (p.lat - center.lat) ** 2 + ((p.lng - center.lng) * k) ** 2;
   return [...places].sort((a, b) => dist(a) - dist(b)).slice(0, n);
 }
 
@@ -68,7 +85,8 @@ export default function MapView() {
   const overlaysRef = useRef<KakaoCustomOverlay[]>([]);
   const myLocationRef = useRef<KakaoCustomOverlay | null>(null);
   const filterRef = useRef<Filter>("전체");
-  const modeRef = useRef<Mode>("records");
+  // 처음엔 '내 기록·북마크' 스위치 OFF (주변 전체 매장)
+  const modeRef = useRef<Mode>("all");
   const bookmarksRef = useRef<Place[]>([]);
   /** 내가 리뷰한 매장 (스위치 ON 일 때 표시) */
   const myReviewedRef = useRef<Place[]>([]);
@@ -82,13 +100,19 @@ export default function MapView() {
   const myIdRef = useRef<string | null>(null);
 
   const [mapError, setMapError] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("records");
+  const [mode, setMode] = useState<Mode>("all");
   const [filter, setFilter] = useState<Filter>("전체");
   const [places, setPlaces] = useState<MapPlace[]>([]);
-  /** 핀 점수 (공식 별점 / 내 별점) — 화면 중심 가까운 매장 최대 50개만 계산 */
+  /** 같은 위치 묶음 계산용: 이번에 불러온 화면 안 매장 전체 (상위 N 밖이라 핀을 안 그린 매장 포함) */
+  const [pool, setPool] = useState<MapPlace[]>([]);
+  /** 핀 점수 (공식 별점 / 내 별점) — 줌 1~4 는 화면 전체, 그보다 멀면 중심 가까운 50곳 */
   const [scores, setScores] = useState<Map<string, PinScore>>(new Map());
-  /** 핀을 그린 시점의 줌 레벨 (4 이면 상위 10곳 강조 + 나머지 점) */
-  const [mapLevel, setMapLevel] = useState(DEFAULT_LEVEL);
+  /** 줌 2~4: 화면 전체 별점 상위 N곳 (크게 강조) */
+  const [featuredIds, setFeaturedIds] = useState<Set<string> | null>(null);
+  /** 검색으로 고른 매장 — 시트를 닫거나 지도를 움직여도 핀·미니 바 유지 */
+  const [pinned, setPinned] = useState<Pinned | null>(null);
+  /** 같은 위치 묶음 핀을 눌렀을 때 고르는 매장 목록 */
+  const [group, setGroup] = useState<MapPlace[] | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [tooFar, setTooFar] = useState(false);
   const [selected, setSelected] = useState<Place | null>(null);
@@ -112,6 +136,13 @@ export default function MapView() {
     setToast(message);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 2500);
+  }, []);
+
+  /** 매장 상세 시트 열기. 고정 매장이 아닌 다른 매장을 고르면 고정 해제 */
+  const openPlace = useCallback((place: Place) => {
+    setGroup(null);
+    setSelected(place);
+    setPinned((prev) => (prev && prev.place.id === place.id ? prev : null));
   }, []);
 
   /** 영역(box) 안의 매장 조회 */
@@ -175,32 +206,70 @@ export default function MapView() {
     const ne = bounds.getNorthEast();
     const view: Box = { minLat: sw.getLat(), maxLat: ne.getLat(), minLng: sw.getLng(), maxLng: ne.getLng() };
 
+    const level = map.getLevel();
+    const isAll = modeRef.current === "all";
+    if (isAll && level > ALL_MODE_MAX_LEVEL) {
+      setPlaces([]);
+      setPool([]);
+      setFeaturedIds(null);
+      setTooFar(true);
+      setLoaded(true);
+      return;
+    }
+    const center = { lat: (view.minLat + view.maxLat) / 2, lng: (view.minLng + view.maxLng) / 2 };
+    const supabase = createClient();
+    const category = filterRef.current === "전체" ? null : filterRef.current;
+
     try {
-      let next: MapPlace[];
-      if (modeRef.current === "all") {
-        if (map.getLevel() > ALL_MODE_MAX_LEVEL) {
-          setPlaces([]);
-          setTooFar(true);
-          setLoaded(true);
-          return;
-        }
-        const center = { lat: (view.minLat + view.maxLat) / 2, lng: (view.minLng + view.maxLng) / 2 };
-        next = await fetchNearestAll(view, center);
-      } else {
-        next = await fetchRecords(view);
-      }
+      // 매장 목록과 '화면 전체' 핀 점수를 동시에 (줌 1~4 처럼 영역이 좁을 때만 — 넓으면 리뷰가 너무 많다)
+      const [nearby, boxScores] = await Promise.all([
+        isAll ? fetchNearestAll(view, center) : fetchRecords(view),
+        level <= ALL_MODE_MAX_LEVEL ? fetchBoxScores(supabase, view, category, myIdRef.current) : Promise.resolve(null),
+      ]);
       if (requestId !== requestIdRef.current) return;
 
-      // 핀 점수: place_stats 뷰 전체 대신, 화면 중심에서 가까운 매장 최대 50개의 리뷰만 받아 계산
-      const center = { lat: (view.minLat + view.maxLat) / 2, lng: (view.minLng + view.maxLng) / 2 };
-      const scoreIds = nearest(next, center, SCORE_LOOKUP_LIMIT).map((p) => p.id);
-      const nextScores = await fetchPinScores(createClient(), scoreIds, myIdRef.current);
+      // 넓게 볼 때(또는 영역 조회 실패 시): 화면 중심에서 가까운 매장 최대 50개의 리뷰만 받아 계산
+      const nextScores =
+        boxScores ??
+        (await fetchPinScores(supabase, nearest(nearby, center, SCORE_LOOKUP_LIMIT).map((p) => p.id), myIdRef.current));
+      if (requestId !== requestIdRef.current) return;
+
+      // 줌 2~4: 화면 전체에서 공식 별점 상위 N곳을 크게. '주변 전체'는 남는 자리만 가까운 매장 기본 핀으로 채움
+      const topN = TOP_PIN_COUNT[level];
+      let shown = nearby;
+      let featured: Set<string> | null = null;
+      if (topN) {
+        if (isAll) {
+          featured = pickFeaturedIds(nextScores.keys(), nextScores, topN);
+          const known = new Map(nearby.map((p) => [p.id, p]));
+          const missing = [...featured].filter((id) => !known.has(id));
+          if (missing.length > 0) {
+            const { data } = await supabase
+              .from("places")
+              .select(PLACE_COLUMNS)
+              .in("id", missing)
+              .overrideTypes<Place[], { merge: false }>();
+            if (requestId !== requestIdRef.current) return;
+            (data ?? []).forEach((p) => known.set(p.id, { ...pickPlace(p), kind: "general" }));
+          }
+          const top = [...featured].flatMap((id) => known.get(id) ?? []);
+          const fillers = nearest(
+            nearby.filter((p) => !featured!.has(p.id)),
+            center,
+            Math.max(0, topN - top.length),
+          );
+          shown = [...top, ...fillers];
+        } else {
+          featured = pickFeaturedIds(nearby.map((p) => p.id), nextScores, topN);
+        }
+      }
 
       if (requestId !== requestIdRef.current) return; // 더 최신 요청이 있으면 버림
       setTooFar(false);
-      setPlaces(next);
+      setPlaces(shown);
+      setPool(nearby);
       setScores(nextScores);
-      setMapLevel(map.getLevel());
+      setFeaturedIds(featured);
       setLoaded(true);
     } catch {
       if (requestId === requestIdRef.current) showToast("매장을 불러오지 못했어요.");
@@ -353,12 +422,12 @@ export default function MapView() {
       }
 
       setAddingName(null);
-      setSelected(place);
+      openPlace(place);
       const kakao = kakaoRef.current;
       if (kakao) map.setCenter(new kakao.LatLng(place.lat, place.lng));
       return null;
     },
-    [showToast]
+    [showToast, openPlace]
   );
 
   /** 내 위치로 이동 (실패하면 서울시청) */
@@ -457,7 +526,7 @@ export default function MapView() {
       if (data) {
         locateSeqRef.current++;
         setAddingName(null);
-        setSelected(pickPlace(data));
+        openPlace(pickPlace(data));
         map.setLevel(3);
         map.setCenter(new kakao.LatLng(data.lat, data.lng));
         positioned = true;
@@ -474,13 +543,15 @@ export default function MapView() {
     const addName = params.get("add");
     if (addName !== null) startAddPlace(addName);
     return positioned;
-  }, [locate, startAddPlace]);
+  }, [locate, startAddPlace, openPlace]);
 
   // 1) 지도 생성
   // cacheComponents 가 켜져 있어 다른 탭에 갔다 오면 이 화면은 숨겨졌다가 다시 보이고,
   // 그때마다 이 effect 가 다시 실행된다 → 지도는 한 번만 만들고, 다시 보일 때는 데이터만 새로 고친다.
   useEffect(() => {
     let cancelled = false;
+    // 내 북마크·기록 매장은 카카오 지도 SDK 를 받는 동안 동시에 불러 둔다
+    const bookmarksReady = Promise.resolve().then(loadBookmarks).catch((e) => console.error("[MapView] 북마크 조회 실패", e));
     (async () => {
       const kakao = await loadKakaoMaps();
       if (cancelled || !containerRef.current) return;
@@ -499,14 +570,18 @@ export default function MapView() {
           if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
           idleTimerRef.current = setTimeout(refresh, 300);
         });
-        kakao.event.addListener(map, "click", () => setSelected(null));
+        // 지도를 누르면 시트만 닫는다 (검색으로 고정한 매장은 미니 바로 남는다)
+        kakao.event.addListener(map, "click", () => {
+          setSelected(null);
+          setGroup(null);
+        });
       } else {
         mapRef.current!.relayout(); // 숨겨져 있던 동안 크기가 0 이었을 수 있음
       }
 
       const positionedFromUrl = await applyUrlParams();
       if (firstTime && !positionedFromUrl) locate(true);
-      await loadBookmarks();
+      await bookmarksReady;
       // 비로그인은 '내 기록·북마크'가 없으니 처음엔 스위치 OFF(주변 전체 매장)로 시작
       if (firstTime && !myIdRef.current && modeRef.current === "records") {
         modeRef.current = "all";
@@ -530,28 +605,57 @@ export default function MapView() {
     if (!map || !kakao) return;
 
     overlaysRef.current.forEach((o) => o.setMap(null));
-    const list: MapPlace[] =
-      selected && !places.some((p) => p.id === selected.id) ? [...places, { ...selected, kind: "general" }] : places;
+    // 선택한 매장 · 검색으로 고정한 매장은 목록(상위 N 등)에 없어도 항상 표시
+    const highlighted = new Set([selected?.id, pinned?.place.id].filter((id): id is string => !!id));
+    const list: MapPlace[] = [...places];
+    for (const extra of [selected, pinned?.place]) {
+      if (extra && !list.some((p) => p.id === extra.id)) list.push({ ...extra, kind: "general" });
+    }
 
-    // 줌 레벨 4: 화면 안 공식 별점 상위 10곳만 큰 점수 핀, 나머지는 작은 점 (1~3 은 기존 상세 핀)
-    const featured = mapLevel === FEATURED_LEVEL ? pickFeaturedIds(places.map((p) => p.id), scores) : null;
+    // 같은 위치(5m 이내) 매장은 핀 하나로 묶는다. 대표 핀: 선택·고정 > 상위 N > 공식 별점 > 내 별점 (같으면 점수 높은 순)
+    const rank = (p: MapPlace) => {
+      const s = scores.get(p.id);
+      return highlighted.has(p.id) ? 4 : featuredIds?.has(p.id) ? 3 : s?.kind === "official" ? 2 : s ? 1 : 0;
+    };
+    const sorted = [...list].sort(
+      (a, b) => rank(b) - rank(a) || (scores.get(b.id)?.rating ?? 0) - (scores.get(a.id)?.rating ?? 0),
+    );
+    const isNear = (a: Place, b: Place) => distanceMeters(a, b) <= GROUP_RADIUS_M;
+    const groups: { rep: MapPlace; members: MapPlace[] }[] = [];
+    for (const p of sorted) {
+      const g = groups.find((g) => isNear(g.rep, p));
+      if (g) g.members.push(p);
+      else groups.push({ rep: p, members: [p] });
+    }
+    // 상위 N 밖이라 핀을 안 그린 매장도 같은 위치면 묶음 목록에 넣는다
+    const drawn = new Set(list.map((p) => p.id));
+    for (const p of pool) {
+      if (!drawn.has(p.id)) groups.find((g) => isNear(g.rep, p))?.members.push(p);
+    }
 
-    overlaysRef.current = list.map((place) => {
-      const isSelected = place.id === selected?.id;
-      const score = scores.get(place.id);
-      const variant: PinVariant = !featured ? "normal" : featured.has(place.id) ? "featured" : "dot";
+    overlaysRef.current = groups.map(({ rep, members }) => {
+      const isSelected = highlighted.has(rep.id);
+      const score = scores.get(rep.id);
+      const variant: PinVariant = featuredIds?.has(rep.id) ? "featured" : "normal";
+      const onClick =
+        members.length > 1
+          ? () => {
+              setSelected(null);
+              setGroup(members);
+            }
+          : () => openPlace(rep);
       const overlay = new kakao.CustomOverlay({
-        position: new kakao.LatLng(place.lat, place.lng),
-        content: createPinElement(place.kind, isSelected, place.name, () => setSelected(place), score, variant),
-        yAnchor: variant === "dot" && !isSelected ? 0.5 : 1,
-        // 선택 핀 > 강조 핀(상위 10) > 점수 알약 핀(공식 4.0↑ > 공식 > 내 별점) > 물방울·점 핀
-        zIndex: pinZIndex(place.kind, score, isSelected, variant),
+        position: new kakao.LatLng(rep.lat, rep.lng),
+        content: createPinElement(rep.kind, isSelected, rep.name, onClick, score, variant, members.length - 1),
+        yAnchor: 1,
+        // 선택 핀 > 강조 핀(상위 N) > 점수 알약 핀(공식 4.0↑ > 공식 > 내 별점) > 물방울 핀
+        zIndex: pinZIndex(rep.kind, score, isSelected, variant),
         clickable: true,
       });
       overlay.setMap(map);
       return overlay;
     });
-  }, [places, selected, scores, mapLevel]);
+  }, [places, pool, selected, pinned, scores, featuredIds, openPlace]);
 
   // 3) 상호명 검색: 모드·카테고리와 무관하게 항상 전체 매장에서 (입력 멈춘 뒤 0.3초)
   //    프랜차이즈처럼 같은 이름이 많아도 내 주변 매장이 빠지지 않도록
@@ -622,6 +726,7 @@ export default function MapView() {
     setFilter(next);
     filterRef.current = next;
     setSelected(null);
+    setGroup(null);
     refresh();
   }
 
@@ -631,12 +736,16 @@ export default function MapView() {
     refresh();
   }
 
-  function selectResult(place: Place) {
+  /** 검색 결과 선택: 그 매장을 지도에 고정(pinned)하고 상세 시트 열기 */
+  function selectResult(result: SearchResult) {
     const map = mapRef.current;
     const kakao = kakaoRef.current;
+    const place = pickPlace(result);
     setSearchOpen(false);
     setQuery(place.name);
+    setGroup(null);
     setSelected(place);
+    setPinned({ place, stats: { avg_rating: result.avg_rating, reviewer_count: result.reviewer_count } });
     if (!map || !kakao) return;
     map.setLevel(3);
     map.setCenter(new kakao.LatLng(place.lat, place.lng));
@@ -648,8 +757,28 @@ export default function MapView() {
   const resultsOpen = searchOpen && trimmedQuery !== "" && searchedQuery === trimmedQuery;
   const adding = addingName !== null;
   const sheetOpen = selected !== null && !adding;
-  const showEmptyRecords = mode === "records" && loaded && places.length === 0 && !toast && !sheetOpen && !adding;
-  const showZoomHint = mode === "all" && tooFar && !toast && !sheetOpen && !adding;
+  const groupOpen = group !== null && !adding;
+  /** 검색으로 고정한 매장 미니 요약 바 (상세 시트를 접었을 때) */
+  const miniBar = pinned !== null && !sheetOpen && !adding && !groupOpen;
+  const pinnedScore = pinned ? scores.get(pinned.place.id) : undefined;
+  // 지도 핀 점수(최신)가 있으면 그것을, 없으면 검색 결과의 별점을
+  const pinnedStats = statsOfScore(pinnedScore) ?? pinned?.stats ?? null;
+  const bottomBusy = sheetOpen || adding || groupOpen || miniBar;
+  const showEmptyRecords = mode === "records" && loaded && places.length === 0 && !toast && !bottomBusy;
+  const showZoomHint = mode === "all" && tooFar && !toast && !bottomBusy;
+  /** 묶음 목록: 공식 별점 높은 순 → 내 별점 → 이름 */
+  const groupSorted = group
+    ? [...group].sort((a, b) => {
+        const sa = scores.get(a.id);
+        const sb = scores.get(b.id);
+        // 공식 별점 > 참고 별점 > 내 별점 > 없음
+        const rank = (s: PinScore | undefined) =>
+          s?.kind === "official" ? 30 + s.rating : s?.kind === "reference" ? 20 + s.rating : s ? 10 + s.rating : 0;
+        const ra = rank(sa);
+        const rb = rank(sb);
+        return rb - ra || a.name.localeCompare(b.name, "ko");
+      })
+    : [];
 
   return (
     <div className="relative h-[calc(100dvh-var(--nav-space))] w-full overflow-hidden">
@@ -726,7 +855,7 @@ export default function MapView() {
               <li key={p.id}>
                 <button
                   type="button"
-                  onClick={() => selectResult(pickPlace(p))}
+                  onClick={() => selectResult(p)}
                   className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-gray-50"
                 >
                   <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-orange-500" />
@@ -739,14 +868,7 @@ export default function MapView() {
                   {/* 오른쪽: 거리 + 별점(3명 이상) / 평가 중 */}
                   <span className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5">
                     <span className="text-xs font-medium text-gray-600">{formatDistance(p.distance)}</span>
-                    {p.avg_rating !== null ? (
-                      <span className="flex items-center gap-0.5 text-xs font-semibold text-orange-500">
-                        <Star size={11} className="fill-orange-500" />
-                        {Number(p.avg_rating).toFixed(1)}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-gray-400">평가 중</span>
-                    )}
+                    <RatingBadge stats={p} size="sm" />
                   </span>
                 </button>
               </li>
@@ -845,7 +967,7 @@ export default function MapView() {
       {toast && (
         <div
           className={`pointer-events-none absolute inset-x-0 z-[55] flex justify-center px-16 ${
-            sheetOpen || adding ? "top-20" : "bottom-5"
+            bottomBusy ? "top-20" : "bottom-5"
           }`}
         >
           <p className="rounded-full bg-gray-900/85 px-4 py-2 text-center text-xs text-white">{toast}</p>
@@ -872,6 +994,84 @@ export default function MapView() {
         </button>
       </div>
 
+      {/* 검색으로 고정한 매장: 시트를 접어도 하단 미니 바로 남아 바로 다시 열 수 있다 */}
+      {miniBar && (
+        <div className="absolute bottom-4 left-4 right-20 z-20 flex items-center gap-1.5 rounded-2xl bg-white py-2 pl-4 pr-1.5 shadow-lg">
+          <button type="button" onClick={() => openPlace(pinned.place)} className="min-w-0 flex-1 py-1 text-left">
+            <span className="block truncate text-sm font-bold text-gray-900">{pinned.place.name}</span>
+            <span className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
+              <RatingBadge stats={pinnedStats} size="sm" />
+              <span className="truncate">· {pinned.place.category}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openPlace(pinned.place)}
+            className="h-10 shrink-0 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-white active:bg-orange-600"
+          >
+            상세 보기
+          </button>
+          <button
+            type="button"
+            aria-label="고정 해제"
+            onClick={() => setPinned(null)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
+          >
+            <X size={20} />
+          </button>
+        </div>
+      )}
+
+      {/* 같은 위치에 겹친 매장 고르기 */}
+      {groupOpen && (
+        <>
+          <button type="button" aria-label="닫기" onClick={() => setGroup(null)} className="absolute inset-0 z-30 cursor-default bg-black/20" />
+          <section
+            role="dialog"
+            aria-label="같은 위치의 매장"
+            className="absolute inset-x-0 bottom-0 z-40 flex max-h-[60%] animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
+          >
+            <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden />
+            <div className="flex items-center justify-between pb-1 pl-5 pr-2 pt-2">
+              <h2 className="text-base font-bold">이 위치에 {group.length}개의 매장이 있어요</h2>
+              <button
+                type="button"
+                aria-label="닫기"
+                onClick={() => setGroup(null)}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
+              >
+                <X size={22} />
+              </button>
+            </div>
+            <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              {groupSorted.map((p) => {
+                const s = scores.get(p.id);
+                return (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => openPlace(p)}
+                      className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left active:bg-gray-50"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-gray-900">{p.name}</span>
+                        <span className="block truncate text-xs text-gray-400">{p.category}</span>
+                      </span>
+                      {s?.kind === "mine" ? (
+                        <span className="shrink-0 text-xs font-medium text-orange-600">내 ★{s.rating.toFixed(1)}</span>
+                      ) : (
+                        <RatingBadge stats={statsOfScore(s)} />
+                      )}
+                      <ChevronRight size={16} className="shrink-0 text-gray-300" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </>
+      )}
+
       {sheetOpen && (
         <PlaceSheet
           key={selected.id}
@@ -880,6 +1080,9 @@ export default function MapView() {
           bookmarkBusy={bookmarkBusy}
           onToggleBookmark={() => toggleBookmark(selected)}
           onClose={() => setSelected(null)}
+          onShowMap={pinned?.place.id === selected.id ? () => setSelected(null) : undefined}
+          // 내 리뷰 삭제 → 내 기록 매장 목록·핀 점수 다시 계산
+          onReviewDeleted={() => loadBookmarks().then(refresh)}
         />
       )}
 

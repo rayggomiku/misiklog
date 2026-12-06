@@ -49,6 +49,11 @@ const today = () => {
 /** 매장별 내 가장 최근 리뷰 (빠른 별점은 이 리뷰의 별점을 바꾸거나, 없으면 새로 만든다) */
 type Mine = { reviewId: string | null; rating: number };
 type SearchState = { key: string; items: PlaceBarItem[]; error: boolean };
+/** 방금 저장한 별점 되돌리기 정보 (before 없음 = 새로 만든 리뷰 → 삭제) */
+type Undo = { item: PlaceBarItem; before: Mine | undefined; reviewId: string; swapReviewId?: string };
+
+/** 되돌리기 토스트가 떠 있는 시간 */
+const UNDO_MS = 5000;
 
 /**
  * 빠른 별점 온보딩 (/write 첫 진입): 가본 식당 10곳에 별점만 톡톡.
@@ -72,6 +77,8 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
   const [guideOpen, setGuideOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function showToast(message: string) {
     setToast(message);
@@ -132,6 +139,7 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     return () => {
       cancelled = true;
       if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (undoTimer.current) clearTimeout(undoTimer.current);
     };
   }, [userId]);
 
@@ -251,6 +259,12 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     if (rating === 5 || before?.rating === 5 || swapReviewId) {
       fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
     }
+    // 실수로 눌렀을 때 바로 되돌릴 수 있게
+    if (reviewId) {
+      setUndo({ item, before, reviewId, swapReviewId });
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+      undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
+    }
 
     if (!before) {
       setRatedNow((n) => n + 1);
@@ -261,6 +275,42 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
         showToast(`🎉 ${QUICK_RATE_GOAL}곳 평가 완료! 입맛 분석이 준비됐어요`);
       }
     }
+  }
+
+  /** 방금 저장한 별점 되돌리기: 원래 별점으로 / 새로 만든 리뷰는 삭제 / 인생 맛집 교체도 원래대로 */
+  async function undoLast() {
+    const u = undo;
+    if (!u || saving.has(u.item.id)) return;
+    setUndo(null);
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    const supabase = createClient();
+    const placeId = u.item.id;
+    setSaving((s) => new Set(s).add(placeId));
+    const { error } = u.before
+      ? await supabase.from("reviews").update({ rating: u.before.rating }).eq("id", u.reviewId).eq("user_id", userId)
+      : await supabase.from("reviews").delete().eq("id", u.reviewId).eq("user_id", userId);
+    if (!error && u.swapReviewId) await setMyReviewRating(supabase, userId, u.swapReviewId, 5);
+    setSaving((s) => {
+      const next = new Set(s);
+      next.delete(placeId);
+      return next;
+    });
+    if (error) {
+      console.error("[QuickRate] 되돌리기 실패", error);
+      return showToast("되돌리지 못했어요. 다시 시도해 주세요.");
+    }
+    setMine((m) => {
+      const next = new Map(m);
+      if (u.before) next.set(placeId, { ...u.before, reviewId: u.reviewId });
+      else next.delete(placeId);
+      if (u.swapReviewId) {
+        for (const [id, v] of next) if (v.reviewId === u.swapReviewId) next.set(id, { ...v, rating: 5 });
+      }
+      return next;
+    });
+    if (!u.before) setRatedNow((n) => Math.max(0, n - 1));
+    fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
+    showToast("별점을 되돌렸어요");
   }
 
   function exit() {
@@ -424,6 +474,27 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
         </div>
       )}
 
+      {/* 방금 저장한 별점: 하단 토스트 + [되돌리기] */}
+      {undo && (
+        <div
+          className={`fixed inset-x-0 z-[66] mx-auto flex max-w-[430px] justify-center px-4 ${
+            completed ? "bottom-[calc(var(--nav-space)+10rem)]" : "bottom-[calc(var(--nav-space)+0.75rem)]"
+          }`}
+        >
+          <div role="status" className="flex items-center gap-1 rounded-full bg-gray-900/90 py-1 pl-4 pr-1 text-sm text-white shadow-lg">
+            <span className="max-w-[180px] truncate">{undo.item.name}</span>
+            <span className="shrink-0 text-gray-300">별점 저장됨</span>
+            <button
+              type="button"
+              onClick={undoLast}
+              className="ml-1 h-10 shrink-0 rounded-full px-3 font-semibold text-orange-300 active:bg-white/10"
+            >
+              되돌리기
+            </button>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 top-28 z-[65] mx-auto flex max-w-[430px] justify-center px-10">
           <p className="rounded-full bg-gray-900/85 px-4 py-2 text-center text-xs text-white">{toast}</p>
@@ -459,11 +530,16 @@ function RecommendReason({ item }: { item: PlaceBarItem }) {
   return <span className="text-gray-400">{parts.length > 0 ? parts.join(" · ") : "가봤다면 별점을"}</span>;
 }
 
-const MINI_STAR = 30;
+const MINI_STAR = 28;
+/** 별 하나의 터치 칸 (가로) — 손가락 크기에 맞게 넉넉히 */
+const MINI_CELL = 40;
+/** 이만큼(px) 이상 움직이면 스크롤로 보고 별점을 무시 (가로로 끄는 건 별점 고르기) */
+const MOVE_TOLERANCE = 10;
 
 /**
- * 바 안에 들어가는 작은 0.5점 단위 별점 입력기.
- * 누르거나 끌어서 고르고, 손을 떼는 순간 저장(onCommit). 키보드 ← → 는 바로 저장.
+ * 바 안에 들어가는 0.5점 단위 별점 입력기.
+ * 톡 누르거나 가로로 끌어서 고르고, 손을 떼는 순간 저장(onCommit). 키보드 ← → 는 바로 저장.
+ * 목록을 스크롤하다 별 위에서 손가락이 움직이면(세로 10px 이상) 별점으로 치지 않는다.
  */
 function MiniStars({
   value,
@@ -478,7 +554,14 @@ function MiniStars({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<number | null>(null);
+  /** 누르기 시작한 위치 (null = 누르는 중 아님 · 스크롤로 판정됨) */
+  const start = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
   const shown = preview ?? value;
+
+  const reset = () => {
+    start.current = null;
+    setPreview(null);
+  };
 
   function valueAt(clientX: number) {
     const rect = ref.current!.getBoundingClientRect();
@@ -496,20 +579,43 @@ function MiniStars({
       aria-valuenow={value || undefined}
       aria-valuetext={value ? `${value}점` : "평가 안 함"}
       aria-disabled={disabled}
-      className={`flex touch-none select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-orange-300 ${
+      // 세로 스크롤은 브라우저에 맡기고(touch-pan-y), 가로로 끄는 것만 별점 고르기
+      className={`-ml-1.5 flex touch-pan-y select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-orange-300 ${
         disabled ? "opacity-50" : ""
       }`}
       onPointerDown={(e) => {
-        if (disabled) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        if (disabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+        start.current = { x: e.clientX, y: e.clientY, dragging: false };
+        // 마우스는 바로 미리보기, 터치는 스크롤일 수 있으니 손을 뗄 때(또는 가로로 끌 때) 표시
+        if (e.pointerType === "mouse") setPreview(valueAt(e.clientX));
+      }}
+      onPointerMove={(e) => {
+        const s = start.current;
+        if (!s) return;
+        const dx = Math.abs(e.clientX - s.x);
+        const dy = Math.abs(e.clientY - s.y);
+        if (!s.dragging) {
+          if (dy >= MOVE_TOLERANCE && dy >= dx) return reset(); // 스크롤 → 무시
+          if (dx < MOVE_TOLERANCE && e.pointerType !== "mouse") return;
+          s.dragging = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
         setPreview(valueAt(e.clientX));
       }}
-      onPointerMove={(e) => preview !== null && setPreview(valueAt(e.clientX))}
-      onPointerUp={() => {
-        if (preview !== null) onCommit(preview);
-        setPreview(null);
+      onPointerUp={(e) => {
+        const s = start.current;
+        if (!s) return reset();
+        const dy = Math.abs(e.clientY - s.y);
+        // 가로로 끌던 중이 아니면, 손을 떼는 위치까지 세로로 움직였을 때도 무시
+        if (!s.dragging && dy >= MOVE_TOLERANCE) return reset();
+        onCommit(valueAt(e.clientX));
+        reset();
       }}
-      onPointerCancel={() => setPreview(null)}
+      onPointerCancel={reset}
+      onPointerLeave={(e) => {
+        // 끌지 않고 밖으로 나가면(스크롤 등) 취소
+        if (start.current && !start.current.dragging && e.pointerType !== "mouse") reset();
+      }}
       onKeyDown={(e) => {
         if (disabled) return;
         if (e.key === "ArrowRight" || e.key === "ArrowUp") onCommit(Math.min(5, (value || 0) + 0.5));
@@ -519,9 +625,17 @@ function MiniStars({
       {[1, 2, 3, 4, 5].map((n) => {
         const fill = Math.max(0, Math.min(1, shown - (n - 1)));
         return (
-          <span key={n} className="relative block" style={{ width: MINI_STAR + 4, height: MINI_STAR }}>
-            <Star size={MINI_STAR} strokeWidth={1.5} className="absolute left-0.5 top-0 fill-gray-100 text-gray-300" />
-            <span className="absolute left-0.5 top-0 overflow-hidden" style={{ width: MINI_STAR * fill }}>
+          <span key={n} className="relative block" style={{ width: MINI_CELL, height: 44 }}>
+            <Star
+              size={MINI_STAR}
+              strokeWidth={1.5}
+              className="absolute top-2 fill-gray-100 text-gray-300"
+              style={{ left: (MINI_CELL - MINI_STAR) / 2 }}
+            />
+            <span
+              className="absolute top-2 overflow-hidden"
+              style={{ left: (MINI_CELL - MINI_STAR) / 2, width: MINI_STAR * fill }}
+            >
               <Star size={MINI_STAR} strokeWidth={1.5} className="fill-orange-500 text-orange-500" />
             </span>
           </span>

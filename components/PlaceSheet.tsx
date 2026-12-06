@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bookmark, ChevronRight, MapPin, PenLine, Star, X } from "lucide-react";
+import { Bookmark, ChevronRight, Map as MapIcon, MapPin, PenLine, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import PlaceReviews from "@/components/PlaceReviews";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import PlaceRatingSummary from "@/components/PlaceRatingSummary";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 
@@ -16,17 +17,23 @@ type Props = {
   bookmarkBusy: boolean;
   onToggleBookmark: () => void;
   onClose: () => void;
+  /** 있으면 시트 위에 [지도 보기] — 시트를 접고 지도에서 위치 확인 (검색으로 고른 매장) */
+  onShowMap?: () => void;
+  /** 이 시트에서 내 리뷰를 삭제했을 때 (지도 핀 갱신용) */
+  onReviewDeleted?: () => void;
 };
 
 /**
  * 지도 핀을 눌렀을 때의 요약 바텀시트. place 가 바뀌면 key 로 다시 마운트해 상태를 초기화한다.
  * 매장명 · [가게 상세 보기] 를 누르면 전체 상세 페이지(/places/[id])로 이동.
- * 별점: place_stats 뷰 기준 (유저당 최신 리뷰 1개, 3명 미만이면 avg_rating = null → '평가 중')
+ * 별점: place_stats 뷰 기준 (유저당 최신 리뷰 1개) — 3명 이상 공식 별점 / 1~2명 참고 별점 / 없으면 '평가 중'
  */
-export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBookmark, onClose }: Props) {
+export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBookmark, onClose, onShowMap, onReviewDeleted }: Props) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  /** 리뷰를 지우면 올려서 별점 통계를 다시 불러온다 */
+  const [statsKey, setStatsKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,7 +53,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
     return () => {
       cancelled = true;
     };
-  }, [place.id]);
+  }, [place.id, statsKey]);
 
   const address = place.road_address ?? place.address;
   const detailHref = `/places/${place.id}`;
@@ -61,6 +68,15 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         aria-label={`${place.name} 요약`}
         className="absolute inset-x-0 bottom-0 z-40 flex max-h-[78%] animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.12)]"
       >
+        {onShowMap && (
+          <button
+            type="button"
+            onClick={onShowMap}
+            className="absolute -top-14 left-1/2 flex h-10 -translate-x-1/2 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-gray-800 shadow-lg active:bg-gray-50"
+          >
+            <MapIcon size={16} className="text-orange-500" /> 지도 보기
+          </button>
+        )}
         <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-300" aria-hidden />
 
         {/* 매장 대표 사진 (직접 등록 시 첨부한 경우) */}
@@ -108,24 +124,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
 
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {/* 별점 */}
-          <div className="flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
-            {stats === null ? (
-              <p className="text-sm text-gray-400">불러오는 중…</p>
-            ) : stats.avg_rating !== null ? (
-              <>
-                <Star size={22} className="fill-orange-500 text-orange-500" />
-                <span className="text-2xl font-bold">{Number(stats.avg_rating).toFixed(1)}</span>
-                <span className="text-sm text-gray-500">{stats.reviewer_count}명 평가</span>
-              </>
-            ) : (
-              <>
-                <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-orange-600">평가 중</span>
-                <span className="text-xs leading-snug text-gray-500">
-                  {stats.reviewer_count}명 기록 · 3명 이상 기록하면 별점이 공개돼요
-                </span>
-              </>
-            )}
-          </div>
+          <PlaceRatingSummary stats={stats} />
           {loadError && <p className="mt-2 text-sm text-red-500">별점을 불러오지 못했어요.</p>}
 
           {/* 가게 상세 보기 */}
@@ -158,7 +157,14 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
 
           {/* 리뷰 목록 (상세 페이지와 공용) */}
           <div className="mt-6">
-            <PlaceReviews placeId={place.id} onRequireLogin={setLoginPrompt} />
+            <PlaceReviews
+              placeId={place.id}
+              onRequireLogin={setLoginPrompt}
+              onReviewDeleted={() => {
+                setStatsKey((k) => k + 1);
+                onReviewDeleted?.();
+              }}
+            />
           </div>
         </div>
 

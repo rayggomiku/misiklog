@@ -198,13 +198,17 @@ export const DEFAULT_TRUST_WEIGHT = 0.6;
 /**
  * 공식 별점 = place_stats 뷰와 완전히 같은 식.
  *   round( SUM(coalesce(trust_weight, 0.60) × rating) / SUM(coalesce(trust_weight, 0.60)), 2 )
- * entries 는 '리뷰어당 그 매장 최신 리뷰 1개'. 리뷰어 3명 미만이면 null = '평가 중'.
+ * entries 는 '리뷰어당 그 매장 최신 리뷰 1개'. 리뷰어가 minReviewers 명 미만이면 null.
+ * (기본 3명 = 공식 별점. 1 을 넘기면 1~2명 '참고 별점'도 같은 식으로 계산 — place_stats 뷰와 같음, lib/ratingTier.ts)
  *
  * 소수점 오차 없이 맞추려고 정수로 계산한다: trust_weight 는 numeric(3,2) → ×100, rating 은 numeric(2,1) → ×10.
  * Postgres numeric round 는 .5 를 0 에서 먼 쪽으로 올린다 (별점은 양수라 일반 반올림과 같음).
  */
-export function weightedAverage(entries: { rating: number; weight: number | null | undefined }[]): number | null {
-  if (entries.length < OFFICIAL_MIN_REVIEWERS) return null;
+export function weightedAverage(
+  entries: { rating: number; weight: number | null | undefined }[],
+  minReviewers = OFFICIAL_MIN_REVIEWERS,
+): number | null {
+  if (entries.length < Math.max(1, minReviewers)) return null;
   let num = 0; // Σ (w×100)(r×10)
   let den = 0; // Σ (w×100)
   for (const e of entries) {

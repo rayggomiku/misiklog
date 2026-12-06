@@ -18,7 +18,7 @@ alter table public.reviews
 
 -- ─────────────────────────────────────────────
 -- 2. 공식 별점 뷰: 리뷰어 가중치(trust_weight) 가중 평균
---    (유저당 매장별 가장 최근 리뷰 1개만 · 서로 다른 리뷰어 3명 미만이면 null = '평가 중' 은 그대로)
+--    (유저당 매장별 가장 최근 리뷰 1개만 · 리뷰어 1명 이상이면 계산: 1~2명 참고 별점 / 3명 이상 공식 별점)
 -- ─────────────────────────────────────────────
 create or replace view public.place_stats
 with (security_invoker = on) as
@@ -33,11 +33,8 @@ with latest_user_reviews as (
 select
   l.place_id,
   count(*)::int as reviewer_count,
-  case
-    when count(*) >= 3 then
-      round(sum(coalesce(u.trust_weight, 0.60) * l.rating) / nullif(sum(coalesce(u.trust_weight, 0.60)), 0), 2)
-    else null
-  end as avg_rating
+  -- 1명 이상이면 계산 (1~2명 = 참고 별점, 3명 이상 = 공식 별점 — 구분은 화면에서 reviewer_count 로, reference_rating.sql)
+  round(sum(coalesce(u.trust_weight, 0.60) * l.rating) / nullif(sum(coalesce(u.trust_weight, 0.60)), 0), 2) as avg_rating
 from latest_user_reviews l
 left join public.users u on u.id = l.user_id
 group by l.place_id;

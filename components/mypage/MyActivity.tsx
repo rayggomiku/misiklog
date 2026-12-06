@@ -20,7 +20,7 @@ const TABS = [
   { key: "taste", label: "입맛 분석" },
   { key: "badges", label: "뱃지" },
 ] as const;
-type TabKey = (typeof TABS)[number]["key"];
+export type TabKey = (typeof TABS)[number]["key"];
 
 /** 새 SQL(hall_of_fame.sql · menus.sql) 실행 전 DB 에는 없을 수 있는 칸 */
 const OPTIONAL_REVIEW_COLUMNS = ["hall_of_fame_note", "hall_of_fame_photo_url", "recommended_menu", "price_range"];
@@ -35,7 +35,10 @@ export default function MyActivity({
   userId,
   equipped,
   onEquip,
+  tabRequest,
 }: {
+  /** 바깥에서 탭 열기 요청 (예: 프로필 옆 대표 뱃지 → [뱃지] 탭). n 이 바뀔 때마다 한 번 */
+  tabRequest?: { tab: TabKey; n: number };
   userId: string;
   equipped: string | null;
   onEquip: (value: string | null) => Promise<string | null>;
@@ -57,6 +60,18 @@ export default function MyActivity({
     requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
   const [reloadKey, setReloadKey] = useState(0);
+
+  // 탭 열기 요청: 요청 번호가 바뀌면 렌더 중에 탭을 맞춘다 (React 권장 '이전 값과 비교' 방식)
+  const [seenRequest, setSeenRequest] = useState(tabRequest?.n ?? 0);
+  if (tabRequest && tabRequest.n !== seenRequest) {
+    setSeenRequest(tabRequest.n);
+    setTab(tabRequest.tab);
+  }
+  // 요청으로 탭이 바뀌면 탭 영역이 보이도록 스크롤
+  useEffect(() => {
+    if (seenRequest === 0) return;
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [seenRequest]);
 
   useEffect(() => {
     let cancelled = false;
@@ -208,7 +223,6 @@ export default function MyActivity({
             bookmarkCount={bookmarkCount ?? 0}
             sub={recordsSub}
             onSubChange={setRecordsSub}
-            onUpdated={onUpdated}
             onDeleted={onDeleted}
           />
         )}
