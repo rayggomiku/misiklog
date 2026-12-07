@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`)
 
 ## 테이블
 
@@ -114,6 +114,26 @@ AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite
 unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신고할 수 없다 (중복 시 에러 23505). **내 리뷰는 신고 불가** (RLS).
 본인 신고만 조회 가능 → 화면에서 '신고함' 표시용. 신고 확인·처리는 운영자가 Supabase 대시보드에서 한다.
 
+### place_edit_logs — 가게 정보 수정 기록 (`place_edits.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| user_id | uuid | 고친 사람, 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null |
+| prev_category / new_category | text | 카테고리 변경 전·후 (바뀌지 않았으면 둘 다 null) |
+| prev_name / new_name | text | 상호명 변경 전·후 (바뀌지 않았으면 null) |
+| prev_address / new_address | text | 지번 주소 변경 전·후 (바뀌지 않았으면 null) |
+| created_at | timestamptz | not null, 기본 now() |
+
+**앱에서 직접 쓰지 않는다** — 쓰기 정책이 없고, 아래 RPC 만 기록한다. 조회는 누구나.
+
+**RPC `update_place_info(p_place_id uuid, p_category text, p_name text, p_address text)` → `places` 한 행** (security definer, `authenticated` 만 실행 가능 · anon 불가)
+- 로그인 유저 누구나 오분류·오타를 고칠 수 있다 (places 의 update RLS 는 '본인 등록'만이라 이 함수로만 고친다).
+- `p_category`: 표준 8개(한식·중식·일식·양식·분식·카페·술집·기타)만 / `p_name`: 앞뒤 공백 제거 후 1~60자 / `p_address`: 최대 200자. null·빈 값은 '그대로'.
+- 실제로 바뀐 칸이 있을 때만 places 의 category·name·address 를 고치고 place_edit_logs 에 한 줄 남긴다. **lat·lng·id·created_by 등 다른 칸은 절대 수정하지 않는다.** road_address 도 수정 대상이 아니다.
+- 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023 (메시지는 한국어 안내 문구)
+- 화면: 가게 상세 [정보 수정] → `components/place/PlaceEditSheet.tsx`
+
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -173,7 +193,8 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
 | users | 누구나 | (트리거만) | 본인 | 불가 |
-| places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 | 불가 |
+| places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만) | 불가 |
+| place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
 | reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 |
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |

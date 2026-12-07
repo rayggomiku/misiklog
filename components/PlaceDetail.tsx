@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, PenLine, Sparkles } from "lucide-react";
+import { ArrowLeft, Bookmark, Pencil, PenLine, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import {
@@ -20,6 +20,7 @@ import PlaceMenuTab from "@/components/place/PlaceMenuTab";
 import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingSummary from "@/components/PlaceRatingSummary";
+import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 /** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
@@ -52,6 +53,7 @@ export default function PlaceDetail({ id }: { id: string }) {
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -249,7 +251,20 @@ export default function PlaceDetail({ id }: { id: string }) {
           )}
 
           <section className="px-5 pb-5 pt-5">
-            <p className="text-sm font-medium text-orange-500">{place.category}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-orange-500">{place.category}</p>
+              {/* 오분류·오타 바로잡기 (로그인 유저 누구나) */}
+              <button
+                type="button"
+                disabled={myId === undefined}
+                onClick={() =>
+                  myId === null ? setLoginPrompt("가게 정보를 고치려면 로그인해 주세요.") : setEditOpen(true)
+                }
+                className="-mr-2 flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-gray-500 active:bg-gray-100 disabled:opacity-50"
+              >
+                <Pencil size={13} /> 정보 수정
+              </button>
+            </div>
             <h2 className="mt-0.5 text-2xl font-bold leading-snug">{place.name}</h2>
             <div className="mt-3">
               <PlaceRatingSummary stats={stats} large />
@@ -345,6 +360,18 @@ export default function PlaceDetail({ id }: { id: string }) {
         >
           {toast}
         </p>
+      )}
+      {editOpen && place && (
+        <PlaceEditSheet
+          place={place}
+          onClose={() => setEditOpen(false)}
+          onSaved={(info) => {
+            // 새로고침 없이 카테고리 · 상호명 · 주소 즉시 반영
+            setPlace((p) => (p ? { ...p, ...info } : p));
+            setEditOpen(false);
+            showToast("가게 정보가 수정되었어요");
+          }}
+        />
       )}
       {loginPrompt && (
         <div className="fixed inset-0 z-[60] mx-auto max-w-[430px]">

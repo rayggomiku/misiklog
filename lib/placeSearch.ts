@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { PLACE_COLUMNS, distanceMeters, pickPlace, type Place } from "@/lib/places";
 import { compareRating, isOfficial } from "@/lib/ratingTier";
+import { regionAddressFilter, type KoreaRegion } from "@/lib/koreaRegions";
 
 /** 검색 결과 한 줄 (매장 + 공식 별점). PlaceBarList 가 그리는 단위 */
 export type PlaceBarItem = Place & {
@@ -11,6 +12,8 @@ export type PlaceBarItem = Place & {
   distance?: number;
   /** 리뷰 별점 단순 평균 — 공식 별점(3명 이상)이 아직 없는 '평가 중' 매장용 */
   raw_rating?: number | null;
+  /** 달린 리뷰 개수 (재방문 포함) — 검색 결과 '리뷰 개수 순' 정렬용 */
+  review_count?: number;
 };
 
 /** 음식 이름 → 표준 카테고리 ("라멘" 으로 검색하면 일식 매장도 함께 찾는다) */
@@ -23,7 +26,11 @@ const FOOD_TO_CATEGORY: Record<string, Category> = {};
     ["카페", ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익"]],
     ["분식", ["떡볶이", "김밥", "순대", "튀김", "라면"]],
     ["술집", ["호프", "주점", "포차", "포장마차", "맥주", "막걸리", "와인바", "펍"]],
-    ["한식", ["국밥", "삼겹살", "갈비", "냉면", "찌개", "백반", "한정식", "곱창", "고깃집"]],
+    [
+      "한식",
+      ["국밥", "삼겹살", "갈비", "냉면", "찌개", "백반", "한정식", "곱창", "고깃집",
+        "비빔밥", "밀면", "막국수", "닭갈비", "돼지국밥", "순두부", "흑돼지", "물회"],
+    ],
   ] as const
 ).forEach(([category, foods]) => foods.forEach((f) => (FOOD_TO_CATEGORY[f] = category)));
 
@@ -75,37 +82,100 @@ export const SEARCH_RESULT_LIMIT = 50;
 export async function searchPlaces(
   supabase: SupabaseClient,
   query: string,
-  options: { category?: Category | null; signal?: AbortSignal; limit?: number } = {}
+  options: {
+    category?: Category | null;
+    signal?: AbortSignal;
+    limit?: number;
+    /**
+     * '지역만 보기' 모드: 상호명 대신 주소(places.address)가 이 지역인 매장만.
+     * 이때 query 는 지명을 뺀 나머지 단어(restQuery) — 상호명·카테고리 조건으로 AND 결합 (비어 있으면 지역 전체)
+     */
+    region?: KoreaRegion | null;
+  } = {}
 ): Promise<PlaceBarItem[]> {
   const tokens = [...new Set(query.split(/\s+/).map(sanitize).filter(Boolean))].slice(0, 4);
-  if (tokens.length === 0) return [];
+  const region = options.region ?? null;
+  if (tokens.length === 0 && !region) return [];
+  const limit = options.limit ?? SEARCH_RESULT_LIMIT;
 
   let q = supabase.from("places").select(PLACE_COLUMNS);
+  if (region) q = q.or(regionAddressFilter(region));
   for (const t of tokens) {
     const cat = categoryOfKeyword(t); // 음식 이름이 먼저 (스시·라면 등)
+    if (region) {
+      // 지역 모드의 나머지 단어는 상호명 · 카테고리로만 (주소로 다른 동네가 섞이지 않게)
+      q = cat ? q.or(`name.ilike.*${t}*,category.eq.${cat}`) : q.ilike("name", `%${t}%`);
+      continue;
+    }
     const area = cat ? null : addressOfKeyword(t);
     if (cat) q = q.or(`name.ilike.*${t}*,category.eq.${cat}`);
     else if (area) q = q.ilike("address", `%${area}%`);
     else q = q.or(`name.ilike.*${t}*,address.ilike.*${t}*`);
   }
   if (options.category) q = q.eq("category", options.category);
-  q = q.limit(options.limit ?? SEARCH_RESULT_LIMIT);
+  q = q.limit(limit);
   if (options.signal) q = q.abortSignal(options.signal);
 
-  const { data, error } = await q.overrideTypes<Place[], { merge: false }>();
+  // 지역 모드: 그 지역에서 리뷰가 달린 매장도 함께 (주소만으로 50곳을 뽑으면 기록 없는 곳만 나올 수 있어서)
+  let reviewedQuery = region
+    ? supabase
+        .from("reviews")
+        .select(`place:places!inner(${PLACE_COLUMNS})`)
+        .or(regionAddressFilter(region), { referencedTable: "place" })
+        .limit(500)
+    : null;
+  if (reviewedQuery && options.signal) reviewedQuery = reviewedQuery.abortSignal(options.signal);
+  // 지역 모드 + 음식 단어("전주 비빔밥"): 카테고리 매칭(한식 전체)에 묻히지 않게 상호명 일치 매장을 따로 먼저
+  let nameQuery =
+    region && tokens.length > 0
+      ? tokens.reduce(
+          (nq, t) => nq.ilike("name", `%${t}%`),
+          supabase.from("places").select(PLACE_COLUMNS).or(regionAddressFilter(region))
+        )
+      : null;
+  if (nameQuery && options.category) nameQuery = nameQuery.eq("category", options.category);
+  if (nameQuery) nameQuery = nameQuery.limit(limit);
+  if (nameQuery && options.signal) nameQuery = nameQuery.abortSignal(options.signal);
+
+  const [{ data, error }, reviewed, named] = await Promise.all([
+    q.overrideTypes<Place[], { merge: false }>(),
+    reviewedQuery
+      ? reviewedQuery.overrideTypes<{ place: Place }[], { merge: false }>().then(({ data: rows, error: e }) => {
+          if (e) console.warn("[placeSearch] 지역 리뷰 매장 조회 실패", e.message);
+          return (rows ?? []).map((r) => pickPlace(r.place));
+        })
+      : Promise.resolve([] as Place[]),
+    nameQuery
+      ? nameQuery.overrideTypes<Place[], { merge: false }>().then(({ data: rows }) => (rows ?? []).map(pickPlace))
+      : Promise.resolve([] as Place[]),
+  ]);
   if (error) throw error;
-  const places = (data ?? []).map(pickPlace);
+  const byId = new Map<string, Place>();
+  // 리뷰 있는 지역 매장 중 나머지 조건(단어 · 카테고리 필터)도 맞는 곳 → 상호명 일치 → 주소 검색 결과 순으로 모은다
+  reviewed
+    .filter(
+      (p) =>
+        (!options.category || p.category === options.category) &&
+        tokens.every((t) => p.name.toLowerCase().includes(t.toLowerCase()) || p.category === categoryOfKeyword(t))
+    )
+    .forEach((p) => byId.set(p.id, p));
+  [...named, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));
+  const places = [...byId.values()].slice(0, limit);
   if (places.length === 0) return [];
 
-  // 공식 별점 (3명 미만이면 avg_rating null → '평가 중')
-  let statsQuery = supabase
-    .from("place_stats")
-    .select("place_id, reviewer_count, avg_rating")
-    .in("place_id", places.map((p) => p.id));
-  if (options.signal) statsQuery = statsQuery.abortSignal(options.signal);
-  const { data: statRows } = await statsQuery;
+  // 별점(place_stats: 가중 평균 · 리뷰어 수) + 리뷰 개수(reviews 행 수)
+  const ids = places.map((p) => p.id);
+  let statsQuery = supabase.from("place_stats").select("place_id, reviewer_count, avg_rating").in("place_id", ids);
+  let reviewsQuery = supabase.from("reviews").select("place_id").in("place_id", ids).limit(5000);
+  if (options.signal) {
+    statsQuery = statsQuery.abortSignal(options.signal);
+    reviewsQuery = reviewsQuery.abortSignal(options.signal);
+  }
+  const [{ data: statRows }, { data: reviewRows }] = await Promise.all([statsQuery, reviewsQuery]);
   const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
   (statRows ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
+  const reviewCounts = new Map<string, number>();
+  (reviewRows ?? []).forEach((r) => reviewCounts.set(r.place_id, (reviewCounts.get(r.place_id) ?? 0) + 1));
 
   // 정렬: ① 상호명에 검색어가 들어간 매장 ② 공식 별점 → 참고 별점(1~2명) 높은 순 ③ 리뷰어 수
   const hits = new Map(
@@ -114,7 +184,12 @@ export async function searchPlaces(
   return places
     .map((p): PlaceBarItem => {
       const s = stats.get(p.id);
-      return { ...p, avg_rating: s?.avg_rating ?? null, reviewer_count: s?.reviewer_count ?? 0 };
+      return {
+        ...p,
+        avg_rating: s?.avg_rating ?? null,
+        reviewer_count: s?.reviewer_count ?? 0,
+        review_count: reviewCounts.get(p.id) ?? 0,
+      };
     })
     .sort((a, b) => {
       const h = hits.get(b.id)! - hits.get(a.id)!;

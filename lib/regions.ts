@@ -173,19 +173,40 @@ function locateByPoint(place: PlaceLocation, sido: SidoGeo, sigungu: SigunguGeo,
   return sidoHit ? { sido: sidoHit.code, sigungu: null } : null;
 }
 
-// ───────── 색 구간 (방문 건수 → 오렌지 농도) ─────────
+// ───────── 정복 단계 (서로 다른 방문 식당 수 → 0~5단계) ─────────
 
-export const VISIT_BUCKETS = [
-  { min: 0, label: "0", fill: "#f3f4f6" },
-  { min: 1, label: "1", fill: "#ffedd5" },
-  { min: 2, label: "2~3", fill: "#fed7aa" },
-  { min: 4, label: "4~6", fill: "#fdba74" },
-  { min: 7, label: "7~9", fill: "#fb923c" },
-  { min: 10, label: "10+", fill: "#ea580c" },
-] as const;
+/** 지도 범위: 전국(시·도) 은 가파른 고난도 구간, 시·군·구는 생활권 기준 */
+export type ConquestScale = "sido" | "sigungu";
 
-export const visitFill = (count: number) =>
-  [...VISIT_BUCKETS].reverse().find((b) => count >= b.min)?.fill ?? VISIT_BUCKETS[0].fill;
+/** 단계별 최소 식당 수 (index = 단계) */
+export const CONQUEST_THRESHOLDS: Record<ConquestScale, readonly number[]> = {
+  sido: [0, 1, 10, 30, 100, 300],
+  sigungu: [0, 1, 3, 10, 25, 50],
+};
+
+/** 0단계 회색 + 1~5단계 오렌지 (5단계는 가장 진한 딥 오렌지) */
+export const CONQUEST_FILLS = ["#f3f4f6", "#ffedd5", "#fdba74", "#f97316", "#c2410c", "#7c2d12"] as const;
+
+export const MAX_CONQUEST_LEVEL = CONQUEST_FILLS.length - 1;
+
+export function conquestLevel(count: number, scale: ConquestScale) {
+  const t = CONQUEST_THRESHOLDS[scale];
+  let level = 0;
+  for (let i = 0; i < t.length; i++) if (count >= t[i]) level = i;
+  return level;
+}
+
+export const conquestFill = (count: number, scale: ConquestScale) => CONQUEST_FILLS[conquestLevel(count, scale)];
+
+/** 다음 단계까지 남은 식당 수 (5단계면 null) */
+export function remainingToNext(count: number, scale: ConquestScale) {
+  const level = conquestLevel(count, scale);
+  return level >= MAX_CONQUEST_LEVEL ? null : CONQUEST_THRESHOLDS[scale][level + 1] - count;
+}
+
+/** 범례: 0 · 1+ · 10+ … */
+export const conquestLegend = (scale: ConquestScale) =>
+  CONQUEST_THRESHOLDS[scale].map((min, i) => ({ label: i === 0 ? "0" : `${min}+`, fill: CONQUEST_FILLS[i] }));
 
 /** 개수 Map → 많은 순 [code, count][] */
 export const rankCounts = (counts: Map<string, number>) =>

@@ -73,6 +73,18 @@ export default function MyActivity({
     requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [seenRequest]);
 
+  // ?tab=records · ?tab=taste 처럼 들어오면 그 탭을 바로 연다 (홈 퀵 메뉴, 빠른 별점 완료 → 입맛 분석).
+  // 파라미터가 없으면 그대로(기본 [홈]). 화면이 캐시돼 있다가 다시 보일 때도 effect 가 다시 돌아 주소를 읽는다.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    const match = TABS.find((t) => t.key === wanted);
+    if (!match) return;
+    window.history.replaceState(null, "", "/mypage");
+    // 주소(외부 상태)를 읽어 한 번 맞추는 것이라 effect 에서 연다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab(match.key);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
@@ -101,13 +113,6 @@ export default function MyActivity({
       setReviews(reviewsRes.data ?? []);
       setBookmarkCount(bookmarksRes.count ?? 0);
       setFollow(followCounts ?? { followers: 0, following: 0 });
-      // ?tab=taste 처럼 들어오면 그 탭을 연다 (빠른 별점 완료 → 입맛 분석)
-      const wanted = new URLSearchParams(window.location.search).get("tab");
-      const match = TABS.find((t) => t.key === wanted);
-      if (match) {
-        setTab(match.key);
-        window.history.replaceState(null, "", "/mypage");
-      }
     });
     return () => {
       cancelled = true;
@@ -116,7 +121,8 @@ export default function MyActivity({
 
   const placeCount = useMemo(() => new Set(reviews?.map((r) => r.place_id)).size, [reviews]);
   const visits = useMemo<PlaceLocation[]>(
-    () => (reviews ?? []).flatMap((r) => (r.place ? [r.place] : [])),
+    // 정복 지도는 서로 다른 식당 수 기준 — 같은 식당 재방문은 1곳으로
+    () => [...new Map((reviews ?? []).flatMap((r) => (r.place ? [[r.place_id, r.place] as const] : []))).values()],
     [reviews],
   );
 
