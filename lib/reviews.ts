@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { reviewPhotosOf } from "@/lib/reviewMedia";
 
 /** 리뷰 사진 버킷 (supabase/storage.sql) */
 export const REVIEW_PHOTO_BUCKET = "review-photos";
@@ -58,13 +59,14 @@ export async function removeReviewPhotoIfUnused(
 export async function deleteMyReview(
   supabase: SupabaseClient,
   userId: string,
-  review: { id: string; photo_url: string | null },
+  review: { id: string; photo_url: string | null; photo_urls?: string[] | null },
 ) {
   const { error } = await supabase.from("reviews").delete().eq("id", review.id).eq("user_id", userId);
   if (error) {
     console.error("[reviews] 리뷰 삭제 실패", error);
     return error;
   }
-  if (review.photo_url) await removeReviewPhotoIfUnused(supabase, userId, review.photo_url, review.id);
+  // 첨부 사진 전체 (photo_urls, 예전 리뷰는 photo_url 한 장)
+  for (const url of reviewPhotosOf(review)) await removeReviewPhotoIfUnused(supabase, userId, url, review.id);
   return null;
 }

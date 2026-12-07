@@ -24,6 +24,9 @@ export type MyReview = {
   hall_of_fame_photo_url?: string | null;
   /** 입맛 분석용 (menus.sql 실행 전 DB 에는 없음) */
   recommended_menu?: string | null;
+  /** 사진 여러 장 · 두 번째 추천 메뉴 (review_multi.sql 실행 전 DB 에는 없음) */
+  recommended_menu_2?: string | null;
+  photo_urls?: string[] | null;
   price_range?: string | null;
   place: {
     id: string;

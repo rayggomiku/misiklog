@@ -2,7 +2,13 @@
  * 스푼 등급(9단계 신뢰도 레벨 — Lv.7 다이아부터 고난도 구간) + 타베로그식 가중치 별점.
  *
  * 실제 저장값(users.reviewer_level, users.trust_weight)은 DB 함수 recalc_reviewer_grade 가
- * 리뷰·좋아요·메뉴가 바뀔 때마다 트리거로 다시 계산한다 (supabase/spoon_grade.sql).
+ * 리뷰·좋아요·메뉴가 바뀔 때마다 트리거로 다시 계산한다 (최신 정의: supabase/beta_rating.sql).
+ *
+ * 역할 분리 (베타):
+ *  - 스푼 레벨(reviewer_level) = 활동 전반 점수 (리뷰 활동 + 메뉴 등록 + 메뉴판 사진 제보)
+ *  - 평점 가중치(trust_weight) = 리뷰 활동 점수만 (방문 식당 수 · 사진 · 긴 리뷰 · 받은 좋아요) 로 정한 단계의 기본 가중치
+ *                               − 복붙 · 편향 패널티 → 0.30~2.00
+ *  - 공식 별점 = 약한 베이지안 평균 (RATING_PRIOR, weightedAverage)
  * 이 파일은 같은 규칙의 상수와 계산 함수 — 화면 표시와 규칙 확인(테스트)용이다.
  * ⚠️ 숫자를 바꿀 때는 supabase/spoon_grade.sql 도 같이 바꿔야 실제 반영된다.
  */
@@ -76,6 +82,22 @@ export const TRUST_GUARDS = {
 export const TRUST_WEIGHT_MIN = 0.3;
 export const TRUST_WEIGHT_MAX = 2.0;
 
+/**
+ * 베이지안 보정 (공식·참고 별점 공통) — DB 함수 rating_prior_weight() · rating_prior_score() 와 같은 값.
+ *   별점 = (weight × score + Σ 가중치×별점) / (weight + Σ 가중치)
+ * 베타: 약하게 (리뷰 몇 개로도 점수 변화가 보이도록). 성숙기 목표 분포(4.5+ 약 0.07% · 4.0~4.49 약 3%)에 맞춰
+ * weight 를 올리거나 score 를 조정한다 — 바꿀 땐 supabase/beta_rating.sql 의 두 함수도 함께.
+ */
+export const RATING_PRIOR = { weight: 2.0, score: 3.2 } as const;
+
+/** 베타 보류 규칙 — 표본이 쌓일 때까지 0 (적용 안 함) */
+export const RATING_WEIGHT_DEFERRED = {
+  /** 초저성실 단문 리뷰 감점 */
+  lowEffortPenalty: 0,
+  /** 장르별(카테고리 전문성) 가중치 */
+  genreBonus: 0,
+} as const;
+
 export const INFO_PHOTO_TAGS = ["메뉴판", "가게 내·외부"] as const;
 export const PHOTO_TAGS = ["음식", ...INFO_PHOTO_TAGS] as const;
 export type PhotoTag = (typeof PHOTO_TAGS)[number];
@@ -94,9 +116,13 @@ export type TrustReview = {
 };
 
 export type TrustResult = {
-  /** 비공개 내부 점수 (화면에 숫자로 보여주지 않는다) */
+  /** 비공개 내부 점수 — 활동 전반 (스푼 레벨용, 화면에 숫자로 보여주지 않는다) */
   score: number;
+  /** 리뷰 활동 점수 (평점 가중치용 — 메뉴 · 메뉴판 사진 제외) */
+  reviewScore: number;
   level: SpoonLevel;
+  /** 평점 가중치를 정한 단계 (reviewScore 기준) */
+  ratingLevel: SpoonLevel;
   weight: number;
   copyPasteCount: number;
   penalties: { copyPaste: boolean; bias: boolean };
@@ -174,23 +200,21 @@ export function computeTrust(
     0
   );
 
+  // 리뷰 활동 점수 → 평점 가중치 / 여기에 메뉴 · 메뉴판 사진을 더한 활동 전반 점수 → 스푼 레벨
+  const reviewScore = distinctPlaces * P.perPlace + photoPoints + longReviews * P.perLongReview + likePoints;
   const score =
-    distinctPlaces * P.perPlace +
-    photoPoints +
-    longReviews * P.perLongReview +
-    Math.min(menuCount, P.menuCap) * P.perMenu +
-    likePoints +
-    Math.min(menuPhotoPoints, P.menuPhotoCap);
+    reviewScore + Math.min(menuCount, P.menuCap) * P.perMenu + Math.min(menuPhotoPoints, P.menuPhotoCap);
 
   const level = levelForScore(score);
-  let weight = gradeOf(level).baseWeight;
+  const ratingLevel = levelForScore(reviewScore);
+  let weight = gradeOf(ratingLevel).baseWeight;
   const copyPaste = copyPasteCount >= G.copyPastePenaltyCount;
   if (copyPaste) weight -= G.copyPastePenalty;
   const bias = reviews.length >= G.biasMinReviews && stddevPop(reviews.map((r) => Number(r.rating))) < G.biasMaxStddev;
   if (bias) weight -= G.biasPenalty;
   weight = Math.round(Math.min(TRUST_WEIGHT_MAX, Math.max(TRUST_WEIGHT_MIN, weight)) * 100) / 100;
 
-  return { score, level, weight, copyPasteCount, penalties: { copyPaste, bias } };
+  return { score, reviewScore, level, ratingLevel, weight, copyPasteCount, penalties: { copyPaste, bias } };
 }
 
 /** 공식 별점 공개에 필요한 서로 다른 리뷰어 수 (place_stats 뷰의 count(*) >= 3) */
@@ -199,12 +223,13 @@ export const OFFICIAL_MIN_REVIEWERS = 3;
 export const DEFAULT_TRUST_WEIGHT = 0.6;
 
 /**
- * 공식 별점 = place_stats 뷰와 완전히 같은 식.
- *   round( SUM(coalesce(trust_weight, 0.60) × rating) / SUM(coalesce(trust_weight, 0.60)), 2 )
+ * 공식 별점 = place_stats 뷰(supabase/beta_rating.sql)와 완전히 같은 식 (약한 베이지안 평균).
+ *   round( (prior_weight × prior_score + SUM(coalesce(trust_weight, 0.60) × rating))
+ *          / (prior_weight + SUM(coalesce(trust_weight, 0.60))), 2 )
  * entries 는 '리뷰어당 그 매장 최신 리뷰 1개'. 리뷰어가 minReviewers 명 미만이면 null.
  * (기본 3명 = 공식 별점. 1 을 넘기면 1~2명 '참고 별점'도 같은 식으로 계산 — place_stats 뷰와 같음, lib/ratingTier.ts)
  *
- * 소수점 오차 없이 맞추려고 정수로 계산한다: trust_weight 는 numeric(3,2) → ×100, rating 은 numeric(2,1) → ×10.
+ * 소수점 오차 없이 맞추려고 정수로 계산한다: 가중치(trust_weight · prior weight) → ×100, 점수(rating · prior score) → ×100.
  * Postgres numeric round 는 .5 를 0 에서 먼 쪽으로 올린다 (별점은 양수라 일반 반올림과 같음).
  */
 export function weightedAverage(
@@ -212,14 +237,15 @@ export function weightedAverage(
   minReviewers = OFFICIAL_MIN_REVIEWERS,
 ): number | null {
   if (entries.length < Math.max(1, minReviewers)) return null;
-  let num = 0; // Σ (w×100)(r×10)
-  let den = 0; // Σ (w×100)
+  const priorWeight = Math.round(RATING_PRIOR.weight * 100);
+  let num = priorWeight * Math.round(RATING_PRIOR.score * 100); // Σ (w×100)(r×100), 보정값 포함
+  let den = priorWeight; // Σ (w×100), 보정값 포함
   for (const e of entries) {
     const w = Math.round(Number(e.weight ?? DEFAULT_TRUST_WEIGHT) * 100);
-    num += w * Math.round(Number(e.rating) * 10);
+    num += w * Math.round(Number(e.rating) * 100);
     den += w;
   }
-  if (den === 0) return null; // nullif(…, 0)
-  // 평균×100 = num×10 / den 을 정수로 반올림
-  return Math.floor((num * 20 + den) / (2 * den)) / 100;
+  if (den === 0) return null;
+  // 평균×100 = num / den 을 정수로 반올림
+  return Math.floor((num * 2 + den) / (2 * den)) / 100;
 }

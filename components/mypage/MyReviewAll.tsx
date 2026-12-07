@@ -9,6 +9,8 @@ import { isOfficial } from "@/lib/ratingTier";
 import { fetchReviewLikes } from "@/lib/social";
 import { formatVisitDate } from "@/lib/visitDate";
 import type { MyReview } from "@/components/mypage/MyReviewList";
+import { ReviewThumb } from "@/components/ReviewPhotos";
+import { reviewPhotosOf } from "@/lib/reviewMedia";
 
 /** 리뷰 정렬 5가지 */
 export const REVIEW_SORTS = [
@@ -133,10 +135,7 @@ export function ReviewCard({
             <p className="mt-1.5 text-sm text-gray-300">별점만 남긴 기록</p>
           )}
         </div>
-        {r.photo_url && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={r.photo_url} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
-        )}
+        <ReviewThumb photos={reviewPhotosOf(r)} className="h-20 w-20" />
       </div>
       <div className="mt-2 flex items-center text-xs text-gray-500">
         <span className="flex items-center gap-1">

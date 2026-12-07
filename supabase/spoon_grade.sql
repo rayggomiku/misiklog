@@ -1,4 +1,6 @@
 -- 스푼 등급(9단계 신뢰도 레벨 — Lv.7 다이아부터 고난도) + 가중치 별점 — Supabase SQL Editor 에서 한 번 실행
+-- ⚠️ place_stats 뷰 · recalc_reviewer_grade 의 최신 정의는 supabase/beta_rating.sql (베이지안 보정 · 평점 가중치 분리).
+--    이 파일을 다시 실행했다면 beta_rating.sql 도 다시 실행할 것.
 -- 여러 번 실행해도 안전하다 (if not exists / create or replace / drop trigger if exists).
 -- 계산 규칙 숫자는 lib/spoonGrade.ts 와 같다. 바꿀 때는 두 곳을 함께 바꾼다. (실제 반영은 이 SQL 이 기준)
 -- menu_photos.sql 을 실행한 뒤 이 파일을 한 번 더 실행하면 메뉴판 사진 보너스까지 반영된다.

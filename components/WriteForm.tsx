@@ -32,7 +32,14 @@ import StarRatingInput from "@/components/StarRatingInput";
 import RatingGuideDialog, { RatingGuideLine } from "@/components/RatingGuideDialog";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 import QuickRateOnboarding, { QUICK_RATE_GOAL, hasFinishedQuickRate } from "@/components/QuickRateOnboarding";
-import { PHOTO_TAGS, type PhotoTag } from "@/lib/spoonGrade";
+import type { PhotoTag } from "@/lib/spoonGrade";
+import {
+  RECOMMENDED_MENU_MAX,
+  REVIEW_MEDIA_COLUMNS,
+  REVIEW_PHOTO_MAX,
+  reviewMenusOf,
+  reviewPhotosOf,
+} from "@/lib/reviewMedia";
 import { hasMenuPhoto } from "@/lib/menuPhotos";
 import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 import { withOptionalColumns } from "@/lib/optionalColumns";
@@ -53,8 +60,12 @@ const today = () => {
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MULTI_NOT_READY = "사진 여러 장 · 추천 메뉴 2개 기능이 아직 준비 중이에요. 사진 1장 · 추천 메뉴 1개로 저장해 주세요.";
 
-type Photo = { blob: Blob; previewUrl: string };
+/** 첨부 사진 한 장: 수정 중인 리뷰에 이미 있던 사진 / 새로 고른 사진(압축본) */
+type PhotoItem = { kind: "existing"; url: string } | { kind: "new"; key: string; blob: Blob; previewUrl: string };
+/** 고른 추천 메뉴 (price: 새 메뉴로 등록할 때 쓸 가격, 없으면 null) */
+type PickedMenu = { name: string; price: number | null };
 type LastVisit = { visited_at: string; visited_precision: VisitPrecision };
 
 /** 수정할 내 리뷰 (/write?edit=리뷰id) */
@@ -68,6 +79,8 @@ type EditRow = {
   visit_count: number;
   /** 새 SQL 실행 전 DB 에는 없음 → undefined */
   recommended_menu?: string | null;
+  recommended_menu_2?: string | null;
+  photo_urls?: string[] | null;
   price_range?: string | null;
   photo_tag?: PhotoTag | null;
   place: Place | null;
@@ -75,11 +88,13 @@ type EditRow = {
 type Editing = {
   id: string;
   originalRating: number;
-  /** 원래 사진 (바꾸거나 빼면 저장 후 파일 정리) */
-  originalPhotoUrl: string | null;
+  /** 원래 사진들 (빼면 저장 후 파일 정리) */
+  originalPhotoUrls: string[];
   /** 해당 칸이 DB 에 있는지 (없으면 수정 저장에서 뺀다) */
   hasMenuColumns: boolean;
   hasPhotoTag: boolean;
+  hasMenu2: boolean;
+  hasPhotoUrls: boolean;
 };
 
 export default function WriteForm() {
@@ -97,9 +112,14 @@ export default function WriteForm() {
   const [comment, setComment] = useState("");
   /** 선택한 매장의 메뉴 (추천 메뉴 칩) */
   const [placeMenus, setPlaceMenus] = useState<PlaceMenu[]>([]);
-  const [recommendedMenu, setRecommendedMenu] = useState("");
+  /** 고른 추천 메뉴 (최대 RECOMMENDED_MENU_MAX 개, 고른 순서대로 저장) */
+  const [pickedMenus, setPickedMenus] = useState<PickedMenu[]>([]);
+  /** 직접 입력 중인 메뉴 이름 */
+  const [menuInput, setMenuInput] = useState("");
   /** 새 추천 메뉴의 가격 (숫자만, 선택) */
   const [menuPrice, setMenuPrice] = useState("");
+  /** 2개를 넘게 고르려 할 때 안내 */
+  const [menuLimitHit, setMenuLimitHit] = useState(false);
   /** 선택한 매장에 메뉴판 사진이 0장이면 true (모르면 null) */
   const [menuPhotoMissing, setMenuPhotoMissing] = useState<boolean | null>(null);
   const [menuNotice, setMenuNotice] = useState<string | null>(null);
@@ -113,10 +133,10 @@ export default function WriteForm() {
   /** 이 매장에 남긴 내 기존 리뷰 수 (null = 아직 조회 전). 방문 횟수는 이 값 + 1 로 자동 고정 */
   const [previousCount, setPreviousCount] = useState<number | null>(null);
   const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
-  const [photo, setPhoto] = useState<Photo | null>(null);
+  /** 첨부 사진 (최대 REVIEW_PHOTO_MAX 장, 첫 장이 대표 사진) */
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
-  /** 사진 유형 (사진을 붙이면 기본 '음식') */
-  const [photoTag, setPhotoTag] = useState<PhotoTag | null>("음식");
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,8 +145,6 @@ export default function WriteForm() {
   /** 기존 리뷰 수정 중이면 그 정보 (null = 새 기록) */
   const [editing, setEditing] = useState<Editing | null>(null);
   const editingRef = useRef<string | null>(null);
-  /** 수정 중인 리뷰에 이미 있는 사진 (새 사진을 고르면 그쪽이 우선, X 로 빼면 null) */
-  const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | null>(null);
 
   // 별점 기준 가이드 · 5.0점 5곳 한정 슬롯
   const [guideOpen, setGuideOpen] = useState(false);
@@ -150,8 +168,7 @@ export default function WriteForm() {
     setPlaceResults([]);
     setPreviousCount(null);
     setLastVisit(null);
-    setRecommendedMenu("");
-    setMenuPrice("");
+    clearMenus();
     setPlaceMenus([]);
     setMenuPhotoMissing(null);
     setMenuNotice(null);
@@ -175,7 +192,7 @@ export default function WriteForm() {
   /** /write?edit=리뷰id : 내 리뷰의 기존 내용을 폼에 모두 채운다 (식당은 고정) */
   async function loadForEdit(reviewId: string, uid: string) {
     const supabase = createClient();
-    const { data, error: loadError } = await withOptionalColumns(["recommended_menu", "price_range", "photo_tag"], (enabled) =>
+    const { data, error: loadError } = await withOptionalColumns(["recommended_menu", "price_range", "photo_tag", ...REVIEW_MEDIA_COLUMNS], (enabled) =>
       supabase
         .from("reviews")
         .select(
@@ -196,28 +213,30 @@ export default function WriteForm() {
       return;
     }
     const p = pickPlace(data.place);
-    removePhoto();
+    const originalPhotoUrls = reviewPhotosOf(data);
+    clearPhotos();
     editingRef.current = data.id;
     setEditing({
       id: data.id,
       originalRating: Number(data.rating),
-      originalPhotoUrl: data.photo_url,
+      originalPhotoUrls,
       hasMenuColumns: data.recommended_menu !== undefined,
       hasPhotoTag: data.photo_tag !== undefined,
+      hasMenu2: data.recommended_menu_2 !== undefined,
+      hasPhotoUrls: data.photo_urls !== undefined,
     });
     setPlace(p);
     setPlaceQuery("");
     setPlaceResults([]);
     setRating(Number(data.rating));
     setComment(data.comment ?? "");
-    setRecommendedMenu(data.recommended_menu ?? "");
-    setMenuPrice("");
+    clearMenus();
+    setPickedMenus(reviewMenusOf(data).map((name) => ({ name, price: null })));
     setPriceRange((data.price_range as PriceRange | null | undefined) ?? null);
     setMonthOnly(data.visited_precision === "month");
     setVisitedAt(data.visited_at);
     setVisitedMonth(data.visited_at.slice(0, 7));
-    setExistingPhotoUrl(data.photo_url);
-    setPhotoTag(data.photo_url ? (data.photo_tag ?? null) : "음식");
+    setPhotos(originalPhotoUrls.map((url) => ({ kind: "existing", url })));
     // 방문 횟수는 그 리뷰 값 그대로
     setPreviousCount(Math.max(0, data.visit_count - 1));
     setLastVisit(null);
@@ -318,36 +337,90 @@ export default function WriteForm() {
     return () => clearTimeout(timer);
   }, [placeQuery]);
 
-  async function onPickPhoto(file: File | undefined) {
-    if (!file) return;
+  /** 사진 여러 장 고르기 → 한 장씩 압축해서 뒤에 붙인다 (최대 REVIEW_PHOTO_MAX 장) */
+  async function onPickPhotos(fileList: FileList | null) {
+    const files = Array.from(fileList ?? []);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (files.length === 0) return;
+    const room = REVIEW_PHOTO_MAX - photos.length;
+    setPhotoNotice(files.length > room ? `사진은 최대 ${REVIEW_PHOTO_MAX}장까지 올릴 수 있어요.` : null);
+    if (room <= 0) return;
     setPhotoBusy(true);
     setError(null);
-    try {
-      const blob = await compressImage(file);
-      if (photo) URL.revokeObjectURL(photo.previewUrl);
-      setPhoto({ blob, previewUrl: URL.createObjectURL(blob) });
-    } catch {
-      setError("이 사진은 사용할 수 없어요. 다른 사진을 골라 주세요.");
-    } finally {
-      setPhotoBusy(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+    let failed = 0;
+    for (const file of files.slice(0, room)) {
+      try {
+        const blob = await compressImage(file);
+        const item: PhotoItem = { kind: "new", key: crypto.randomUUID(), blob, previewUrl: URL.createObjectURL(blob) };
+        setPhotos((list) => [...list, item]);
+      } catch {
+        failed++;
+      }
     }
+    if (failed > 0) setError(`사진 ${failed}장은 사용할 수 없어 빼고 올렸어요.`);
+    setPhotoBusy(false);
   }
 
-  function removePhoto() {
-    if (photo) URL.revokeObjectURL(photo.previewUrl);
-    setPhoto(null);
-    setPhotoTag("음식");
+  function removePhotoAt(index: number) {
+    setPhotos((list) => {
+      const target = list[index];
+      if (target?.kind === "new") URL.revokeObjectURL(target.previewUrl);
+      return list.filter((_, i) => i !== index);
+    });
+    setPhotoNotice(null);
+  }
+
+  function clearPhotos() {
+    setPhotos((list) => {
+      list.forEach((p) => p.kind === "new" && URL.revokeObjectURL(p.previewUrl));
+      return [];
+    });
+    setPhotoNotice(null);
+  }
+
+  function clearMenus() {
+    setPickedMenus([]);
+    setMenuInput("");
+    setMenuPrice("");
+    setMenuLimitHit(false);
+  }
+
+  const isPicked = (name: string) => pickedMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(name));
+
+  /** 가게 메뉴 칩: 누르면 선택/해제. 이미 2개면 더 고르지 않고 안내 */
+  function togglePlaceMenu(name: string) {
+    if (isPicked(name)) {
+      setPickedMenus((list) => list.filter((m) => normalizeMenuName(m.name) !== normalizeMenuName(name)));
+      setMenuLimitHit(false);
+      return;
+    }
+    if (pickedMenus.length >= RECOMMENDED_MENU_MAX) return setMenuLimitHit(true);
+    setPickedMenus((list) => [...list, { name, price: null }]);
+  }
+
+  /** 직접 입력한 메뉴 추가 (가게 메뉴와 이름이 같으면 그 메뉴로) */
+  function addTypedMenu() {
+    const typed = menuInput.trim().replace(/s+/g, " ");
+    if (!typed) return;
+    if (isPicked(typed)) {
+      setMenuInput("");
+      setMenuPrice("");
+      return;
+    }
+    if (pickedMenus.length >= RECOMMENDED_MENU_MAX) return setMenuLimitHit(true);
+    const known = placeMenus.find((m) => normalizeMenuName(m.name) === normalizeMenuName(typed));
+    setPickedMenus((list) => [...list, known ? { name: known.name, price: null } : { name: typed, price: parseMenuPrice(menuPrice) }]);
+    setMenuInput("");
+    setMenuPrice("");
   }
 
   function resetForm() {
-    removePhoto();
+    clearPhotos();
     setPlace(null);
     setRating(0);
     setComment("");
     setPlaceMenus([]);
-    setRecommendedMenu("");
-    setMenuPrice("");
+    clearMenus();
     setMenuPhotoMissing(null);
     setMenuNotice(null);
     setPriceRange(null);
@@ -360,7 +433,6 @@ export default function WriteForm() {
     setError(null);
     setEditing(null);
     editingRef.current = null;
-    setExistingPhotoUrl(null);
   }
 
   /** 수정 그만두기 → 이전 화면(없으면 마이페이지)으로 */
@@ -379,19 +451,35 @@ export default function WriteForm() {
   const canSubmit = !!place && previousCount !== null && rating > 0 && dateValid && !saving && !photoBusy;
 
   /** 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록 (입력한 가격, 없으면 null) — 실패해도 리뷰는 저장된 것 */
-  async function registerMenu(menuName: string) {
-    if (!place || !menuName) return;
-    if (placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menuName))) return;
-    const { error: menuError } = await createClient()
-      .from("place_menus")
-      .insert({ place_id: place.id, name: menuName, price: parseMenuPrice(menuPrice) });
-    // 23505: 그 사이 누가 같은 메뉴를 등록함 → 괜찮음
-    if (menuError && menuError.code !== "23505") console.error("[WriteForm] 추천 메뉴 자동 등록 실패", menuError);
+  async function registerMenus(menus: PickedMenu[]) {
+    if (!place) return;
+    for (const menu of menus) {
+      if (placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menu.name))) continue;
+      const { error: menuError } = await createClient()
+        .from("place_menus")
+        .insert({ place_id: place.id, name: menu.name, price: menu.price });
+      // 23505: 그 사이 누가 같은 메뉴를 등록함 → 괜찮음
+      if (menuError && menuError.code !== "23505") console.error("[WriteForm] 추천 메뉴 자동 등록 실패", menuError);
+    }
+  }
+
+  /** 저장할 추천 메뉴: 고른 것 + 입력칸에 남아 있는 메뉴(자리가 남았으면 함께) */
+  function menusToSave(): PickedMenu[] {
+    const typed = menuInput.trim().replace(/\s+/g, " ");
+    if (!typed || isPicked(typed) || pickedMenus.length >= RECOMMENDED_MENU_MAX) return pickedMenus;
+    const known = placeMenus.find((m) => normalizeMenuName(m.name) === normalizeMenuName(typed));
+    return [...pickedMenus, known ? { name: known.name, price: null } : { name: typed, price: parseMenuPrice(menuPrice) }];
   }
 
   /** swapReviewId: 교체 모달에서 고른 기존 인생 맛집의 최신 리뷰 (4.5로 내린 뒤 저장) */
   async function submit(swapReviewId?: string) {
     if (!canSubmit || !place || !userId) return;
+    const menus = menusToSave();
+    // review_multi.sql 실행 전 DB 면 사진 2장 이상 · 추천 메뉴 2개는 저장할 칸이 없다
+    if (editing && ((photos.length > 1 && !editing.hasPhotoUrls) || (menus.length > 1 && !editing.hasMenu2))) {
+      setError(MULTI_NOT_READY);
+      return;
+    }
     setSaving(true);
     setError(null);
     const supabase = createClient();
@@ -427,40 +515,50 @@ export default function WriteForm() {
       if (swapReviewId) await setMyReviewRating(supabase, userId, swapReviewId, 5);
     };
 
-    // 1) 사진 업로드 (선택)
-    let photoUrl: string | null = null;
-    let photoPath: string | null = null;
-    if (photo) {
-      photoPath = `${userId}/${crypto.randomUUID()}.jpg`;
+    // 1) 새로 고른 사진 업로드 (화면 순서 그대로, 첫 장이 대표 사진)
+    const uploadedPaths: string[] = [];
+    const finalPhotoUrls: string[] = [];
+    const removeUploads = async () => {
+      if (uploadedPaths.length > 0) await supabase.storage.from(PHOTO_BUCKET).remove(uploadedPaths);
+    };
+    for (const item of photos) {
+      if (item.kind === "existing") {
+        finalPhotoUrls.push(item.url);
+        continue;
+      }
+      const path = `${userId}/${crypto.randomUUID()}.jpg`;
       const { error: uploadError } = await supabase.storage
         .from(PHOTO_BUCKET)
-        .upload(photoPath, photo.blob, { contentType: "image/jpeg", upsert: false });
+        .upload(path, item.blob, { contentType: "image/jpeg", upsert: false });
       if (uploadError) {
+        await removeUploads();
         await undoSwap();
         setError("사진을 올리지 못했어요. 다시 시도해 주세요.");
         setSaving(false);
         return;
       }
-      photoUrl = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(photoPath).data.publicUrl;
+      uploadedPaths.push(path);
+      finalPhotoUrls.push(supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl);
     }
-
-    const menuName = recommendedMenu.trim().replace(/\s+/g, " ");
+    const firstPhotoUrl = finalPhotoUrls[0] ?? null;
 
     // 2') 수정: 기존 리뷰를 UPDATE (방문 횟수는 그대로) → 바뀌거나 뺀 예전 사진 정리 → 이전 화면으로
     if (editing) {
-      const finalPhotoUrl = photoUrl ?? existingPhotoUrl;
       const update: Record<string, unknown> = {
         rating,
         comment: comment.trim() || null,
-        photo_url: finalPhotoUrl,
+        photo_url: firstPhotoUrl,
         visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
         visited_precision: monthOnly ? "month" : "day",
       };
       if (editing.hasMenuColumns) {
-        update.recommended_menu = menuName || null;
+        update.recommended_menu = menus[0]?.name ?? null;
         update.price_range = priceRange;
       }
-      if (editing.hasPhotoTag) update.photo_tag = finalPhotoUrl ? photoTag : null;
+      if (editing.hasMenu2) update.recommended_menu_2 = menus[1]?.name ?? null;
+      if (editing.hasPhotoUrls) update.photo_urls = finalPhotoUrls.length > 0 ? finalPhotoUrls : null;
+      // 사진 분류 UI 는 없앴다 — 대표 사진이 바뀌면 예전 분류는 지운다
+      if (editing.hasPhotoTag && firstPhotoUrl !== (editing.originalPhotoUrls[0] ?? null)) update.photo_tag = null;
       const { error: updateError } = await supabase
         .from("reviews")
         .update(update)
@@ -468,16 +566,17 @@ export default function WriteForm() {
         .eq("user_id", userId);
       if (updateError) {
         console.error("[WriteForm] 리뷰 수정 실패", updateError);
-        if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
+        await removeUploads(); // 올린 사진 정리
         await undoSwap();
         setError("수정하지 못했어요. 다시 시도해 주세요.");
         setSaving(false);
         return;
       }
-      if (editing.originalPhotoUrl && editing.originalPhotoUrl !== finalPhotoUrl) {
-        await removeReviewPhotoIfUnused(supabase, userId, editing.originalPhotoUrl, editing.id);
+      // 뺀 예전 사진 파일 정리
+      for (const url of editing.originalPhotoUrls) {
+        if (!finalPhotoUrls.includes(url)) await removeReviewPhotoIfUnused(supabase, userId, url, editing.id);
       }
-      await registerMenu(menuName);
+      await registerMenus(menus);
       setSwapCandidates(null);
       fetchFiveStarSlots(supabase, userId)
         .then(setSlots)
@@ -493,36 +592,35 @@ export default function WriteForm() {
       place_id: place.id,
       rating,
       comment: comment.trim() || null,
-      photo_url: photoUrl,
+      photo_url: firstPhotoUrl,
       visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
       visited_precision: monthOnly ? "month" : "day",
       visit_count: visitCount,
-      ...(menuName ? { recommended_menu: menuName } : {}),
+      // 첫 번째 값은 예전 칸에, 두 번째부터는 새 칸에 (review_multi.sql)
+      ...(menus[0] ? { recommended_menu: menus[0].name } : {}),
+      ...(menus[1] ? { recommended_menu_2: menus[1].name } : {}),
+      ...(finalPhotoUrls.length > 1 ? { photo_urls: finalPhotoUrls } : {}),
       ...(priceRange ? { price_range: priceRange } : {}),
     };
-    const tag = photoUrl ? photoTag : null;
-    const withTag: Record<string, unknown> = tag ? { ...row, photo_tag: tag } : row;
-    let { error: insertError } = await supabase.from("reviews").insert(withTag);
-    // spoon_grade.sql 실행 전이라 photo_tag 칸이 없으면 사진 유형만 빼고 다시 저장
-    // (없는 칸에 insert 하면 PGRST204 · 42703 등으로 오므로 에러 메시지의 칸 이름으로 판단)
-    if (tag && insertError?.message?.includes("photo_tag")) {
-      ({ error: insertError } = await supabase.from("reviews").insert(row));
-    }
+    const { error: insertError } = await supabase.from("reviews").insert(row);
     if (insertError) {
       console.error("[WriteForm] 리뷰 저장 실패", insertError);
-      if (photoPath) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath]); // 올린 사진 정리
+      await removeUploads(); // 올린 사진 정리
       await undoSwap();
+      const message = insertError.message ?? "";
       setError(
-        isMissingSchema(insertError)
-          ? "추천 메뉴·가격대 기능이 아직 준비 중이에요. 두 항목을 비우고 저장해 주세요."
-          : "기록을 저장하지 못했어요. 다시 시도해 주세요.",
+        !isMissingSchema(insertError)
+          ? "기록을 저장하지 못했어요. 다시 시도해 주세요."
+          : message.includes("photo_urls") || message.includes("recommended_menu_2")
+            ? MULTI_NOT_READY
+            : "추천 메뉴·가격대 기능이 아직 준비 중이에요. 두 항목을 비우고 저장해 주세요.",
       );
       setSaving(false);
       return;
     }
 
     // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록
-    await registerMenu(menuName);
+    await registerMenus(menus);
 
     // 3) 지도로 이동 → 그 매장 상세 시트가 열리고 기록 매장 핀으로 표시됨
     const placeId = place.id;
@@ -564,9 +662,10 @@ export default function WriteForm() {
     );
   }
 
-  /** 직접 입력한 추천 메뉴가 이 가게 메뉴에 없는 새 메뉴인지 */
+  /** 직접 입력 중인 추천 메뉴가 이 가게 메뉴에 없는 새 메뉴인지 */
   const isNewMenu =
-    !!recommendedMenu.trim() && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu));
+    !!menuInput.trim() && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menuInput));
+  const menuFull = pickedMenus.length >= RECOMMENDED_MENU_MAX;
 
   if (quickRate && userId) {
     return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;
@@ -709,24 +808,45 @@ export default function WriteForm() {
         </p>
       </div>
 
-      {/* 3-1. 추천 메뉴 (매장 메뉴 칩 선택 또는 직접 입력) */}
+      {/* 3-1. 추천 메뉴 (최대 2개: 매장 메뉴 칩 선택 또는 직접 입력) */}
       <div className="mt-4">
-        <h2 className="mb-2 text-sm font-semibold text-gray-700">추천 메뉴 (선택)</h2>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold text-gray-700">추천 메뉴 (선택)</h2>
+          <span className="text-xs text-gray-400">
+            최대 {RECOMMENDED_MENU_MAX}개 · {pickedMenus.length}/{RECOMMENDED_MENU_MAX}
+          </span>
+        </div>
+        {/* 고른 메뉴 (X 로 빼기) */}
+        {pickedMenus.length > 0 && (
+          <ul className="mb-2 flex flex-wrap gap-1.5">
+            {pickedMenus.map((m) => (
+              <li key={normalizeMenuName(m.name)}>
+                <button
+                  type="button"
+                  onClick={() => togglePlaceMenu(m.name)}
+                  aria-label={`${m.name} 빼기`}
+                  className="flex h-9 max-w-full items-center gap-1 rounded-full bg-orange-500 pl-3 pr-2 text-sm font-semibold text-white active:bg-orange-600"
+                >
+                  <span className="truncate">{m.name}</span>
+                  {m.price !== null && <span className="font-normal opacity-80">{m.price.toLocaleString("ko-KR")}원</span>}
+                  <X size={15} className="shrink-0" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {placeMenus.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {placeMenus.slice(0, 20).map((m) => {
-              const on = !!recommendedMenu.trim() && normalizeMenuName(m.name) === normalizeMenuName(recommendedMenu);
+              const on = isPicked(m.name);
               return (
                 <button
                   key={m.id}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => {
-                    setRecommendedMenu(on ? "" : m.name);
-                    setMenuPrice("");
-                  }}
+                  onClick={() => togglePlaceMenu(m.name)}
                   className={`h-9 max-w-full truncate rounded-full px-3 text-sm transition-colors ${
-                    on ? "bg-orange-500 font-semibold text-white" : "border border-gray-300 bg-white text-gray-700 active:bg-gray-50"
+                    on ? "border border-orange-500 bg-orange-50 font-semibold text-orange-600" : "border border-gray-300 bg-white text-gray-700 active:bg-gray-50"
                   }`}
                 >
                   {m.name}
@@ -737,16 +857,31 @@ export default function WriteForm() {
         )}
         <div className="flex gap-2">
           <input
-            value={recommendedMenu}
-            onChange={(e) => setRecommendedMenu(e.target.value)}
+            value={menuInput}
+            onChange={(e) => {
+              setMenuInput(e.target.value);
+              setMenuLimitHit(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                addTypedMenu();
+              }
+            }}
             maxLength={MENU_NAME_MAX}
-            disabled={!place}
-            placeholder={placeMenus.length > 0 ? "목록에 없으면 직접 입력" : "메뉴 이름 직접 입력 (예: 김치찌개)"}
+            disabled={!place || menuFull}
+            placeholder={
+              menuFull
+                ? `추천 메뉴 ${RECOMMENDED_MENU_MAX}개를 모두 골랐어요`
+                : placeMenus.length > 0
+                  ? "목록에 없으면 직접 입력"
+                  : "메뉴 이름 직접 입력 (예: 김치찌개)"
+            }
             className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500 disabled:bg-gray-50"
           />
           {/* 새 메뉴를 직접 입력할 때만: 가격(선택) */}
           {isNewMenu && (
-            <div className="relative w-[118px] shrink-0">
+            <div className="relative w-[104px] shrink-0">
               <input
                 value={menuPrice ? Number(menuPrice).toLocaleString("ko-KR") : ""}
                 onChange={(e) => setMenuPrice(e.target.value.replace(/[^\d]/g, "").slice(0, 8))}
@@ -758,8 +893,22 @@ export default function WriteForm() {
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">원</span>
             </div>
           )}
+          {menuInput.trim() && (
+            <button
+              type="button"
+              onClick={addTypedMenu}
+              className="h-12 shrink-0 rounded-xl bg-gray-900 px-4 text-sm font-semibold text-white active:bg-gray-700"
+            >
+              추가
+            </button>
+          )}
         </div>
         {isNewMenu && <p className="mt-1 text-xs text-gray-400">새 메뉴예요. 저장하면 이 가게 메뉴에도 함께 등록돼요.</p>}
+        {menuLimitHit && (
+          <p className="mt-1 text-xs text-orange-600">
+            추천 메뉴는 최대 {RECOMMENDED_MENU_MAX}개까지 고를 수 있어요. 바꾸려면 고른 메뉴를 먼저 빼 주세요.
+          </p>
+        )}
       </div>
 
       {/* 3-2. 1인당 가격대 */}
@@ -829,39 +978,60 @@ export default function WriteForm() {
         )}
       </div>
 
-      {/* 5. 사진 */}
+      {/* 5. 사진 (여러 장, 첫 장이 대표 사진) */}
       <div className="mt-8">
-        <h2 className="mb-2 text-sm font-semibold text-gray-700">사진 (선택)</h2>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold text-gray-700">사진 (선택)</h2>
+          {photos.length > 0 && (
+            <span className="text-xs text-gray-400">
+              {photos.length}/{REVIEW_PHOTO_MAX}
+            </span>
+          )}
+        </div>
         <input
           ref={fileInputRef}
           type="file"
           accept="image/*"
+          multiple
           className="hidden"
-          onChange={(e) => onPickPhoto(e.target.files?.[0])}
+          onChange={(e) => onPickPhotos(e.target.files)}
         />
-        {photo || existingPhotoUrl ? (
-          <div className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={photo?.previewUrl ?? existingPhotoUrl!} alt="첨부한 사진" className="h-48 w-full rounded-xl object-cover" />
-            {/* 수정 중 기존 사진: 다른 사진으로 바꾸기 */}
-            {!photo && (
+        {photos.length > 0 ? (
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+            {photos.map((p, i) => (
+              <div key={p.kind === "new" ? p.key : p.url} className="relative h-24 w-24 shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={p.kind === "new" ? p.previewUrl : p.url}
+                  alt={`첨부한 사진 ${i + 1}`}
+                  className="h-full w-full rounded-xl bg-gray-100 object-cover"
+                />
+                {i === 0 && (
+                  <span className="absolute bottom-1 left-1 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold leading-[18px] text-white">
+                    대표
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label={`사진 ${i + 1} 빼기`}
+                  onClick={() => removePhotoAt(i)}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            ))}
+            {photos.length < REVIEW_PHOTO_MAX && (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={photoBusy}
-                className="absolute bottom-2 right-2 h-9 rounded-full bg-black/60 px-3 text-xs font-semibold text-white"
+                className="flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 text-xs text-gray-500 active:bg-gray-50"
               >
-                {photoBusy ? "사진 줄이는 중…" : "사진 바꾸기"}
+                <Camera size={20} />
+                {photoBusy ? "줄이는 중…" : "추가"}
               </button>
             )}
-            <button
-              type="button"
-              aria-label="사진 빼기"
-              onClick={() => (photo ? removePhoto() : setExistingPhotoUrl(null))}
-              className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white"
-            >
-              <X size={18} />
-            </button>
           </div>
         ) : (
           <button
@@ -871,33 +1041,11 @@ export default function WriteForm() {
             className="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-gray-300 text-sm text-gray-500 active:bg-gray-50"
           >
             <Camera size={24} />
-            {photoBusy ? "사진 줄이는 중…" : "사진 추가"}
+            {photoBusy ? "사진 줄이는 중…" : `사진 추가 (최대 ${REVIEW_PHOTO_MAX}장)`}
           </button>
         )}
-        <p className="mt-1.5 text-xs text-gray-400">사진이 담긴 리뷰는 신뢰도가 높아져요.</p>
-
-        {/* 사진 유형 (reviews.photo_tag) — 기본 '음식', 다시 누르면 선택 해제 */}
-        {(photo || existingPhotoUrl) && (
-          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="사진 유형">
-            {PHOTO_TAGS.map((tag) => {
-              const on = photoTag === tag;
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => setPhotoTag(on ? null : tag)}
-                  className={`h-9 rounded-full border px-4 text-sm transition-colors ${
-                    on ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-200 bg-white text-gray-600 active:bg-gray-50"
-                  }`}
-                >
-                  {tag}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {photoNotice && <p className="mt-1.5 text-xs text-orange-600">{photoNotice}</p>}
+        <p className="mt-1.5 text-xs text-gray-400">사진이 담긴 리뷰는 신뢰도가 높아져요. 첫 번째 사진이 대표 사진이에요.</p>
       </div>
 
       {/* 5-1. 메뉴판 사진이 없는 매장이면 함께 올리기 권유 */}

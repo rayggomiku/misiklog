@@ -14,6 +14,8 @@ import BadgeMedal from "@/components/BadgeMedal";
 import FollowButton from "@/components/FollowButton";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import { categoryLabel } from "@/lib/categories";
+import { ReviewThumb } from "@/components/ReviewPhotos";
+import { reviewPhotosOf } from "@/lib/reviewMedia";
 
 type ProfileRow = {
   id: string;
@@ -28,6 +30,7 @@ type ReviewRow = {
   rating: number;
   comment: string | null;
   photo_url: string | null;
+  photo_urls?: string[] | null;
   visited_at: string;
   visited_precision: VisitPrecision | null;
   place: { id: string; name: string; category: string; address: string | null; road_address: string | null } | null;
@@ -70,17 +73,24 @@ export default function UserProfile({ id }: { id: string }) {
             .eq("id", id)
             .maybeSingle<ProfileRow>(),
         ),
-        supabase
-          .from("reviews")
-          .select(
-            "id, place_id, rating, comment, photo_url, visited_at, visited_precision, place:places(id, name, category, address, road_address)",
-            { count: "exact" },
-          )
-          .eq("user_id", id)
-          .order("visited_at", { ascending: false })
-          .order("created_at", { ascending: false })
-          .limit(REVIEW_LIMIT)
-          .overrideTypes<ReviewRow[], { merge: false }>(),
+        // 사진 여러 장 칸(review_multi.sql)이 아직 없으면 빼고 다시 조회
+        withOptionalColumns(["photo_urls"], (enabled) =>
+          supabase
+            .from("reviews")
+            .select(
+              [
+                "id, place_id, rating, comment, photo_url, visited_at, visited_precision",
+                ...enabled,
+                "place:places(id, name, category, address, road_address)",
+              ].join(", "),
+              { count: "exact" },
+            )
+            .eq("user_id", id)
+            .order("visited_at", { ascending: false })
+            .order("created_at", { ascending: false })
+            .limit(REVIEW_LIMIT)
+            .overrideTypes<ReviewRow[], { merge: false }>(),
+        ),
         // 방문 식당 수 (서로 다른 매장) — 리뷰 매장 id 만 가볍게
         supabase.from("reviews").select("place_id").eq("user_id", id).limit(5000),
         fetchFollowCounts(supabase, id).catch(() => ({ followers: 0, following: 0 })),
@@ -220,10 +230,7 @@ export default function UserProfile({ id }: { id: string }) {
                         </p>
                       )}
                     </div>
-                    {r.photo_url && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.photo_url} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" />
-                    )}
+                    <ReviewThumb photos={reviewPhotosOf(r)} className="h-16 w-16" />
                   </div>
                 </li>
               ))}

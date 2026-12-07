@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { reviewMenusOf, type ReviewMenuFields } from "@/lib/reviewMedia";
 
 /** 1인당 가격대 (reviews.price_range 에 이 문자열 그대로 저장) */
 export const PRICE_RANGES = ["1만원 미만", "1~1.5만원", "1.5~2만원", "2~3만원", "3~5만원", "5만원 이상"] as const;
@@ -58,13 +59,13 @@ export function sortMenus(menus: PlaceMenu[], recommendCounts: Map<string, numbe
   return [...menus].sort((a, b) => count(b) - count(a) || b.created_at.localeCompare(a.created_at));
 }
 
-/** 리뷰들의 recommended_menu 를 이름 기준(공백·대소문자 무시)으로 센다 */
-export function countRecommendations(rows: { recommended_menu?: string | null }[]) {
+/** 리뷰들의 추천 메뉴(recommended_menu · recommended_menu_2)를 이름 기준(공백·대소문자 무시)으로 센다 */
+export function countRecommendations(rows: ReviewMenuFields[]) {
   const counts = new Map<string, number>();
   for (const r of rows) {
-    if (!r.recommended_menu) continue;
-    const key = normalizeMenuName(r.recommended_menu);
-    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    // 한 리뷰에서 같은 메뉴는 한 번만
+    const keys = new Set(reviewMenusOf(r).map(normalizeMenuName).filter(Boolean));
+    keys.forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1));
   }
   return counts;
 }

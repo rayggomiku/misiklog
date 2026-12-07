@@ -2,22 +2,15 @@
 
 import { useId } from "react";
 import { Plus } from "lucide-react";
-import { BADGE_STYLE } from "@/components/EquippedBadge";
-import { badgeById, parseEquipped, type BadgeId } from "@/lib/badges";
+import { BADGE_STYLE } from "@/components/BadgeEmblem";
+import { badgeById, parseEquipped, type BadgeTier } from "@/lib/badges";
 
-/** 메달 그라데이션 (밝은 → 진한). EquippedBadge 의 BADGE_STYLE 색과 같은 계열 */
-const MEDAL_COLORS: Record<BadgeId, [string, string]> = {
-  thousand_plates: ["#FCD34D", "#D97706"],
-  paldo: ["#6EE7B7", "#059669"],
-  local_legend: ["#FDBA74", "#EA580C"],
-  the_usual: ["#FDA4AF", "#E11D48"],
-  perfect_five: ["#FDE68A", "#CA8A04"],
-  ice_pick: ["#7DD3FC", "#0284C7"],
-  pioneer: ["#C4B5FD", "#7C3AED"],
-  menu_guardian: ["#5EEAD4", "#0D9488"],
-  evangelist: ["#F9A8D4", "#DB2777"],
-  grand_slam: ["#FDBA74", "#C2410C"],
+/** 메달 등급색: 골드 = 금빛 / 홀로 = 무지개 프리즘 (BadgeEmblem 과 같은 계열) */
+const MEDAL_STOPS: Record<BadgeTier, string[]> = {
+  gold: ["#FDE68A", "#F59E0B", "#B45309"],
+  holo: ["#F9A8D4", "#C4B5FD", "#93C5FD", "#67E8F9", "#86EFAC", "#FDE68A"],
 };
+const MEDAL_ICON: Record<BadgeTier, string> = { gold: "#5B2A06", holo: "#1E1B4B" };
 
 /**
  * 대표 뱃지 메달 (리본 달린 원형 메달 + 뱃지 아이콘) · 아래에 작은 이름.
@@ -35,8 +28,9 @@ export default function BadgeMedal({ value, onClick }: { value: string | null | 
         <svg width="40" height="46" viewBox="0 0 40 46" aria-hidden className="drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]">
           <defs>
             <linearGradient id={`${gid}-g`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor={MEDAL_COLORS[badge.id][0]} />
-              <stop offset="1" stopColor={MEDAL_COLORS[badge.id][1]} />
+              {MEDAL_STOPS[badge.tier].map((c, i, all) => (
+                <stop key={c} offset={i / (all.length - 1)} stopColor={c} />
+              ))}
             </linearGradient>
           </defs>
           {/* 리본 두 갈래 */}
@@ -44,7 +38,7 @@ export default function BadgeMedal({ value, onClick }: { value: string | null | 
           <path d="M29 28 L34 45 L28 41.5 L25 46 L21 31 Z" fill="#374151" />
           {/* 메달 */}
           <circle cx="20" cy="18" r="17" fill={`url(#${gid}-g)`} />
-          <circle cx="20" cy="18" r="13.2" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.6" />
+          <circle cx="20" cy="18" r="13.2" fill="none" stroke="#fff" strokeOpacity="0.6" strokeWidth="1.2" />
           {/* 윗부분 광택 */}
           <path d="M7 13 A14 14 0 0 1 33 13" fill="none" stroke="#fff" strokeOpacity="0.35" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
@@ -52,9 +46,10 @@ export default function BadgeMedal({ value, onClick }: { value: string | null | 
           const Icon = BADGE_STYLE[badge.id].icon;
           return (
             <Icon
-              size={16}
-              strokeWidth={2.6}
-              className="absolute left-1/2 top-[18px] -translate-x-1/2 -translate-y-1/2 text-white"
+              size={21}
+              strokeWidth={2.4}
+              color={MEDAL_ICON[badge.tier]}
+              className="absolute left-1/2 top-[18px] -translate-x-1/2 -translate-y-1/2"
               aria-hidden
             />
           );

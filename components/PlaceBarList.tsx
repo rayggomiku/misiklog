@@ -11,6 +11,8 @@ import { GLOBAL_CATEGORY, categoryLabel } from "@/lib/categories";
 /** 카테고리 배지 색 (홈 카테고리 아이콘과 같은 톤) */
 const BADGE_COLORS: Record<string, string> = {
   한식: "bg-[#FFF1E6] text-[#E8590C]",
+  고깃집: "bg-[#FBEAE5] text-[#B23A1E]",
+  "해산물·회": "bg-[#E6F6F8] text-[#0C8599]",
   일식: "bg-[#EAF4FF] text-[#3B82F6]",
   중식: "bg-[#FFECEC] text-[#E03131]",
   양식: "bg-[#FFF8DB] text-[#B98C00]",

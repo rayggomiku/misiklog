@@ -9,10 +9,13 @@ import { PRICE_RANGES, normalizeMenuName } from "@/lib/placeMenus";
 import RatingChart from "@/components/mypage/RatingChart";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { GLOBAL_CATEGORY, categoryLabel } from "@/lib/categories";
+import { reviewMenusOf } from "@/lib/reviewMedia";
 
 /** 1위 카테고리별 한 줄 멘트 */
 const CATEGORY_COMMENT: Record<string, string> = {
   한식: "밥심으로 사는 정통 한식파",
+  고깃집: "불판 앞에서 진심이 되는 고기 마니아",
+  "해산물·회": "바다 향을 따라가는 해산물 미식가",
   중식: "웍의 불맛을 사랑하는 중식 마니아",
   일식: "섬세한 한 점을 즐기는 일식 애호가",
   양식: "파스타와 스테이크 앞에서 진심인 양식파",
@@ -212,11 +215,12 @@ function analyze(reviews: MyReview[]) {
       if (region?.label) regionCounts.set(region.label, (regionCounts.get(region.label) ?? 0) + 1);
     }
     if (r.price_range) priceCounts.set(r.price_range, (priceCounts.get(r.price_range) ?? 0) + 1);
-    if (r.recommended_menu?.trim()) {
-      const key = normalizeMenuName(r.recommended_menu);
+    // 추천 메뉴 (리뷰당 최대 2개)
+    for (const menu of reviewMenusOf(r)) {
+      const key = normalizeMenuName(menu);
       const cur = menuCounts.get(key);
       if (cur) cur.count += 1;
-      else menuCounts.set(key, { name: r.recommended_menu.trim(), count: 1 });
+      else menuCounts.set(key, { name: menu, count: 1 });
     }
     const pv = placeVisits.get(r.place_id);
     if (pv) pv.count += 1;

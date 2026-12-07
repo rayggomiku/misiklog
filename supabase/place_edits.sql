@@ -29,7 +29,7 @@ create policy "누구나 가게 수정 기록 조회" on public.place_edit_logs 
 
 -- 2) 가게 정보 수정 RPC
 --  - 로그인 유저만 (auth.uid() 없으면 거절)
---  - p_category: 표준 8개만 / p_name: 앞뒤 공백 제거 후 1~60자 / p_address: 앞뒤 공백 제거 후 최대 200자
+--  - p_category: 표준 10개만 / p_name: 앞뒤 공백 제거 후 1~60자 / p_address: 앞뒤 공백 제거 후 최대 200자
 --  - null 또는 빈 값은 '그대로 둠'
 --  - 실제로 바뀐 칸이 있을 때만 places 를 고치고 place_edit_logs 에 한 줄 기록 (바뀐 칸만 prev/new 를 채움)
 --  - category · name · address 외의 칸(lat, lng, id, created_by, is_user_created, image_url …)은 절대 건드리지 않는다
@@ -65,7 +65,8 @@ begin
   v_name := coalesce(nullif(btrim(p_name), ''), v_old.name);
   v_address := coalesce(nullif(btrim(p_address), ''), v_old.address);
 
-  if v_category not in ('한식', '중식', '일식', '양식', '분식', '카페', '술집', '기타') then
+  -- 고깃집 · 해산물·회 는 meat_seafood_categories.sql 에서 추가 (두 파일의 목록을 같게 유지)
+  if v_category not in ('한식', '고깃집', '중식', '일식', '해산물·회', '양식', '분식', '카페', '술집', '기타') then
     raise exception '허용되지 않은 카테고리예요' using errcode = '22023';
   end if;
   if char_length(v_name) not between 1 and 60 then

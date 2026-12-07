@@ -14,6 +14,8 @@ import { withOptionalColumns } from "@/lib/optionalColumns";
 import EquippedBadge from "@/components/EquippedBadge";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import ReportSheet from "@/components/ReportSheet";
+import ReviewPhotos from "@/components/ReviewPhotos";
+import { REVIEW_MEDIA_COLUMNS, reviewMenusOf, reviewPhotosOf } from "@/lib/reviewMedia";
 
 type Review = {
   id: string;
@@ -26,6 +28,9 @@ type Review = {
   visit_count: number;
   /** menus.sql 실행 전 DB 에는 없음 → undefined */
   recommended_menu?: string | null;
+  recommended_menu_2?: string | null;
+  /** review_multi.sql 실행 전 DB 에는 없음 → undefined (photo_url 한 장으로) */
+  photo_urls?: string[] | null;
   price_range?: string | null;
   created_at: string;
   user: {
@@ -41,7 +46,7 @@ type SortMode = "recommended" | "latest";
 
 /** 새 SQL 실행 전 DB 에는 없을 수 있는 칸들 (없으면 빼고 다시 조회) */
 const USER_OPTIONAL = ["equipped_badge", "reviewer_level"];
-const OPTIONAL = ["recommended_menu", "price_range", ...USER_OPTIONAL];
+const OPTIONAL = ["recommended_menu", "price_range", ...REVIEW_MEDIA_COLUMNS, ...USER_OPTIONAL];
 const columnsFor = (enabled: string[]) =>
   [
     "id, user_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at",
@@ -423,13 +428,16 @@ export default function PlaceReviews({
                   </p>
                 )}
                 {/* 추천 메뉴 · 1인당 가격대 */}
-                {(r.recommended_menu || r.price_range) && (
+                {(reviewMenusOf(r).length > 0 || r.price_range) && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {r.recommended_menu && (
-                      <span className="flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-700">
-                        <ThumbsUp size={12} /> {r.recommended_menu}
+                    {reviewMenusOf(r).map((menu) => (
+                      <span
+                        key={menu}
+                        className="flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-700"
+                      >
+                        <ThumbsUp size={12} /> {menu}
                       </span>
-                    )}
+                    ))}
                     {r.price_range && (
                       <span className="flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600">
                         <Wallet size={12} /> 1인 {r.price_range}
@@ -437,10 +445,7 @@ export default function PlaceReviews({
                     )}
                   </div>
                 )}
-                {r.photo_url && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={r.photo_url} alt="" className="mt-2 h-32 w-full rounded-xl object-cover" />
-                )}
+                <ReviewPhotos photos={reviewPhotosOf(r)} className="mt-2" />
                 {/* 좋아요 · 팔로우 (내 기록에는 좋아요 수만, 팔로우 버튼 없음) */}
                 <div className="mt-1.5 flex items-center justify-between">
                   <button

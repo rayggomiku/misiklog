@@ -2,10 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   GLOBAL_ALIASES,
   GLOBAL_CATEGORY,
-  categoryCondition,
   categoryOrFilter,
   inCategory,
-  isCategory,
   toCategory,
   type Category,
 } from "@/lib/categories";
@@ -29,7 +27,9 @@ export type PlaceBarItem = Place & {
 const FOOD_TO_CATEGORY: Record<string, Category> = {};
 (
   [
-    ["일식", ["라멘", "초밥", "스시", "돈카츠", "돈까스", "우동", "소바", "오마카세", "이자카야", "텐동", "규동", "사시미", "회"]],
+    ["일식", ["라멘", "초밥", "스시", "돈카츠", "돈까스", "우동", "소바", "오마카세", "이자카야", "텐동", "규동"]],
+    ["고깃집", ["고깃집", "고기집", "삼겹살", "갈비", "곱창", "막창", "대창", "한우", "소고기", "돼지고기", "흑돼지", "목살", "차돌", "양꼬치"]],
+    ["해산물·회", ["회", "횟집", "해산물", "조개", "조개구이", "대게", "킹크랩", "물회", "사시미", "해물", "활어"]],
     ["중식", ["짜장", "짜장면", "짬뽕", "마라", "마라탕", "딤섬", "탕수육", "훠궈", "중국집"]],
     ["양식", ["파스타", "피자", "스테이크", "버거", "햄버거", "브런치", "이탈리안", "레스토랑"]],
     ["카페", ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익"]],
@@ -37,8 +37,7 @@ const FOOD_TO_CATEGORY: Record<string, Category> = {};
     ["술집", ["호프", "주점", "포차", "포장마차", "맥주", "막걸리", "와인바", "펍"]],
     [
       "한식",
-      ["국밥", "삼겹살", "갈비", "냉면", "찌개", "백반", "한정식", "곱창", "고깃집",
-        "비빔밥", "밀면", "막국수", "닭갈비", "돼지국밥", "순두부", "흑돼지", "물회"],
+      ["국밥", "냉면", "찌개", "백반", "한정식", "비빔밥", "밀면", "막국수", "닭갈비", "돼지국밥", "순두부"],
     ],
   ] as const
 ).forEach(([category, foods]) => foods.forEach((f) => (FOOD_TO_CATEGORY[f] = category)));
@@ -115,11 +114,11 @@ export async function searchPlaces(
     const cat = categoryOfKeyword(t); // 음식 이름이 먼저 (스시·라면 등)
     if (region) {
       // 지역 모드의 나머지 단어는 상호명 · 카테고리로만 (주소로 다른 동네가 섞이지 않게)
-      q = cat ? q.or(`name.ilike.*${t}*,${categoryCondition(cat)}`) : q.ilike("name", `%${t}%`);
+      q = cat ? q.or(`name.ilike.*${t}*,${categoryOrFilter(cat)}`) : q.ilike("name", `%${t}%`);
       continue;
     }
     const area = cat ? null : addressOfKeyword(t);
-    if (cat) q = q.or(`name.ilike.*${t}*,${categoryCondition(cat)}`);
+    if (cat) q = q.or(`name.ilike.*${t}*,${categoryOrFilter(cat)}`);
     else if (area) q = q.ilike("address", `%${area}%`);
     else q = q.or(`name.ilike.*${t}*,address.ilike.*${t}*`);
   }
@@ -170,7 +169,7 @@ export async function searchPlaces(
         (!options.category || inCategory(p, options.category)) &&
         tokens.every((t) => {
           const cat = categoryOfKeyword(t);
-          return p.name.toLowerCase().includes(t.toLowerCase()) || (cat !== null && isCategory(p.category, cat));
+          return p.name.toLowerCase().includes(t.toLowerCase()) || (cat !== null && inCategory(p, cat));
         })
     )
     .forEach((p) => byId.set(p.id, p));

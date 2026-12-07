@@ -9,7 +9,6 @@ import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import {
   countRecommendations,
   fetchPlaceMenus,
-  isMissingSchema,
   mostCommonPriceRange,
   sortMenus,
   type PlaceMenu,
@@ -22,6 +21,8 @@ import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingSummary from "@/components/PlaceRatingSummary";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 import { categoryLabel } from "@/lib/categories";
+import { withOptionalColumns } from "@/lib/optionalColumns";
+import { REVIEW_MEDIA_COLUMNS, reviewPhotosOf } from "@/lib/reviewMedia";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 /** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
@@ -32,6 +33,8 @@ type ReviewRow = {
   created_at: string;
   photo_url: string | null;
   recommended_menu?: string | null;
+  recommended_menu_2?: string | null;
+  photo_urls?: string[] | null;
   price_range?: string | null;
 };
 type Tab = "home" | "menu" | "review" | "photo";
@@ -94,9 +97,9 @@ export default function PlaceDetail({ id }: { id: string }) {
           .maybeSingle()
           .overrideTypes<Place & { is_user_created: boolean | null }, { merge: false }>(),
         supabase.from("place_stats").select("reviewer_count, avg_rating").eq("place_id", id).maybeSingle(),
-        reviewQuery("user_id, rating, visited_at, created_at, photo_url, recommended_menu, price_range").then((res) =>
-          // menus.sql 실행 전이면 새 컬럼 없이 다시 조회
-          isMissingSchema(res.error) ? reviewQuery("user_id, rating, visited_at, created_at, photo_url") : res,
+        // 새 SQL(menus.sql · review_multi.sql) 실행 전이면 없는 칸만 빼고 다시 조회
+        withOptionalColumns(["recommended_menu", "price_range", ...REVIEW_MEDIA_COLUMNS], (enabled) =>
+          reviewQuery(["user_id, rating, visited_at, created_at, photo_url", ...enabled].join(", ")),
         ),
         fetchPlaceMenus(supabase, id),
         supabase.auth.getSession(),
@@ -146,7 +149,7 @@ export default function PlaceDetail({ id }: { id: string }) {
   const photos = useMemo<PlacePhoto[]>(() => {
     const list: PlacePhoto[] = [];
     if (placeImage) list.push({ url: placeImage, label: "매장 사진" });
-    rows.forEach((r) => r.photo_url && list.push({ url: r.photo_url, label: "리뷰 사진" }));
+    rows.forEach((r) => reviewPhotosOf(r).forEach((url) => list.push({ url, label: "리뷰 사진" })));
     return list;
   }, [placeImage, rows]);
   const heroPhoto = photos[0]?.url ?? null;

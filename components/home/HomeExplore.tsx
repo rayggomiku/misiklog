@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  Beef,
   Beer,
   Coffee,
   CookingPot,
@@ -17,12 +18,14 @@ import {
 } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
-import { GLOBAL_CATEGORY } from "@/lib/categories";
+import { GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
 
 /** [업종별] places.category 표준 + 전체 */
 const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
   { label: "전체", icon: LayoutGrid, bg: "bg-gray-100", fg: "text-gray-600" },
   { label: "한식", icon: Soup, bg: "bg-[#FFF1E6]", fg: "text-[#E8590C]" },
+  // 해산물·회는 정식 카테고리지만 홈 그리드에는 넣지 않는다 (/explore 탭·검색·지도에서만)
+  { label: MEAT_CATEGORY, icon: Beef, bg: "bg-[#FBEAE5]", fg: "text-[#B23A1E]" },
   { label: "중식", icon: CookingPot, bg: "bg-[#FFECEC]", fg: "text-[#E03131]" },
   { label: "일식", icon: Fish, bg: "bg-[#EAF4FF]", fg: "text-[#3B82F6]" },
   { label: "양식", icon: Pizza, bg: "bg-[#FFF8DB]", fg: "text-[#D9A400]" },

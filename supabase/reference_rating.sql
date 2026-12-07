@@ -1,5 +1,7 @@
 -- ============================================================================
 -- 참고 별점(1~2명) 공개: place_stats 뷰가 리뷰어 1명 이상이면 avg_rating 을 계산해서 내려준다.
+-- ⚠️ place_stats 뷰 · recalc_reviewer_grade 의 최신 정의는 supabase/beta_rating.sql (베이지안 보정 · 평점 가중치 분리).
+--    이 파일을 다시 실행했다면 beta_rating.sql 도 다시 실행할 것.
 --  - 가중 평균 식은 그대로: round( SUM(coalesce(trust_weight,0.60) × rating) / SUM(coalesce(trust_weight,0.60)), 2 )
 --  - 유저당 그 매장 최신 리뷰 1개만 (visited_at → created_at) — 그대로
 --  - 공식 별점(3명 이상) / 참고 별점(1~2명) 구분은 화면이 reviewer_count 로 한다 (lib/ratingTier.ts)

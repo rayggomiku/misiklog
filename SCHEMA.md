@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`)
 
 ## 테이블
 
@@ -15,8 +15,8 @@
 | avatar_url | text | 소셜 프로필 이미지 |
 | agreed_terms | boolean | 기본 false, not null |
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
-| reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
-| trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **앱에서 수정 불가** — DB가 자동 계산 |
+| reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 — 활동 전반 점수(리뷰 활동 + 메뉴 등록 + 메뉴판 사진 제보) 기준 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
+| trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **리뷰 활동 점수만**(방문 식당 수·사진·30자 이상 리뷰·받은 좋아요, 복붙 제외)으로 스푼 단계표를 적용한 기본 가중치 − 복붙(20자 이상 3회+)·편향(리뷰 5개+ 표준편차 0.2 미만) 패널티 각 0.30. 메뉴 등록·메뉴판 사진은 반영 안 함 (`beta_rating.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | created_at | timestamptz | 기본 now() |
 
 > **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제, 메뉴판 사진 추가·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | id | uuid | PK, 자동 생성 |
 | name | text | not null, 인덱스 |
-| category | text | not null, 기본 '기타'. 저장 값: 한식·중식·일식·양식·분식·카페·술집·기타 (`lib/categories.ts`, 술집은 세부 분류 없음 — `supabase/bar_category.sql`). **화면에서는 '기타' 를 '글로벌·아시안' 으로 표시** — 저장은 계속 '기타', 조회는 `category in ('기타','글로벌·아시안')` + 상호명 이국 음식 키워드(쌀국수·커리·타코 등)까지 (`categoryOrFilter`). 홈 [메뉴별]은 칸 없이 상호명 키워드로 찾음 (`lib/menuCategories.ts`) |
+| category | text | not null, 기본 '기타'. 저장 값: 한식·고깃집·중식·일식·해산물·회·양식·분식·카페·술집·기타 (`lib/categories.ts`, 술집은 세부 분류 없음 — `supabase/bar_category.sql`, 보강 `supabase/bar_from_other.sql`). 고깃집·해산물·회는 상호명 키워드로 한식·중식·일식·술집·기타에서 일괄 분류 (`supabase/meat_seafood_categories.sql`), 홈 업종별 그리드에는 고깃집만 노출. **화면에서는 '기타' 를 '글로벌·아시안' 으로 표시** — 저장은 계속 '기타', 조회는 `category = '글로벌·아시안'` + (술집·카페가 아니고) 상호명에 이국 음식 키워드(베트남·인도·태국·중동·지중해·멕시칸 등)가 있고 제외어(호프·주점·포차·펍·노래·당구·PC 등)가 없는 매장 (`categoryOrFilter` · `inCategory`). '기타' 라는 이유만으로는 넣지 않음. 홈 [메뉴별]은 칸 없이 상호명 키워드로 찾음 (`lib/menuCategories.ts`) |
 | address | text | 지번 주소 |
 | road_address | text | 도로명 주소 |
 | lat | double precision | not null, (lat, lng) 인덱스 |
@@ -48,12 +48,14 @@
 | place_id | uuid | not null, `places.id` 참조 (cascade) |
 | rating | numeric(2,1) | not null, 0.5 ~ 5.0 |
 | comment | text | 최대 500자 |
-| photo_url | text | `review-photos` 버킷의 공개 URL |
-| photo_tag | text | 사진 종류 (선택): `'음식'` / `'메뉴판'` / `'가게 내·외부'` 또는 null. 메뉴판·가게 사진은 신뢰도 가산 |
+| photo_url | text | `review-photos` 버킷의 공개 URL. 사진이 여러 장이면 **첫 번째(대표) 사진** |
+| photo_urls | text[] | 첨부 사진 전체 (첫 번째 포함, 최대 10장, `review_multi.sql`). 예전 리뷰는 null → 화면에서 `[photo_url]` 로 읽음 (`lib/reviewMedia.ts` `reviewPhotosOf`) |
+| photo_tag | text | 사진 종류: `'음식'` / `'메뉴판'` / `'가게 내·외부'` 또는 null. **작성 화면의 분류 UI 는 없앴다** — 새 리뷰는 null, 예전 값은 신뢰도 가산에 그대로 반영 |
 | visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일) |
 | visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 → 화면 표시 "2026.12.05" / "2026.12" |
 | visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
-| recommended_menu | text | 추천 메뉴명 (선택, 최대 30자). place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
+| recommended_menu | text | 추천 메뉴명 (선택, 최대 30자) — 첫 번째. place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
+| recommended_menu_2 | text | 두 번째 추천 메뉴 (선택, 최대 30자, `review_multi.sql`). 리뷰당 최대 2개 — 읽을 때는 `reviewMenusOf` |
 | price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~1.5만원'` / `'1.5~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |
 | hall_of_fame_note | text | 명예의 전당 전용 한 줄 평 (최대 40자). comment 와 별개. 5.0점 매장의 **내 최신 리뷰**에 저장 |
 | hall_of_fame_photo_url | text | 명예의 전당에 보여줄 사진 (직접 선택). 내 리뷰 사진 URL 또는 갤러리 업로드 `review-photos/{user_id}/hall-of-fame/...`. 비우면 매장 사진 → 내 리뷰 사진 순으로 자동 |
@@ -129,7 +131,7 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 
 **RPC `update_place_info(p_place_id uuid, p_category text, p_name text, p_address text)` → `places` 한 행** (security definer, `authenticated` 만 실행 가능 · anon 불가)
 - 로그인 유저 누구나 오분류·오타를 고칠 수 있다 (places 의 update RLS 는 '본인 등록'만이라 이 함수로만 고친다).
-- `p_category`: 표준 8개(한식·중식·일식·양식·분식·카페·술집·기타)만 (화면의 '글로벌·아시안' 칩은 '기타' 로 보낸다) / `p_name`: 앞뒤 공백 제거 후 1~60자 / `p_address`: 최대 200자. null·빈 값은 '그대로'.
+- `p_category`: 표준 10개(한식·고깃집·중식·일식·해산물·회·양식·분식·카페·술집·기타)만 (화면의 '글로벌·아시안' 칩은 '기타' 로 보낸다) / `p_name`: 앞뒤 공백 제거 후 1~60자 / `p_address`: 최대 200자. null·빈 값은 '그대로'.
 - 실제로 바뀐 칸이 있을 때만 places 의 category·name·address 를 고치고 place_edit_logs 에 한 줄 남긴다. **lat·lng·id·created_by 등 다른 칸은 절대 수정하지 않는다.** road_address 도 수정 대상이 아니다.
 - 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023 (메시지는 한국어 안내 문구)
 - 화면: 가게 상세 [정보 수정] → `components/place/PlaceEditSheet.tsx`
@@ -176,7 +178,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | --- | --- | --- |
 | place_id | uuid | |
 | reviewer_count | int | 리뷰를 남긴 서로 다른 유저 수 |
-| avg_rating | numeric | **가중 평균** 별점(소수 둘째 자리) = `SUM(trust_weight × rating) / SUM(trust_weight)` (리뷰어별 `users.trust_weight`). 리뷰어 1명 이상이면 값이 있다 (`reference_rating.sql` 이후) |
+| avg_rating | numeric | **약한 베이지안 가중 평균**(소수 둘째 자리) = `(prior_weight × prior_score + SUM(trust_weight × rating)) / (prior_weight + SUM(trust_weight))` (리뷰어별 `users.trust_weight`, 없으면 0.60). 베타 보정값 prior_weight 2.0 · prior_score 3.20 = DB 함수 `rating_prior_weight()` · `rating_prior_score()` (앱 `RATING_PRIOR`, `beta_rating.sql`). 리뷰어 1명 이상이면 값이 있다 |
 
 - **공식 / 참고 구분은 reviewer_count 로 화면에서**: 3명 이상 = 공식 별점(오렌지·다크), 1~2명 = 참고 별점(연한 회색), 행 없음 = "평가 중" (`lib/ratingTier.ts`). 순위·강조는 항상 공식 별점 매장을 먼저, 모자랄 때만 참고 별점으로 채운다.
 - 한 유저가 같은 식당에 리뷰를 여러 개 남겨도 **가장 최근 것 1개만** 반영된다 (`visited_at` → `created_at` 순으로 최신).

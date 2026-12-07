@@ -9,6 +9,7 @@ import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { categoryLabel } from "@/lib/categories";
+import { reviewPhotosOf } from "@/lib/reviewMedia";
 
 /** 명예의 전당 전용 한 줄 평 최대 글자 수 (DB 제약과 같음) */
 const NOTE_MAX = 40;
@@ -66,7 +67,7 @@ function buildEntries(reviews: MyReview[]): Entry[] {
   for (const [placeId, list] of byPlace) {
     const latest = list[0];
     if (Number(latest.rating) !== 5) continue;
-    const reviewPhotos = list.flatMap((r) => (r.photo_url ? [r.photo_url] : []));
+    const reviewPhotos = list.flatMap((r) => reviewPhotosOf(r));
     const placePhoto = latest.place?.image_url ?? null;
     const chosenPhoto =
       latest.hall_of_fame_photo_url ?? list.find((r) => r.hall_of_fame_photo_url)?.hall_of_fame_photo_url ?? null;

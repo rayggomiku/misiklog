@@ -13,6 +13,7 @@ import RecordsTab, { type RecordsSub } from "@/components/mypage/RecordsTab";
 import TasteTab from "@/components/mypage/TasteTab";
 import TasteLock from "@/components/mypage/TasteLock";
 import BadgeTab from "@/components/mypage/BadgeTab";
+import { REVIEW_MEDIA_COLUMNS } from "@/lib/reviewMedia";
 
 const TABS = [
   { key: "home", label: "홈" },
@@ -23,7 +24,13 @@ const TABS = [
 export type TabKey = (typeof TABS)[number]["key"];
 
 /** 새 SQL(hall_of_fame.sql · menus.sql) 실행 전 DB 에는 없을 수 있는 칸 */
-const OPTIONAL_REVIEW_COLUMNS = ["hall_of_fame_note", "hall_of_fame_photo_url", "recommended_menu", "price_range"];
+const OPTIONAL_REVIEW_COLUMNS = [
+  "hall_of_fame_note",
+  "hall_of_fame_photo_url",
+  "recommended_menu",
+  "price_range",
+  ...REVIEW_MEDIA_COLUMNS,
+];
 const BASE_REVIEW_COLUMNS =
   "id, place_id, rating, comment, photo_url, visited_at, visited_precision, visit_count, created_at, place:places(id, name, category, address, road_address, lat, lng, image_url)";
 

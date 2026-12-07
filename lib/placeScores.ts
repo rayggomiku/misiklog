@@ -4,11 +4,11 @@ import { categoryOrFilter } from "@/lib/categories";
 import { OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
- * 지도 핀 점수 계산 — place_stats 뷰(supabase/spoon_grade.sql)와 완전히 같은 규칙을 브라우저에서 계산.
+ * 지도 핀 점수 계산 — place_stats 뷰(supabase/beta_rating.sql)와 완전히 같은 규칙을 브라우저에서 계산.
  * 뷰 전체를 조회하면 느리므로, 화면 영역 안 매장의 리뷰(fetchBoxScores) 또는
  * 매장 id(최대 50개)의 리뷰(fetchPinScores) + 작성자 trust_weight 만 가져온다.
  *  - 유저마다 그 매장 최신 리뷰 1개만 반영 (visited_at → created_at 순으로 최신)
- *  - 서로 다른 리뷰어 3명 이상이면 공식 별점 = 가중 평균 (lib/spoonGrade.ts weightedAverage)
+ *  - 서로 다른 리뷰어 3명 이상이면 공식 별점 = 약한 베이지안 가중 평균 (lib/spoonGrade.ts weightedAverage · RATING_PRIOR)
  *  - 1~2명이면: 로그인 유저가 남긴 곳은 '내 별점', 아니면 같은 식의 '참고 별점'(연한 회색 핀)
  */
 

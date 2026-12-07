@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Settings, Sparkles, UserRound, Zap } from "lucide-react";
+import { Pencil, Settings, UserRound, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isUniqueViolation, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
@@ -11,7 +11,6 @@ import MyActivity from "@/components/mypage/MyActivity";
 import BadgeMedal from "@/components/BadgeMedal";
 import { isMissingSchema } from "@/lib/placeMenus";
 import { withOptionalColumns } from "@/lib/optionalColumns";
-import { gradeOf } from "@/lib/spoonGrade";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import { UserAvatar } from "@/components/UserListItem";
 import AvatarEditor from "@/components/mypage/AvatarEditor";
@@ -226,9 +225,6 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
           )}
         </div>
 
-        {/* 평점 영향력 — Lv.4(골드) 이상에게만 */}
-        {!editing && <SpoonInfluence level={profile.reviewer_level} />}
-
         {editing && (
           <div className="mt-4">
             <NicknameField
@@ -264,21 +260,5 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
       <MyActivity userId={profile.id} equipped={profile.equipped_badge} onEquip={equip} tabRequest={tabRequest} />
 
     </section>
-  );
-}
-
-/** 스푼 등급 평점 영향력 안내 (Lv.1~3 에게는 절대 표시하지 않는다) */
-function SpoonInfluence({ level }: { level: number | null }) {
-  if (level == null || level < 4) return null;
-  const grade = gradeOf(level);
-  if (!grade.influence) return null;
-  return (
-    <div className="mt-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 ring-1 ring-inset ring-amber-100">
-      <Sparkles size={20} className="shrink-0 text-amber-500" />
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-amber-700">{grade.name} 혜택</p>
-        <p className="text-sm font-bold text-gray-900">{grade.influence}</p>
-      </div>
-    </div>
   );
 }
