@@ -242,7 +242,7 @@ export default function MyActivity({
         {tab === "taste" && (
           // 리뷰 10개 미만이면 흐린 미리보기 + 잠금 안내
           <TasteLock reviewCount={reviews.length}>
-            <TasteTab reviews={reviews} />
+            <TasteTab userId={userId} reviews={reviews} />
           </TasteLock>
         )}
         {tab === "badges" && <BadgeTab userId={userId} reviews={reviews} equipped={equipped} onEquip={onEquip} />}

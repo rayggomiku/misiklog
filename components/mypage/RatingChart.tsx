@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 /** 0.5점 단위 10개 구간 (X축 라벨과 막대가 1:1) */
 const STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 /** 막대가 자랄 수 있는 높이(px) — % 대신 픽셀로 계산해 모든 막대가 같은 바닥선에서 시작한다 */
@@ -8,7 +10,7 @@ const BAR_AREA = 112;
 const MIN_BAR = 6;
 
 /** 내 취향 분석: 별점(0.5~5.0) 분포 막대그래프 + 평균 · 가장 많이 준 별점 */
-export default function RatingChart({ ratings }: { ratings: number[] }) {
+export default function RatingChart({ ratings, children }: { ratings: number[]; /** 제목 바로 아래 (예: 평균 별점 칭호) */ children?: ReactNode }) {
   // 0.5 단위로 반올림해 구간에 넣는다 (DB 는 numeric(2,1) 이라 보통 정확히 맞지만 안전하게)
   const counts = STEPS.map((s) => ratings.filter((r) => Math.round(Number(r) * 2) / 2 === s).length);
   const maxCount = Math.max(0, ...counts);
@@ -26,6 +28,7 @@ export default function RatingChart({ ratings }: { ratings: number[] }) {
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-base font-bold">별점 분포</h2>
       </div>
+      {children}
 
       {/* 요약: 평균 · 개수 · 많이 준 별점 */}
       <div className="mt-3 grid grid-cols-3 gap-2">

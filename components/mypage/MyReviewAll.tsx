@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { isOfficial } from "@/lib/ratingTier";
 import { fetchReviewLikes } from "@/lib/social";
-import { formatVisitDate } from "@/lib/visitDate";
+import { formatVisitLabel } from "@/lib/visitDate";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { ReviewThumb } from "@/components/ReviewPhotos";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
@@ -108,7 +108,7 @@ export function ReviewCard({
       <div className="flex gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] text-gray-400">
-            {formatWrittenDate(r.created_at)} 작성 · {formatVisitDate(r.visited_at, r.visited_precision)} 방문
+            {formatWrittenDate(r.created_at)} 작성 · {formatVisitLabel(r.visited_at, r.visited_precision)}
             {r.visit_count > 1 && ` · ${r.visit_count}번째`}
           </p>
           <div className="mt-1 flex min-w-0 items-center gap-1.5">

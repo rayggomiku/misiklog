@@ -90,6 +90,13 @@ export const TRUST_WEIGHT_MAX = 2.0;
  */
 export const RATING_PRIOR = { weight: 2.0, score: 3.2 } as const;
 
+/**
+ * 빠른 별점(코멘트 · 사진 없이 빠른 별점 화면에서 남긴 기록)의 가중치 배수 — DB 함수 quick_rating_factor() 와 같은 값.
+ * reviews.quick_only(= is_quick and 코멘트 없음 and 사진 없음, DB 자동 계산)가 true 인 최신 리뷰에만 곱한다.
+ * 나중에 코멘트나 사진을 넣으면 quick_only 가 false 가 되어 일반 가중치로 돌아간다 (supabase/quick_rating.sql).
+ */
+export const QUICK_RATING_FACTOR = 0.5;
+
 /** 베타 보류 규칙 — 표본이 쌓일 때까지 0 (적용 안 함) */
 export const RATING_WEIGHT_DEFERRED = {
   /** 초저성실 단문 리뷰 감점 */
@@ -223,25 +230,26 @@ export const OFFICIAL_MIN_REVIEWERS = 3;
 export const DEFAULT_TRUST_WEIGHT = 0.6;
 
 /**
- * 공식 별점 = place_stats 뷰(supabase/beta_rating.sql)와 완전히 같은 식 (약한 베이지안 평균).
- *   round( (prior_weight × prior_score + SUM(coalesce(trust_weight, 0.60) × rating))
- *          / (prior_weight + SUM(coalesce(trust_weight, 0.60))), 2 )
+ * 공식 별점 = place_stats 뷰(supabase/quick_rating.sql)와 완전히 같은 식 (약한 베이지안 평균).
+ *   w = coalesce(trust_weight, 0.60) × (quick_only ? QUICK_RATING_FACTOR : 1)
+ *   round( (prior_weight × prior_score + SUM(w × rating)) / (prior_weight + SUM(w)), 2 )
  * entries 는 '리뷰어당 그 매장 최신 리뷰 1개'. 리뷰어가 minReviewers 명 미만이면 null.
  * (기본 3명 = 공식 별점. 1 을 넘기면 1~2명 '참고 별점'도 같은 식으로 계산 — place_stats 뷰와 같음, lib/ratingTier.ts)
  *
- * 소수점 오차 없이 맞추려고 정수로 계산한다: 가중치(trust_weight · prior weight) → ×100, 점수(rating · prior score) → ×100.
+ * 소수점 오차 없이 맞추려고 정수로 계산한다: trust_weight ×100 · 빠른 별점 배수 ×10 → 가중치 ×1000, 점수(rating · prior score) → ×100.
  * Postgres numeric round 는 .5 를 0 에서 먼 쪽으로 올린다 (별점은 양수라 일반 반올림과 같음).
  */
 export function weightedAverage(
-  entries: { rating: number; weight: number | null | undefined }[],
+  entries: { rating: number; weight: number | null | undefined; quickOnly?: boolean | null }[],
   minReviewers = OFFICIAL_MIN_REVIEWERS,
 ): number | null {
   if (entries.length < Math.max(1, minReviewers)) return null;
-  const priorWeight = Math.round(RATING_PRIOR.weight * 100);
-  let num = priorWeight * Math.round(RATING_PRIOR.score * 100); // Σ (w×100)(r×100), 보정값 포함
-  let den = priorWeight; // Σ (w×100), 보정값 포함
+  const quickFactor = Math.round(QUICK_RATING_FACTOR * 10);
+  const priorWeight = Math.round(RATING_PRIOR.weight * 1000);
+  let num = priorWeight * Math.round(RATING_PRIOR.score * 100); // Σ (w×1000)(r×100), 보정값 포함
+  let den = priorWeight; // Σ (w×1000), 보정값 포함
   for (const e of entries) {
-    const w = Math.round(Number(e.weight ?? DEFAULT_TRUST_WEIGHT) * 100);
+    const w = Math.round(Number(e.weight ?? DEFAULT_TRUST_WEIGHT) * 100) * (e.quickOnly ? quickFactor : 10);
     num += w * Math.round(Number(e.rating) * 100);
     den += w;
   }

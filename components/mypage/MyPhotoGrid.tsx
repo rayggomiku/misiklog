@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, ChevronLeft, ChevronRight, Pencil, Star, X } from "lucide-react";
-import { formatVisitDate } from "@/lib/visitDate";
+import { formatVisitLabel } from "@/lib/visitDate";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 
 /**
@@ -146,7 +146,7 @@ function PhotoViewer({
           </span>
         </div>
         <p className="mt-0.5 text-xs text-gray-400">
-          {formatVisitDate(r.visited_at, r.visited_precision)} 방문 · {r.visit_count}번째 방문
+          {formatVisitLabel(r.visited_at, r.visited_precision)} · {r.visit_count}번째 방문
         </p>
         {r.comment && <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-gray-700">{r.comment}</p>}
         <div className="mt-4 flex gap-2">

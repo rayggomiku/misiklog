@@ -5,7 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock, MapPin, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { GLOBAL_CATEGORY, MEAT_CATEGORY, SEAFOOD_CATEGORY, type Category } from "@/lib/categories";
+import {
+  BURGER_CATEGORY,
+  CHICKEN_CATEGORY,
+  GLOBAL_CATEGORY,
+  MEAT_CATEGORY,
+  PIZZA_CATEGORY,
+  SEAFOOD_CATEGORY,
+  type Category,
+} from "@/lib/categories";
 import { resultsCenter, searchPlaces, type PlaceBarItem } from "@/lib/placeSearch";
 import { distanceMeters } from "@/lib/places";
 import { compareRating } from "@/lib/ratingTier";
@@ -20,6 +28,9 @@ const QUICK_CATEGORIES: Category[] = [
   "중식",
   SEAFOOD_CATEGORY,
   "양식",
+  CHICKEN_CATEGORY,
+  BURGER_CATEGORY,
+  PIZZA_CATEGORY,
   "카페",
   "분식",
   GLOBAL_CATEGORY,
@@ -171,9 +182,10 @@ export default function SearchView() {
             ? await searchPlaces(createClient(), detected.restQuery, {
                 category,
                 region: detected.region,
+                near: userPos,
                 signal: controller.signal,
               })
-            : await searchPlaces(createClient(), trimmed, { category, signal: controller.signal });
+            : await searchPlaces(createClient(), trimmed, { category, near: userPos, signal: controller.signal });
         if (!controller.signal.aborted) setResult({ key: searchKey, items, error: false });
       } catch {
         if (!controller.signal.aborted) setResult({ key: searchKey, items: [], error: true });
@@ -183,7 +195,8 @@ export default function SearchView() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed, category, searchKey, regionActive, detected]);
+    // 위치를 받으면(거리 순 · 내 위치) 주변 지점까지 포함해 한 번 다시 찾는다
+  }, [trimmed, category, searchKey, regionActive, detected, userPos]);
 
   function saveRecent(word: string) {
     const w = word.trim();

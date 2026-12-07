@@ -1,5 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { GLOBAL_CATEGORY, MEAT_CATEGORY, SEAFOOD_CATEGORY, categoryLabel } from "@/lib/categories";
+import {
+  BURGER_CATEGORY,
+  CHICKEN_CATEGORY,
+  GLOBAL_CATEGORY,
+  MEAT_CATEGORY,
+  PIZZA_CATEGORY,
+  SEAFOOD_CATEGORY,
+  categoryLabel,
+} from "@/lib/categories";
 
 /** 그랜드 슬램 7개 카테고리 (처음 정한 그대로 — 술집 · 고깃집 · 해산물·회는 나중에 생긴 칸이라 제외) */
 const GRAND_SLAM_CATEGORIES = ["한식", "중식", "일식", "양식", "분식", "카페", GLOBAL_CATEGORY];
@@ -7,17 +15,19 @@ import { regionTextOf } from "@/lib/regions";
 import { isMissingSchema } from "@/lib/placeMenus";
 
 /**
- * 뱃지 등급 2가지: 홀로(HOLO, 가장 어려운 소수 · 프리즘 톤) / 골드(GOLD, 나머지)
+ * 뱃지 등급 2가지: 홀로(가장 어려운 소수 · 프리즘 톤) / 골드(나머지) — 화면에는 한글 이름만
  */
 export type BadgeTier = "holo" | "gold";
-export const BADGE_TIERS: { id: BadgeTier; label: string; en: string }[] = [
-  { id: "holo", label: "홀로", en: "HOLO" },
-  { id: "gold", label: "골드", en: "GOLD" },
+export const BADGE_TIERS: { id: BadgeTier; label: string }[] = [
+  { id: "holo", label: "홀로" },
+  { id: "gold", label: "골드" },
 ];
 export const badgeTierOf = (tier: BadgeTier) => BADGE_TIERS.find((t) => t.id === tier)!;
 
 /**
- * 고난도 히든 뱃지 10종. 기존 DB 데이터(reviews · places · place_menus · review_likes)로 자동 판정한다.
+ * 고난도 히든 뱃지 10종. 기존 DB 데이터(reviews · places · place_menus · place_menu_photos · review_likes)로 자동 판정한다.
+ * 별점을 일부러 높이거나 낮춰서 얻을 수 있는 조건은 두지 않는다 (예전 '완벽한 다섯 별' · '얼음 송곳' 은 교체).
+ * 반복 · 복붙 같은 비정상 기록은 세지 않는다.
  * 이름 옆에 장착하면 users.equipped_badge = 'badge:<id>'
  */
 export const BADGES = [
@@ -25,8 +35,8 @@ export const BADGES = [
   { id: "paldo", name: "팔도유람", condition: "17개 시·도 중 10곳 이상을 정복했어요", tier: "gold" },
   { id: "local_legend", name: "동네 터줏대감", condition: "한 시·군·구에서 서로 다른 식당 50곳 이상을 기록했어요", tier: "gold" },
   { id: "the_usual", name: "사장님, 늘 먹던 걸로", condition: "같은 식당을 10번 이상 방문했어요", tier: "gold" },
-  { id: "perfect_five", name: "완벽한 다섯 별", condition: "5.0점 5곳을 모두 채우고, 5곳 모두에 명예의 전당 한 줄 평을 남겼어요", tier: "gold" },
-  { id: "ice_pick", name: "얼음 송곳", condition: "리뷰 50개 이상, 평균 별점 2.8 이하의 냉정한 입맛이에요", tier: "gold" },
+  { id: "storyteller", name: "정성 기록가", condition: "공백 제외 100자 이상의 정성 리뷰를 50개 남겼어요", tier: "gold" },
+  { id: "menu_photographer", name: "메뉴판 사진가", condition: "식당 메뉴판 사진을 20장 이상 제보했어요", tier: "gold" },
   { id: "pioneer", name: "개척자", condition: "아무도 기록하지 않은 식당의 첫 리뷰를 30곳 이상 남겼어요", tier: "gold" },
   { id: "menu_guardian", name: "메뉴판의 수호자", condition: "식당 메뉴를 30개 이상 직접 등록했어요", tier: "gold" },
   { id: "evangelist", name: "미식 전도사", condition: "내 리뷰들이 좋아요를 100개 이상 받았어요", tier: "holo" },
@@ -41,7 +51,7 @@ export type BadgeReview = {
   id: string;
   place_id: string;
   rating: number;
-  hall_of_fame_note?: string | null;
+  comment?: string | null;
   place: { category: string; address: string | null; road_address: string | null } | null;
 };
 
@@ -84,7 +94,13 @@ export async function evaluateBadges(
       // 옛 '기타' 는 '글로벌·아시안' 칸으로 센다
       // 고깃집 · 해산물·회 는 그랜드 슬램에서 한식으로 쳐 준다 (나중에 한식에서 나뉜 칸)
       const raw = categoryLabel(r.place.category);
-      const label = raw === MEAT_CATEGORY || raw === SEAFOOD_CATEGORY ? "한식" : raw;
+      // 치킨 · 햄버거 · 피자 는 양식으로 쳐 준다 (나중에 양식 · 기타에서 나뉜 칸)
+      const label =
+        raw === MEAT_CATEGORY || raw === SEAFOOD_CATEGORY
+          ? "한식"
+          : raw === CHICKEN_CATEGORY || raw === BURGER_CATEGORY || raw === PIZZA_CATEGORY
+            ? "양식"
+            : raw;
       placesByCategory.set(label, (placesByCategory.get(label) ?? 0) + 1);
     }
   }
@@ -94,14 +110,11 @@ export async function evaluateBadges(
   // 그랜드 슬램은 처음 정한 7개 카테고리 기준 (나중에 추가된 술집 · 고깃집 · 해산물·회는 제외)
   if (GRAND_SLAM_CATEGORIES.every((c) => (placesByCategory.get(c) ?? 0) >= 15)) earned.add("grand_slam");
 
-  // 완벽한 다섯 별: 매장별 최신 리뷰가 5.0인 곳 5곳 이상 + 모두 한 줄 평 (예전 리뷰에 남긴 것도 인정)
-  const fiveStar = [...byPlace.values()].filter((list) => Number(list[0].rating) === 5);
-  if (fiveStar.length >= 5 && fiveStar.every((list) => list.some((r) => r.hall_of_fame_note))) earned.add("perfect_five");
-
-  if (reviews.length >= 50) {
-    const average = reviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviews.length;
-    if (average <= 2.8) earned.add("ice_pick");
-  }
+  // 정성 기록가: 공백 제외 100자 이상 리뷰 50개 — 같은 글(공백 무시)을 여러 번 붙여 넣은 건 한 번만
+  const longComments = new Set(
+    reviews.map((r) => (r.comment ?? "").replace(/s/g, "")).filter((c) => c.length >= 100),
+  );
+  if (longComments.size >= 50) earned.add("storyteller");
 
   // ── 따로 조회 ──
   const tasks: Promise<void>[] = [];
@@ -126,6 +139,18 @@ export async function evaluateBadges(
         .eq("created_by", userId);
       if (error && !isMissingSchema(error)) console.error("[badges] 메뉴 수 조회 실패", error);
       if ((count ?? 0) >= 30) earned.add("menu_guardian");
+    })(),
+  );
+
+  // 메뉴판 사진가: 내가 제보한 메뉴판 사진 수 (place_menu_photos 가 아직 없으면 0)
+  tasks.push(
+    (async () => {
+      const { count, error } = await supabase
+        .from("place_menu_photos")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId);
+      if (error && !isMissingSchema(error)) console.error("[badges] 메뉴판 사진 수 조회 실패", error);
+      if ((count ?? 0) >= 20) earned.add("menu_photographer");
     })(),
   );
 

@@ -21,8 +21,14 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     keywords: ["삼겹살", "갈비", "곱창", "막창", "한우", "정육", "고기", "구이", "숯불"],
     exclude: ["족발"],
   },
-  { key: "chicken", label: "치킨", emoji: "🍗", keywords: ["치킨", "통닭", "닭강정", "훈제"] },
-  { key: "pizza", label: "피자·버거", emoji: "🍔", keywords: ["피자", "버거", "햄버거", "샌드위치", "서브웨이"] },
+  { key: "chicken", label: "치킨", emoji: "🍗", keywords: ["치킨", "통닭", "닭강정", "훈제"], categories: ["치킨"] },
+  {
+    key: "pizza",
+    label: "피자·버거",
+    emoji: "🍔",
+    keywords: ["피자", "버거", "햄버거", "샌드위치", "서브웨이"],
+    categories: ["피자", "햄버거"],
+  },
   {
     key: "katsu",
     label: "돈까스·회",

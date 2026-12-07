@@ -14,7 +14,7 @@ export default function TasteLock({ reviewCount, children }: { reviewCount: numb
 
   const remaining = TASTE_UNLOCK_COUNT - reviewCount;
   return (
-    <div className="relative min-h-[440px]">
+    <div className="relative min-h-[500px]">
       {/* 미리보기 (흐리게, 누를 수 없음) */}
       <div className="pointer-events-none select-none blur-sm" aria-hidden inert>
         {children}
@@ -45,16 +45,25 @@ export default function TasteLock({ reviewCount, children }: { reviewCount: numb
               {reviewCount} <span className="font-normal text-gray-400">/ {TASTE_UNLOCK_COUNT}</span>
             </span>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-gray-500">
-            현재 {reviewCount} / {TASTE_UNLOCK_COUNT}개 · <b className="text-orange-600">{remaining}곳</b>만 더 평가하면 0.1점 단위
-            칭호와 입맛 분석을 볼 수 있어요!
+          <p className="mt-2 text-sm text-gray-600">
+            <b className="text-orange-600">{remaining}개</b>만 더 남기면 내 미식 MBTI와 입맛 분석이 열려요
           </p>
+
+          {/* 빠른 별점 추천 → /write?quick=1 (다 매기면 [입맛 분석 보러 가기] 로 이 탭에 돌아온다) */}
+          <div className="mt-4 rounded-2xl bg-orange-50 px-4 py-3.5 text-left">
+            <p className="flex items-center gap-1 text-sm font-bold text-orange-700">
+              <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기로 가볍게 {TASTE_UNLOCK_COUNT}개를 채워보세요!
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-orange-900/70">
+              가 본 식당에 별점만 톡톡 누르면 끝이에요. 코멘트와 사진은 나중에 언제든 더할 수 있어요.
+            </p>
+          </div>
 
           <Link
             href="/write?quick=1"
-            className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
+            className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
           >
-            <Zap size={16} className="fill-white" /> 빠른 별점 매기러 가기
+            <Zap size={16} className="fill-white" /> 빠른 별점 매기기
           </Link>
         </div>
       </div>

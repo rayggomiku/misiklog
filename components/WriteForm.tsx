@@ -130,6 +130,8 @@ export default function WriteForm() {
   const [visitedAt, setVisitedAt] = useState(""); // YYYY-MM-DD
   const [monthOnly, setMonthOnly] = useState(false);
   const [visitedMonth, setVisitedMonth] = useState(""); // YYYY-MM
+  /** 날짜 미지정 기록(빠른 별점)을 수정 중 — 날짜 칸을 비워 두면 미지정 그대로 저장 */
+  const [noDate, setNoDate] = useState(false);
   /** 이 매장에 남긴 내 기존 리뷰 수 (null = 아직 조회 전). 방문 횟수는 이 값 + 1 로 자동 고정 */
   const [previousCount, setPreviousCount] = useState<number | null>(null);
   const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
@@ -234,8 +236,11 @@ export default function WriteForm() {
     setPickedMenus(reviewMenusOf(data).map((name) => ({ name, price: null })));
     setPriceRange((data.price_range as PriceRange | null | undefined) ?? null);
     setMonthOnly(data.visited_precision === "month");
-    setVisitedAt(data.visited_at);
-    setVisitedMonth(data.visited_at.slice(0, 7));
+    // 날짜 미지정(빠른 별점) 기록은 빈 칸으로 — 원할 때 입력하면 그 날짜로 저장
+    const unset = data.visited_precision === "none";
+    setNoDate(unset);
+    setVisitedAt(unset ? "" : data.visited_at);
+    setVisitedMonth(unset ? "" : data.visited_at.slice(0, 7));
     setPhotos(originalPhotoUrls.map((url) => ({ kind: "existing", url })));
     // 방문 횟수는 그 리뷰 값 그대로
     setPreviousCount(Math.max(0, data.visit_count - 1));
@@ -428,6 +433,7 @@ export default function WriteForm() {
     setVisitedAt(now);
     setVisitedMonth(now.slice(0, 7));
     setMonthOnly(false);
+    setNoDate(false);
     setPreviousCount(null);
     setLastVisit(null);
     setError(null);
@@ -445,9 +451,21 @@ export default function WriteForm() {
   const visitCount = (previousCount ?? 0) + 1;
   const thisMonth = todayStr.slice(0, 7);
   // 미래 날짜/월은 불가 (YYYY-MM(-DD) 문자열은 사전순 비교 = 날짜 비교)
-  const dateValid = monthOnly
-    ? MONTH_PATTERN.test(visitedMonth) && visitedMonth <= thisMonth
-    : /^\d{4}-\d{2}-\d{2}$/.test(visitedAt) && visitedAt <= todayStr;
+  const dateEmpty = monthOnly ? !visitedMonth : !visitedAt;
+  /** 날짜 미지정 기록을 수정하면서 날짜를 비워 두면 미지정 그대로 */
+  const keepNoDate = noDate && dateEmpty;
+  const dateValid =
+    keepNoDate ||
+    (monthOnly
+      ? MONTH_PATTERN.test(visitedMonth) && visitedMonth <= thisMonth
+      : /^\d{4}-\d{2}-\d{2}$/.test(visitedAt) && visitedAt <= todayStr);
+  /** 저장할 방문 날짜 칸 (미지정 유지면 보내지 않음 → visited_at · visited_precision 그대로) */
+  const visitFields = keepNoDate
+    ? {}
+    : {
+        visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
+        visited_precision: monthOnly ? "month" : "day",
+      };
   const canSubmit = !!place && previousCount !== null && rating > 0 && dateValid && !saving && !photoBusy;
 
   /** 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록 (입력한 가격, 없으면 null) — 실패해도 리뷰는 저장된 것 */
@@ -548,8 +566,7 @@ export default function WriteForm() {
         rating,
         comment: comment.trim() || null,
         photo_url: firstPhotoUrl,
-        visited_at: monthOnly ? `${visitedMonth}-01` : visitedAt,
-        visited_precision: monthOnly ? "month" : "day",
+        ...visitFields,
       };
       if (editing.hasMenuColumns) {
         update.recommended_menu = menus[0]?.name ?? null;
@@ -970,6 +987,23 @@ export default function WriteForm() {
             onChange={(e) => setVisitedAt(e.target.value)}
             className="h-12 w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-orange-500"
           />
+        )}
+        {noDate && (
+          <p className="mt-1.5 flex items-center justify-between gap-2 text-xs text-gray-500">
+            <span>{dateEmpty ? "날짜 미지정 기록이에요. 원할 때 방문 날짜를 입력해 주세요." : "입력한 날짜로 저장돼요."}</span>
+            {!dateEmpty && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVisitedAt("");
+                  setVisitedMonth("");
+                }}
+                className="h-8 shrink-0 rounded-full px-2.5 font-medium text-gray-600 active:bg-gray-100"
+              >
+                미지정으로 두기
+              </button>
+            )}
+          </p>
         )}
         {!dateValid && (monthOnly ? visitedMonth : visitedAt) && (
           <p className="mt-1 text-xs text-red-500">

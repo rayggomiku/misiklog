@@ -31,7 +31,13 @@ const FOOD_TO_CATEGORY: Record<string, Category> = {};
     ["고깃집", ["고깃집", "고기집", "삼겹살", "갈비", "곱창", "막창", "대창", "한우", "소고기", "돼지고기", "흑돼지", "목살", "차돌", "양꼬치"]],
     ["해산물·회", ["회", "횟집", "해산물", "조개", "조개구이", "대게", "킹크랩", "물회", "사시미", "해물", "활어"]],
     ["중식", ["짜장", "짜장면", "짬뽕", "마라", "마라탕", "딤섬", "탕수육", "훠궈", "중국집"]],
-    ["양식", ["파스타", "피자", "스테이크", "버거", "햄버거", "브런치", "이탈리안", "레스토랑"]],
+    ["양식", ["파스타", "스테이크", "브런치", "이탈리안", "레스토랑"]],
+    [
+      "햄버거",
+      ["햄버거", "버거", "수제버거", "맥도날드", "맥날", "버거킹", "롯데리아", "맘스터치", "노브랜드버거", "프랭크버거", "쉐이크쉑", "파이브가이즈"],
+    ],
+    ["치킨", ["치킨", "통닭", "닭강정", "후라이드", "양념치킨", "교촌", "bbq", "bhc", "굽네", "푸라닭", "처갓집", "페리카나"]],
+    ["피자", ["피자", "화덕피자", "도미노", "피자헛", "파파존스", "피자알볼로", "피자스쿨"]],
     ["카페", ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익"]],
     ["분식", ["떡볶이", "김밥", "순대", "튀김", "라면"]],
     ["술집", ["호프", "주점", "포차", "포장마차", "맥주", "막걸리", "와인바", "펍"]],
@@ -81,12 +87,75 @@ export function categoryOfKeyword(token: string): Category | null {
 const sanitize = (s: string) => s.replace(/[,()"\\*%:]/g, "").trim();
 
 export const SEARCH_RESULT_LIMIT = 50;
+/** 띄어쓰기 · 중간 글자 무시 검색 · 주변 검색에서 각각 가져오는 최대 행 수 */
+const FLEX_FETCH_LIMIT = 30;
+/** 주변 상호명 검색 반경 (위도 ±0.05° ≈ 5.5km) */
+const NEAR_SEARCH_DEG = 0.05;
+
+/** 검색어 → 단어 목록 (공백으로 쪼개고 특수문자 제거 · 중복 제거 · 최대 4개) */
+export function searchTokens(query: string): string[] {
+  return [...new Set(query.split(/\s+/).map(sanitize).filter(Boolean))].slice(0, 4);
+}
+
+/** 상호명 비교용: 공백 제거 + 소문자 ("장안 사거리점" = "장안사거리점") */
+export const compactText = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+
+/**
+ * 띄어쓰기 · 중간 글자 묶음을 무시하는 상호명 조건 (PostgREST .or() 문자열, 4글자 이상 단어만 — 아니면 null).
+ * 단어를 한 군데서 둘로 나눠 "앞부분 … 뒷부분" 순서로 들어 있으면 일치:
+ *  "등촌칼국수" → 등촌*칼국수 · 등촌칼*국수 … (등촌샤브칼국수 ✓) / "장안사거리점" → 장안*사거리점 (장안 사거리점 ✓)
+ * 나눈 조각 중 하나는 3글자 이상이 되게만 만든다 → 상호명 trigram 인덱스를 타서 13만 건 이상에서도 빠르다
+ * (글자마다 쪼갠 %등%촌%칼%… 패턴은 인덱스를 못 타 전체를 훑다가 시간 초과).
+ */
+export function flexibleNameFilter(token: string): string | null {
+  const chars = [...compactText(token)].slice(0, 12);
+  const parts: string[] = [];
+  for (let k = 1; k < chars.length; k++) {
+    const head = chars.slice(0, k).join("");
+    const tail = chars.slice(k).join("");
+    if (head.length >= 3 || tail.length >= 3) parts.push(`name.ilike.*${head}*${tail}*`);
+  }
+  return chars.length >= 4 && parts.length > 0 ? parts.join(",") : null;
+}
+
+/** needle 글자들이 순서대로 haystack 안에 있는지 (사이에 다른 글자가 있어도 됨) */
+function isSubsequence(needle: string, haystack: string) {
+  let i = 0;
+  for (const ch of haystack) if (ch === needle[i] && ++i === needle.length) return true;
+  return needle.length === 0;
+}
+
+/**
+ * 상호명이 검색 단어와 얼마나 맞는지 (공백 무시): 단어마다 3 시작 일치 · 2 포함 · 1 순서대로 흩어져 포함(3글자 이상) · 0 없음 합계.
+ * 여러 단어를 붙인 전체가 그대로 들어 있으면 +1 ("맥도날드 장안" → 맥도날드장안…).
+ */
+export function nameMatchScore(name: string, tokens: string[]): number {
+  const n = compactText(name);
+  let score = tokens.reduce((sum, t) => {
+    const c = compactText(t);
+    if (!c) return sum;
+    if (n.startsWith(c)) return sum + 3;
+    if (n.includes(c)) return sum + 2;
+    return sum + (c.length >= 3 && isSubsequence(c, n) ? 1 : 0);
+  }, 0);
+  if (tokens.length > 1 && n.includes(compactText(tokens.join("")))) score += 1;
+  return score;
+}
+
+/** 검색 결과 거리 구간(m) — 같은 구간 안에서는 별점 순 */
+const DISTANCE_BANDS = [1000, 3000, 10_000, 30_000, Infinity];
+const bandOf = (m: number | undefined) =>
+  m === undefined ? DISTANCE_BANDS.length : DISTANCE_BANDS.findIndex((limit) => m <= limit);
 
 /**
  * 통합 검색: 검색어를 공백으로 쪼개 단어마다 조건을 걸고, 모든 단어를 만족하는 매장만 (AND).
  *  - 음식·카테고리 단어 → 상호명에 포함 또는 그 카테고리   ("라멘" → 이름에 '라멘' 또는 일식)
  *  - 지역 단어        → 지번 주소에 포함                ("성수" → 주소에 '성수동')
  *  - 그 밖의 단어      → 상호명 또는 주소에 포함
+ * 상호명은 따로 한 번 더 찾는다 (카테고리 매장에 묻히지 않게):
+ *  - 그대로 포함("맥도날드" → 한국맥도날드…) + 띄어쓰기·중간 글자 무시("등촌칼국수" → 등촌샤브칼국수)
+ *  - near(내 위치 · 지도 중심)가 있으면 그 주변(≈5km)에서도 상호명 포함으로 찾아 프랜차이즈 근처 지점이 빠지지 않게
+ * 정렬: 상호명 일치도(시작 > 포함 > 흩어져 포함) → 거리 구간(near 있을 때) → 공식 · 참고 별점 → 리뷰어 수 → 리뷰 수
  * 예) "성수 라멘" → 주소 '성수동' + (이름 '라멘' 또는 일식) / "강남 카페" → 주소 '강남구' + 카페
  */
 export async function searchPlaces(
@@ -101,12 +170,17 @@ export async function searchPlaces(
      * 이때 query 는 지명을 뺀 나머지 단어(restQuery) — 상호명·카테고리 조건으로 AND 결합 (비어 있으면 지역 전체)
      */
     region?: KoreaRegion | null;
+    /** 내 위치(또는 지도 중심) — 주변 매장을 함께 찾고 가까운 구간을 먼저 */
+    near?: { lat: number; lng: number } | null;
   } = {}
 ): Promise<PlaceBarItem[]> {
-  const tokens = [...new Set(query.split(/\s+/).map(sanitize).filter(Boolean))].slice(0, 4);
+  const tokens = searchTokens(query);
   const region = options.region ?? null;
+  const near = options.near ?? null;
   if (tokens.length === 0 && !region) return [];
   const limit = options.limit ?? SEARCH_RESULT_LIMIT;
+  const withSignal = <T extends { abortSignal: (s: AbortSignal) => T }>(b: T) =>
+    options.signal ? b.abortSignal(options.signal) : b;
 
   let q = supabase.from("places").select(PLACE_COLUMNS);
   if (region) q = q.or(regionAddressFilter(region));
@@ -124,31 +198,53 @@ export async function searchPlaces(
   }
   // 카테고리 필터 (글로벌·아시안 = 옛 기타 + 이국 음식 상호명)
   if (options.category) q = q.or(categoryOrFilter(options.category));
-  q = q.limit(limit);
-  if (options.signal) q = q.abortSignal(options.signal);
+  q = withSignal(q.limit(limit));
+
+  // 상호명으로 찾을 단어 (지역 모드가 아니면 '지역 단어'는 주소 조건으로 남긴다)
+  const areaOf = (t: string) => (region || categoryOfKeyword(t) ? null : addressOfKeyword(t));
+  const nameTokens = tokens.filter((t) => areaOf(t) === null);
+  const needsFlex = nameTokens.some((t) => flexibleNameFilter(t) !== null);
+  /** 상호명 검색: 단어마다 상호명(flex 면 띄어쓰기·중간 글자 무시) · 지역 단어는 주소, box 면 주변만 */
+  const nameQuery = (flex: boolean, rows: number, box?: { lat: number; lng: number }) => {
+    let nq = supabase.from("places").select(PLACE_COLUMNS);
+    if (region) nq = nq.or(regionAddressFilter(region));
+    for (const t of tokens) {
+      const area = areaOf(t);
+      const loose = flex ? flexibleNameFilter(t) : null;
+      nq = area ? nq.ilike("address", `%${area}%`) : loose ? nq.or(loose) : nq.ilike("name", `%${t}%`);
+    }
+    if (options.category) nq = nq.or(categoryOrFilter(options.category));
+    if (box) {
+      const lngDeg = NEAR_SEARCH_DEG / Math.cos((box.lat * Math.PI) / 180);
+      nq = nq
+        .gte("lat", box.lat - NEAR_SEARCH_DEG)
+        .lte("lat", box.lat + NEAR_SEARCH_DEG)
+        .gte("lng", box.lng - lngDeg)
+        .lte("lng", box.lng + lngDeg);
+    }
+    return withSignal(nq.limit(rows));
+  };
+  const runNames = (b: ReturnType<typeof nameQuery> | null) =>
+    b
+      ? b.overrideTypes<Place[], { merge: false }>().then(({ data: rows, error: e }) => {
+          // 보조 검색이 실패(시간 초과 등)해도 기본 검색 결과는 보여 준다
+          if (e && !options.signal?.aborted) console.warn("[placeSearch] 상호명 검색 실패", e.message);
+          return (rows ?? []).map(pickPlace);
+        })
+      : Promise.resolve([] as Place[]);
 
   // 지역 모드: 그 지역에서 리뷰가 달린 매장도 함께 (주소만으로 50곳을 뽑으면 기록 없는 곳만 나올 수 있어서)
-  let reviewedQuery = region
-    ? supabase
-        .from("reviews")
-        .select(`place:places!inner(${PLACE_COLUMNS})`)
-        .or(regionAddressFilter(region), { referencedTable: "place" })
-        .limit(500)
+  const reviewedQuery = region
+    ? withSignal(
+        supabase
+          .from("reviews")
+          .select(`place:places!inner(${PLACE_COLUMNS})`)
+          .or(regionAddressFilter(region), { referencedTable: "place" })
+          .limit(500)
+      )
     : null;
-  if (reviewedQuery && options.signal) reviewedQuery = reviewedQuery.abortSignal(options.signal);
-  // 지역 모드 + 음식 단어("전주 비빔밥"): 카테고리 매칭(한식 전체)에 묻히지 않게 상호명 일치 매장을 따로 먼저
-  let nameQuery =
-    region && tokens.length > 0
-      ? tokens.reduce(
-          (nq, t) => nq.ilike("name", `%${t}%`),
-          supabase.from("places").select(PLACE_COLUMNS).or(regionAddressFilter(region))
-        )
-      : null;
-  if (nameQuery && options.category) nameQuery = nameQuery.or(categoryOrFilter(options.category));
-  if (nameQuery) nameQuery = nameQuery.limit(limit);
-  if (nameQuery && options.signal) nameQuery = nameQuery.abortSignal(options.signal);
 
-  const [{ data, error }, reviewed, named] = await Promise.all([
+  const [{ data, error }, reviewed, named, flexed, nearby] = await Promise.all([
     q.overrideTypes<Place[], { merge: false }>(),
     reviewedQuery
       ? reviewedQuery.overrideTypes<{ place: Place }[], { merge: false }>().then(({ data: rows, error: e }) => {
@@ -156,45 +252,60 @@ export async function searchPlaces(
           return (rows ?? []).map((r) => pickPlace(r.place));
         })
       : Promise.resolve([] as Place[]),
-    nameQuery
-      ? nameQuery.overrideTypes<Place[], { merge: false }>().then(({ data: rows }) => (rows ?? []).map(pickPlace))
-      : Promise.resolve([] as Place[]),
+    runNames(nameTokens.length > 0 ? nameQuery(false, limit) : null),
+    runNames(needsFlex ? nameQuery(true, FLEX_FETCH_LIMIT) : null),
+    // 주변 검색은 그대로 포함만 (위치 범위 + 나눠 찾기 조합은 DB 가 느린 계획을 골라 시간 초과가 날 수 있음)
+    runNames(near && nameTokens.length > 0 ? nameQuery(false, FLEX_FETCH_LIMIT, near) : null),
   ]);
   if (error) throw error;
+
   const byId = new Map<string, Place>();
-  // 리뷰 있는 지역 매장 중 나머지 조건(단어 · 카테고리 필터)도 맞는 곳 → 상호명 일치 → 주소 검색 결과 순으로 모은다
+  // 리뷰 있는 지역 매장 중 나머지 조건(단어 · 카테고리 필터)도 맞는 곳 → 주변 · 상호명 일치 → 기본 검색 결과 순으로 모은다
+  const reviewedIds = new Set<string>();
   reviewed
     .filter(
       (p) =>
         (!options.category || inCategory(p, options.category)) &&
         tokens.every((t) => {
           const cat = categoryOfKeyword(t);
-          return p.name.toLowerCase().includes(t.toLowerCase()) || (cat !== null && inCategory(p, cat));
+          return nameMatchScore(p.name, [t]) > 0 || (cat !== null && inCategory(p, cat));
         })
     )
-    .forEach((p) => byId.set(p.id, p));
-  [...named, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));
-  const places = [...byId.values()].slice(0, limit);
-  if (places.length === 0) return [];
+    .forEach((p) => {
+      byId.set(p.id, p);
+      reviewedIds.add(p.id);
+    });
+  [...nearby, ...named, ...flexed, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));
+  if (byId.size === 0) return [];
+
+  // 별점 조회 전 1차 순위: 상호명 일치도 → (지역 모드) 리뷰 있는 매장 → 가까운 순 → 상위 limit 개만
+  const score = new Map<string, number>();
+  const dist = new Map<string, number>();
+  byId.forEach((p) => {
+    score.set(p.id, nameMatchScore(p.name, nameTokens));
+    if (near) dist.set(p.id, distanceMeters(near, p));
+  });
+  const places = [...byId.values()]
+    .sort(
+      (a, b) =>
+        score.get(b.id)! - score.get(a.id)! ||
+        Number(reviewedIds.has(b.id)) - Number(reviewedIds.has(a.id)) ||
+        (dist.get(a.id) ?? 0) - (dist.get(b.id) ?? 0)
+    )
+    .slice(0, limit);
 
   // 별점(place_stats: 가중 평균 · 리뷰어 수) + 리뷰 개수(reviews 행 수)
   const ids = places.map((p) => p.id);
-  let statsQuery = supabase.from("place_stats").select("place_id, reviewer_count, avg_rating").in("place_id", ids);
-  let reviewsQuery = supabase.from("reviews").select("place_id").in("place_id", ids).limit(5000);
-  if (options.signal) {
-    statsQuery = statsQuery.abortSignal(options.signal);
-    reviewsQuery = reviewsQuery.abortSignal(options.signal);
-  }
-  const [{ data: statRows }, { data: reviewRows }] = await Promise.all([statsQuery, reviewsQuery]);
+  const [{ data: statRows }, { data: reviewRows }] = await Promise.all([
+    withSignal(supabase.from("place_stats").select("place_id, reviewer_count, avg_rating").in("place_id", ids)),
+    withSignal(supabase.from("reviews").select("place_id").in("place_id", ids).limit(5000)),
+  ]);
   const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
   (statRows ?? []).forEach((s) => stats.set(s.place_id, { avg_rating: s.avg_rating, reviewer_count: s.reviewer_count }));
   const reviewCounts = new Map<string, number>();
   (reviewRows ?? []).forEach((r) => reviewCounts.set(r.place_id, (reviewCounts.get(r.place_id) ?? 0) + 1));
 
-  // 정렬: ① 상호명에 검색어가 들어간 매장 ② 공식 별점 → 참고 별점(1~2명) 높은 순 ③ 리뷰어 수
-  const hits = new Map(
-    places.map((p) => [p.id, tokens.filter((t) => p.name.toLowerCase().includes(t.toLowerCase())).length])
-  );
+  // 정렬: ① 상호명 일치도 ② 거리 구간(near 있을 때) ③ 공식 별점 → 참고 별점(1~2명) 높은 순 ④ 리뷰어 수 ⑤ 리뷰 수 ⑥ 가까운 순
   return places
     .map((p): PlaceBarItem => {
       const s = stats.get(p.id);
@@ -205,11 +316,15 @@ export async function searchPlaces(
         review_count: reviewCounts.get(p.id) ?? 0,
       };
     })
-    .sort((a, b) => {
-      const h = hits.get(b.id)! - hits.get(a.id)!;
-      if (h !== 0) return h;
-      return compareRating(a, b) || b.reviewer_count - a.reviewer_count;
-    });
+    .sort(
+      (a, b) =>
+        score.get(b.id)! - score.get(a.id)! ||
+        bandOf(dist.get(a.id)) - bandOf(dist.get(b.id)) ||
+        compareRating(a, b) ||
+        b.reviewer_count - a.reviewer_count ||
+        (b.review_count ?? 0) - (a.review_count ?? 0) ||
+        (dist.get(a.id) ?? 0) - (dist.get(b.id) ?? 0)
+    );
 }
 
 /** 인기 매장이 모자랄 때 채우는 주요 지역 (지번 주소 기준) */

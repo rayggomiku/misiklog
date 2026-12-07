@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Lock } from "lucide-react";
+import { Check, Lock, ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { BADGES, BADGE_TIERS, badgeTierOf, evaluateBadges, type BadgeId, type BadgeTier } from "@/lib/badges";
 import BadgeEmblem from "@/components/BadgeEmblem";
@@ -60,6 +60,7 @@ export default function BadgeTab({
         </span>
       </div>
       <p className="mt-1 text-xs text-gray-400">조건은 획득하는 순간 공개돼요. 획득한 뱃지는 눌러서 이름 옆에 달 수 있어요.</p>
+      <FairPlayNotice className="mt-2.5" />
 
       {/* 등급 필터 · 등급별 획득 요약 */}
       <div className="mt-3 flex gap-1.5">
@@ -172,6 +173,7 @@ function BadgeSheet({
         <h2 className="mt-1 text-xl font-extrabold">{badge.name}</h2>
         <p className="mt-1.5 text-sm text-gray-500">{badge.condition}</p>
         {!equipped && <p className="mt-3 text-xs text-gray-400">장착하면 이름 옆에 표시되고, 달고 있던 뱃지는 교체돼요.</p>}
+        <FairPlayNotice className="mt-3 text-left" />
         {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
         <div className="mt-5 flex gap-2">
           <button
@@ -217,17 +219,27 @@ function TierDot({ tier }: { tier: BadgeTier }) {
   );
 }
 
-/** 등급 글자 (GOLD / HOLO) */
+/** 등급 글자 (골드 / 홀로, 한글만) */
 function TierLabel({ tier, muted = false, className = "" }: { tier: BadgeTier; muted?: boolean; className?: string }) {
   const t = badgeTierOf(tier);
-  if (muted) return <p className={`text-[10px] font-extrabold tracking-[0.18em] text-gray-300 ${className}`}>{t.en}</p>;
+  if (muted) return <p className={`text-[10px] font-extrabold tracking-[0.08em] text-gray-300 ${className}`}>{t.label}</p>;
   return tier === "holo" ? (
     <p
-      className={`bg-gradient-to-r from-fuchsia-500 via-sky-500 to-emerald-500 bg-clip-text text-[10px] font-extrabold tracking-[0.18em] text-transparent ${className}`}
+      className={`bg-gradient-to-r from-fuchsia-500 via-sky-500 to-emerald-500 bg-clip-text text-[10px] font-extrabold tracking-[0.08em] text-transparent ${className}`}
     >
-      {t.en}
+      {t.label}
     </p>
   ) : (
-    <p className={`text-[10px] font-extrabold tracking-[0.18em] text-amber-600 ${className}`}>{t.en}</p>
+    <p className={`text-[10px] font-extrabold tracking-[0.08em] text-amber-600 ${className}`}>{t.label}</p>
+  );
+}
+
+/** 조작 불가 안내 (뱃지 컬렉션 · 뱃지 상세 공용) */
+function FairPlayNotice({ className = "" }: { className?: string }) {
+  return (
+    <p className={`flex gap-1.5 rounded-xl bg-gray-50 px-3 py-2.5 text-[11px] leading-relaxed text-gray-500 ${className}`}>
+      <ShieldCheck size={14} className="mt-px shrink-0 text-gray-400" />
+      점수나 평점을 의도적으로 조작해도 뱃지는 획득되지 않으며, 비정상적인 기록은 반영되지 않습니다.
+    </p>
   );
 }

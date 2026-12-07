@@ -7,7 +7,7 @@ import { ArrowLeft, Star, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { fetchFollowCounts, fetchFollowingIds, setFollow } from "@/lib/social";
-import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import { formatVisitLabel, type VisitPrecision } from "@/lib/visitDate";
 import { UserAvatar } from "@/components/UserListItem";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import BadgeMedal from "@/components/BadgeMedal";
@@ -222,7 +222,7 @@ export default function UserProfile({ id }: { id: string }) {
                       </div>
                       <p className="mt-0.5 text-xs text-gray-400">
                         {r.place?.category && `${categoryLabel(r.place.category)} · `}
-                        {formatVisitDate(r.visited_at, r.visited_precision)} 방문
+                        {formatVisitLabel(r.visited_at, r.visited_precision)}
                       </p>
                       {r.comment && (
                         <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-gray-700">

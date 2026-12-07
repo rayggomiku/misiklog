@@ -16,6 +16,11 @@ export const LEGACY_OTHER = "기타";
 export const MEAT_CATEGORY = "고깃집";
 export const SEAFOOD_CATEGORY = "해산물·회";
 
+/** 대표 메뉴형 업종 — supabase/menu_categories_chicken_burger_pizza.sql 로 상호명 기준 일괄 분류 (양식 · 기타 · 분식 등에서 분리) */
+export const CHICKEN_CATEGORY = "치킨";
+export const BURGER_CATEGORY = "햄버거";
+export const PIZZA_CATEGORY = "피자";
+
 export const CATEGORIES = [
   "한식",
   MEAT_CATEGORY,
@@ -23,6 +28,9 @@ export const CATEGORIES = [
   "일식",
   SEAFOOD_CATEGORY,
   "양식",
+  CHICKEN_CATEGORY,
+  BURGER_CATEGORY,
+  PIZZA_CATEGORY,
   "분식",
   "카페",
   "술집",
@@ -45,13 +53,13 @@ export const GLOBAL_KEYWORDS = [
  * + 글로벌·아시안 음식점이 아닌 업소 (호프 · 주점 · 포차 · 펍 · 노래방 · 당구장 · PC방 · 마트 등)
  */
 const GLOBAL_EXCLUDES = [
-  "이커리", "커리어", "황태", "타코야", "타코비", "치킨", "통닭", "켄터키", "터키친", "그리스도", "중동점", "중동역",
+  "이커리", "커리어", "황태", "타코야", "타코비", "치킨", "통닭", "버거", "피자", "켄터키", "터키친", "그리스도", "중동점", "중동역",
   "조합", "협회", "협의회", "인베스트", "무역", "식품", "음악",
   "호프", "주점", "포차", "펍", "맥주", "비어", "술집", "노래", "당구", "pc", "피씨", "피시",
   "볼링", "코인", "마트", "마켓", "식자재", "편의점", "마사지", "사우나",
 ];
-/** 목록에서 빼는 업종 (술집 · 카페는 각자 탭에서) */
-const GLOBAL_EXCLUDED_CATEGORIES = ["술집", "카페"];
+/** 목록에서 빼는 업종 (술집 · 카페 · 치킨 · 햄버거 · 피자는 각자 탭에서) */
+const GLOBAL_EXCLUDED_CATEGORIES = ["술집", "카페", CHICKEN_CATEGORY, BURGER_CATEGORY, PIZZA_CATEGORY];
 
 /** 검색어로 '글로벌·아시안' 을 가리키는 말 */
 export const GLOBAL_ALIASES = [GLOBAL_CATEGORY, LEGACY_OTHER, "글로벌", "아시안", "세계음식"];

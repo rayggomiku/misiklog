@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Settings, UserRound, Zap } from "lucide-react";
+import { Pencil, Settings, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isUniqueViolation, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
@@ -168,12 +168,16 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold">마이페이지</h1>
         <div className="flex items-center gap-1">
-          <Link
-            href="/write?quick=1"
-            className="flex h-9 items-center gap-1 rounded-full bg-orange-50 px-3 text-xs font-semibold text-orange-600 active:bg-orange-100"
-          >
-            <Zap size={14} className="fill-orange-500 text-orange-500" /> 빠른 별점 매기기
-          </Link>
+          {/* 프로필 수정 (사진 · 닉네임) */}
+          {!editing && (
+            <button
+              type="button"
+              onClick={startEdit}
+              className="flex h-9 items-center gap-1 rounded-full bg-gray-100 px-3 text-xs font-semibold text-gray-700 active:bg-gray-200"
+            >
+              <Pencil size={14} /> 프로필 수정
+            </button>
+          )}
           {/* 설정: 프로필 수정 · 로그아웃 · 가이드 · 약관 · 버전 · 회원 탈퇴 */}
           <Link
             href="/settings"
@@ -215,12 +219,6 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
                 value={profile.equipped_badge}
                 onClick={() => setTabRequest((r) => ({ tab: "badges", n: (r?.n ?? 0) + 1 }))}
               />
-              <button
-                onClick={startEdit}
-                className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2.5 text-sm text-gray-600 active:bg-gray-100"
-              >
-                <Pencil size={16} /> 수정
-              </button>
             </>
           )}
         </div>

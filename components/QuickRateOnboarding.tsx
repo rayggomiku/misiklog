@@ -16,6 +16,7 @@ import {
   type FiveStarSlots,
 } from "@/lib/ratingGuide";
 import PlaceBarList from "@/components/PlaceBarList";
+import { isMissingSchema } from "@/lib/placeMenus";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 import RatingGuideDialog from "@/components/RatingGuideDialog";
 
@@ -222,19 +223,14 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
       const { error } = await supabase.from("reviews").update({ rating }).eq("id", reviewId).eq("user_id", userId);
       failed = !!error;
     } else {
-      const { data, error } = await supabase
-        .from("reviews")
-        .insert({
-          user_id: userId,
-          place_id: item.id,
-          rating,
-          comment: null,
-          visited_at: today(),
-          visited_precision: "day",
-          visit_count: 1,
-        })
-        .select("id")
-        .single();
+      // 빠른 별점: 방문 날짜 미지정('none' — visited_at 은 정렬용으로 오늘) + is_quick (가중치 하향, quick_rating.sql)
+      const base = { user_id: userId, place_id: item.id, rating, comment: null, visited_at: today(), visit_count: 1 };
+      const insert = (row: Record<string, unknown>) => supabase.from("reviews").insert(row).select("id").single();
+      let { data, error } = await insert({ ...base, visited_precision: "none", is_quick: true });
+      // quick_rating.sql 실행 전 DB: is_quick 칸이 없거나(PGRST204/42703) 'none' 이 check 제약(23514)에 걸리면 예전 방식으로
+      if (error && (isMissingSchema(error) || error.code === "PGRST204" || error.code === "23514")) {
+        ({ data, error } = await insert({ ...base, visited_precision: "day" }));
+      }
       failed = !!error || !data;
       reviewId = data?.id ?? null;
     }

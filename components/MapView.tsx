@@ -29,6 +29,7 @@ import AddPlacePanel, { type NewPlaceInput } from "@/components/AddPlacePanel";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import RatingBadge from "@/components/RatingBadge";
 import { compareRating, type RatingStats } from "@/lib/ratingTier";
+import { flexibleNameFilter, nameMatchScore, searchTokens } from "@/lib/placeSearch";
 
 type MapPlace = Place & { kind: PinKind };
 type Filter = "전체" | Category;
@@ -54,6 +55,8 @@ const SEARCH_NEAR_DEG = 0.05;
 const DISTANCE_BANDS = [500, 1000, 3000, 10_000, Infinity];
 /** 상호명 검색: 주변 / 전체 검색 각각 가져오는 최대 행 수 */
 const SEARCH_FETCH_LIMIT = 50;
+/** 띄어쓰기 · 중간 글자 무시 전체 검색에서 가져오는 최대 행 수 */
+const SEARCH_FLEX_LIMIT = 30;
 
 type SearchResult = Place & { distance: number; avg_rating: number | null; reviewer_count: number };
 
@@ -679,11 +682,19 @@ export default function MapView() {
       const supabase = createClient();
       const c = mapRef.current?.getCenter();
       const center = c ? { lat: c.getLat(), lng: c.getLng() } : SEOUL_CITY_HALL;
-      const pattern = `%${escapeLike(q)}%`;
-      const byName = () => supabase.from("places").select(PLACE_COLUMNS).ilike("name", pattern);
+      // 단어마다 상호명에 포함 (AND). flex = 띄어쓰기 · 중간 글자 무시 ("등촌칼국수" → 등촌샤브칼국수)
+      const tokens = searchTokens(q);
+      if (tokens.length === 0) return;
+      const byName = (flex: boolean) =>
+        tokens.reduce((nq, t) => {
+          const loose = flex ? flexibleNameFilter(t) : null;
+          return loose ? nq.or(loose) : nq.ilike("name", `%${escapeLike(t)}%`);
+        }, supabase.from("places").select(PLACE_COLUMNS));
+      const needsFlex = tokens.some((t) => flexibleNameFilter(t) !== null);
 
-      const [near, all] = await Promise.all([
-        byName()
+      const [near, all, flexAll] = await Promise.all([
+        // 주변은 그대로 포함만 (위치 범위 + 나눠 찾기 조합은 DB 가 느린 계획을 골라 시간 초과가 날 수 있음)
+        byName(false)
           .gte("lat", center.lat - SEARCH_NEAR_DEG)
           .lte("lat", center.lat + SEARCH_NEAR_DEG)
           .gte("lng", center.lng - SEARCH_NEAR_DEG * 1.27)
@@ -691,16 +702,21 @@ export default function MapView() {
           .limit(SEARCH_FETCH_LIMIT)
           .abortSignal(controller.signal)
           .overrideTypes<Place[], { merge: false }>(),
-        byName().limit(SEARCH_FETCH_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>(),
+        byName(false).limit(SEARCH_FETCH_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>(),
+        needsFlex
+          ? byName(true).limit(SEARCH_FLEX_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>()
+          : Promise.resolve({ data: [] as Place[] }),
       ]);
       if (!active) return;
 
       // 합치고(중복 제거) 가까운 순으로 상위 40개만 별점 조회
       const merged = new Map<string, Place>();
-      [...(near.data ?? []), ...(all.data ?? [])].forEach((p) => merged.set(p.id, pickPlace(p)));
+      [...(near.data ?? []), ...(all.data ?? []), ...(flexAll.data ?? [])].forEach((p) => merged.set(p.id, pickPlace(p)));
+      // 상호명 일치도(시작 > 포함 > 흩어져 포함) → 가까운 순으로 상위 40개만 별점 조회
+      const matchOf = new Map([...merged.values()].map((p) => [p.id, nameMatchScore(p.name, tokens)]));
       const candidates = [...merged.values()]
         .map((p) => ({ ...p, distance: distanceMeters(center, p) }))
-        .sort((a, b) => a.distance - b.distance)
+        .sort((a, b) => matchOf.get(b.id)! - matchOf.get(a.id)! || a.distance - b.distance)
         .slice(0, 40);
 
       const stats = new Map<string, { avg_rating: number | null; reviewer_count: number }>();
@@ -719,7 +735,7 @@ export default function MapView() {
           const s = stats.get(p.id);
           return { ...p, avg_rating: s?.avg_rating ?? null, reviewer_count: s?.reviewer_count ?? 0 };
         })
-        .sort(compareSearchResults)
+        .sort((a, b) => matchOf.get(b.id)! - matchOf.get(a.id)! || compareSearchResults(a, b))
         .slice(0, 20);
       setResults(ranked);
       setSearchedQuery(q);

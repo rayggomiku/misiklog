@@ -34,6 +34,24 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubC
   const title = currentActivityTitle(total);
   const next = nextActivityTitle(total);
 
+  // 내 기록 수 상위 % (record_percentile.sql 실행 전이거나 실패하면 표시 안 함) — 기록 수가 바뀌면 다시 계산
+  const [percentile, setPercentile] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    createClient()
+      .rpc("get_my_record_percentile")
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          if (error.code !== "PGRST202") console.error("[RecordsTab] 상위 % 조회 실패", error);
+          setPercentile(null);
+        } else setPercentile(typeof data === "number" ? data : null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, total]);
+
   return (
     <div className="flex flex-col">
       {/* 요약: 프로필 '내 평가 | 방문식당 | 북마크' 박스와 같은 디자인 */}
@@ -72,7 +90,13 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubC
               기록 <b className="font-semibold text-gray-600">{next.remaining}개</b> 더 남기면 &lsquo;{next.title.label}&rsquo;
             </>
           ) : (
-            "최고 단계에 도달했어요"
+            "최고 활동 칭호 달성"
+          )}
+          {percentile !== null && (
+            <>
+              {" · "}
+              <b className="font-semibold text-orange-500">상위 {percentile}%</b>
+            </>
           )}
         </p>
       </div>

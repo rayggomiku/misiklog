@@ -3,7 +3,7 @@
 -- Supabase SQL Editor 에서 이 파일 전체를 한 번 Run. 여러 번 실행해도 안전 (create or replace).
 -- 규칙 숫자는 lib/spoonGrade.ts 와 같다 (RATING_PRIOR · SPOON_GRADES · TRUST_POINTS · TRUST_GUARDS). 바꿀 땐 두 곳 함께.
 --
--- ⚠️ 이 파일이 place_stats 뷰 · recalc_reviewer_grade 의 최신 정의다.
+-- ⚠️ 이 파일이 recalc_reviewer_grade 의 최신 정의다. (place_stats 뷰의 최신 정의는 quick_rating.sql — 이 파일 다음에 실행)
 --    spoon_grade.sql / spoon_grade_9.sql / reference_rating.sql 을 다시 실행했다면 이 파일도 다시 실행할 것.
 --
 -- 1) 공식 별점 (place_stats.avg_rating)

@@ -4,10 +4,11 @@ import { categoryOrFilter } from "@/lib/categories";
 import { OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
- * 지도 핀 점수 계산 — place_stats 뷰(supabase/beta_rating.sql)와 완전히 같은 규칙을 브라우저에서 계산.
+ * 지도 핀 점수 계산 — place_stats 뷰(supabase/quick_rating.sql)와 완전히 같은 규칙을 브라우저에서 계산.
  * 뷰 전체를 조회하면 느리므로, 화면 영역 안 매장의 리뷰(fetchBoxScores) 또는
  * 매장 id(최대 50개)의 리뷰(fetchPinScores) + 작성자 trust_weight 만 가져온다.
  *  - 유저마다 그 매장 최신 리뷰 1개만 반영 (visited_at → created_at 순으로 최신)
+ *  - 빠른 별점(코멘트 · 사진 없음, reviews.quick_only)은 가중치 × QUICK_RATING_FACTOR
  *  - 서로 다른 리뷰어 3명 이상이면 공식 별점 = 약한 베이지안 가중 평균 (lib/spoonGrade.ts weightedAverage · RATING_PRIOR)
  *  - 1~2명이면: 로그인 유저가 남긴 곳은 '내 별점', 아니면 같은 식의 '참고 별점'(연한 회색 핀)
  */
@@ -26,6 +27,8 @@ type ReviewRow = {
   rating: number;
   visited_at: string;
   created_at: string;
+  /** 빠른 별점이면서 코멘트 · 사진이 없는지 (quick_rating.sql 실행 전 DB 에는 없음 → undefined = 일반) */
+  quick_only?: boolean | null;
   /** 작성자 가중치 (users.trust_weight, 모르면 null → 0.60) */
   user?: { trust_weight: number | null } | null;
 };
@@ -48,7 +51,11 @@ export function computePinScores(rows: ReviewRow[], myId: string | null) {
   for (const [placeId, byUser] of latest) {
     // 1명 이상이면 같은 가중 평균 식으로 계산 (3명 이상 = 공식 / 1~2명 = 참고)
     const average = weightedAverage(
-      [...byUser.values()].map((r) => ({ rating: Number(r.rating), weight: r.user?.trust_weight ?? null })),
+      [...byUser.values()].map((r) => ({
+        rating: Number(r.rating),
+        weight: r.user?.trust_weight ?? null,
+        quickOnly: r.quick_only,
+      })),
       1,
     );
     if (average === null) continue;
@@ -64,22 +71,37 @@ export function computePinScores(rows: ReviewRow[], myId: string | null) {
 }
 
 const BASE_COLUMNS = "id, place_id, user_id, rating, visited_at, created_at";
-/** 작성자 가중치만 가볍게 함께 (reviews ↔ users 는 두 갈래라 외래키 이름 지정 필수) */
-const WITH_WEIGHT = `${BASE_COLUMNS}, user:users!reviews_user_id_fkey(trust_weight)`;
+/** 작성자 가중치 (reviews ↔ users 는 두 갈래라 외래키 이름 지정 필수) */
+const WEIGHT_COLUMN = "user:users!reviews_user_id_fkey(trust_weight)";
+
+/**
+ * 조회할 칸: 기본 + 빠른 별점 판정(quick_only) + 작성자 가중치.
+ * 새 SQL 실행 전이라 칸이 없다는 에러면 그 칸만 빼고 다시 (quick_only → quick_rating.sql, trust_weight → spoon_grade.sql)
+ */
+type Optional = { quick: boolean; weight: boolean };
+const columnsOf = (o: Optional) =>
+  [BASE_COLUMNS, o.quick ? "quick_only" : null, o.weight ? WEIGHT_COLUMN : null].filter(Boolean).join(", ");
+function dropMissing(o: Optional, message: string | undefined): Optional | null {
+  if (o.quick && message?.includes("quick_only")) return { ...o, quick: false };
+  if (o.weight && message?.includes("trust_weight")) return { ...o, weight: false };
+  return null;
+}
 
 /** 매장 id 목록(앞에서 SCORE_LOOKUP_LIMIT 개)의 핀 점수. 실패하면 빈 Map (핀은 기본 물방울로) */
 export async function fetchPinScores(supabase: SupabaseClient, placeIds: string[], myId: string | null) {
   const ids = [...new Set(placeIds)].slice(0, SCORE_LOOKUP_LIMIT);
   if (ids.length === 0) return new Map<string, PinScore>();
 
-  let columns = WITH_WEIGHT;
+  let opt: Optional = { quick: true, weight: true };
+  const query = (from: number) =>
+    supabase.from("reviews").select(columnsOf(opt)).in("place_id", ids).order("id").range(from, from + PAGE - 1);
   const rows: ReviewRow[] = [];
   for (let from = 0; from < MAX_ROWS; from += PAGE) {
-    let res = await supabase.from("reviews").select(columns).in("place_id", ids).order("id").range(from, from + PAGE - 1);
-    // spoon_grade.sql 실행 전이라 trust_weight 칸이 없으면 가중치 없이 (모두 0.60 → 뷰도 단순 평균과 같음)
-    if (res.error && columns === WITH_WEIGHT && res.error.message?.includes("trust_weight")) {
-      columns = BASE_COLUMNS;
-      res = await supabase.from("reviews").select(columns).in("place_id", ids).order("id").range(from, from + PAGE - 1);
+    let res = await query(from);
+    // 새 SQL 실행 전이라 없는 칸이 있으면 빼고 다시 (가중치 없으면 모두 0.60 · 빠른 별점 판정 없으면 일반)
+    for (let next = dropMissing(opt, res.error?.message); res.error && next; next = dropMissing(opt, res.error?.message)) {
+      opt = next;
+      res = await query(from);
     }
     if (res.error) {
       console.error("[placeScores] reviews 조회 실패", res.error);
@@ -108,11 +130,11 @@ export async function fetchBoxScores(
   category: string | null,
   myId: string | null,
 ): Promise<Map<string, PinScore> | null> {
-  let columns = BOX_COLUMNS(WITH_WEIGHT);
+  let opt: Optional = { quick: true, weight: true };
   const query = (from: number) => {
     let q = supabase
       .from("reviews")
-      .select(columns)
+      .select(BOX_COLUMNS(columnsOf(opt)))
       .gte("place.lat", box.minLat)
       .lte("place.lat", box.maxLat)
       .gte("place.lng", box.minLng)
@@ -124,8 +146,8 @@ export async function fetchBoxScores(
   const rows: ReviewRow[] = [];
   for (let from = 0; from < MAX_ROWS; from += PAGE) {
     let res = await query(from);
-    if (res.error && columns === BOX_COLUMNS(WITH_WEIGHT) && res.error.message?.includes("trust_weight")) {
-      columns = BOX_COLUMNS(BASE_COLUMNS);
+    for (let next = dropMissing(opt, res.error?.message); res.error && next; next = dropMissing(opt, res.error?.message)) {
+      opt = next;
       res = await query(from);
     }
     if (res.error) {
