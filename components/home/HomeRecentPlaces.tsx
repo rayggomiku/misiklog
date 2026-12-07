@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import RatingBadge from "@/components/RatingBadge";
 import { shortAddress } from "@/lib/placeSearch";
 import type { HomeSnapshot } from "@/lib/homeData";
+import { categoryLabel } from "@/lib/categories";
 
 /** [더 많은 매장 보기]: 최근 기록이 올라온 매장 전체 목록 */
 const MORE_HREF = "/explore?mode=recent";
@@ -33,7 +34,7 @@ export default function HomeRecentPlaces({ recent }: { recent: HomeSnapshot["rec
                       <RatingBadge stats={recent.stats[p.id]} size="sm" />
                     </p>
                     <p className="mt-0.5 truncate text-xs text-gray-400">
-                      {p.category}
+                      {categoryLabel(p.category)}
                       {area && ` · ${area}`}
                       {recent.agoById[p.id] && <span className="text-orange-500"> · {recent.agoById[p.id]} 기록</span>}
                     </p>

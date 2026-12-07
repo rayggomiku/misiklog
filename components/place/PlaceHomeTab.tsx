@@ -9,6 +9,7 @@ import { createPinElement } from "@/lib/mapPin";
 import { normalizeMenuName, type PlaceMenu, type PriceRange } from "@/lib/placeMenus";
 import PlaceReviews from "@/components/PlaceReviews";
 import { MenuRow } from "@/components/place/PlaceMenuTab";
+import { categoryLabel } from "@/lib/categories";
 
 /** [홈] 탭: 한 줄 정보 · 미니 지도 · 인기 메뉴 3개 · 최신 리뷰 미리보기 */
 export default function PlaceHomeTab({
@@ -74,7 +75,7 @@ export default function PlaceHomeTab({
         </InfoRow>
         <InfoRow icon={<Store size={18} />}>
           <p className="text-gray-900">
-            {place.category}
+            {categoryLabel(place.category)}
             {isUserCreated && <span className="ml-1 text-xs text-gray-400">· 스푼마크 유저가 직접 등록한 매장이에요</span>}
           </p>
         </InfoRow>

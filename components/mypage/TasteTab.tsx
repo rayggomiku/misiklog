@@ -8,6 +8,7 @@ import { regionTextOf } from "@/lib/regions";
 import { PRICE_RANGES, normalizeMenuName } from "@/lib/placeMenus";
 import RatingChart from "@/components/mypage/RatingChart";
 import type { MyReview } from "@/components/mypage/MyReviewList";
+import { GLOBAL_CATEGORY, categoryLabel } from "@/lib/categories";
 
 /** 1위 카테고리별 한 줄 멘트 */
 const CATEGORY_COMMENT: Record<string, string> = {
@@ -18,7 +19,7 @@ const CATEGORY_COMMENT: Record<string, string> = {
   카페: "커피 향 따라 다니는 카페 탐험가",
   분식: "떡볶이 앞에서 무장해제되는 분식러",
   술집: "좋은 안주와 한 잔을 아는 술자리 미식가",
-  기타: "장르를 가리지 않는 자유로운 잡식 미식가",
+  [GLOBAL_CATEGORY]: "국경을 넘나드는 글로벌 미식가",
 };
 
 /** Map → 많은 순 [key, count][] */
@@ -205,7 +206,8 @@ function analyze(reviews: MyReview[]) {
 
   for (const r of reviews) {
     if (r.place) {
-      categoryCounts.set(r.place.category, (categoryCounts.get(r.place.category) ?? 0) + 1);
+      const label = categoryLabel(r.place.category); // 옛 '기타' → 글로벌·아시안
+      categoryCounts.set(label, (categoryCounts.get(label) ?? 0) + 1);
       const region = regionTextOf(r.place);
       if (region?.label) regionCounts.set(region.label, (regionCounts.get(region.label) ?? 0) + 1);
     }

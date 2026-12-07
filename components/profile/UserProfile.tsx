@@ -13,6 +13,7 @@ import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import BadgeMedal from "@/components/BadgeMedal";
 import FollowButton from "@/components/FollowButton";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import { categoryLabel } from "@/lib/categories";
 
 type ProfileRow = {
   id: string;
@@ -210,7 +211,7 @@ export default function UserProfile({ id }: { id: string }) {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-gray-400">
-                        {r.place?.category && `${r.place.category} · `}
+                        {r.place?.category && `${categoryLabel(r.place.category)} · `}
                         {formatVisitDate(r.visited_at, r.visited_precision)} 방문
                       </p>
                       {r.comment && (

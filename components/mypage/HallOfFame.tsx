@@ -8,6 +8,7 @@ import { compressImage } from "@/lib/imageCompress";
 import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
+import { categoryLabel } from "@/lib/categories";
 
 /** 명예의 전당 전용 한 줄 평 최대 글자 수 (DB 제약과 같음) */
 const NOTE_MAX = 40;
@@ -72,7 +73,7 @@ function buildEntries(reviews: MyReview[]): Entry[] {
     entries.push({
       placeId,
       name: latest.place?.name ?? "삭제된 식당",
-      category: latest.place?.category ?? "",
+      category: categoryLabel(latest.place?.category),
       region: regionOf(latest.place?.road_address ?? latest.place?.address),
       photo: chosenPhoto ?? placePhoto ?? reviewPhotos[0] ?? null,
       chosenPhoto,

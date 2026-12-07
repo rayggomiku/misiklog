@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, categoryLabel, toCategory } from "@/lib/categories";
 import { ratingTier } from "@/lib/ratingTier";
 import { shortAddress } from "@/lib/placeSearch";
 import { fetchRecentPlacePage, recordedAgo, type RecentPlaceItem } from "@/lib/recentPlaces";
@@ -29,7 +29,8 @@ type ListState = {
  */
 export default function RecentPlacesView({ value: valueParam }: { value: string | null }) {
   const router = useRouter();
-  const valid = (v: string | null) => (v && TABS.includes(v) ? v : "전체");
+  // 옛 주소(value=기타)도 '글로벌·아시안' 탭으로
+  const valid = (v: string | null) => toCategory(v) ?? "전체";
   const [tab, setTab] = useState(() => valid(valueParam));
   // Cache Components 는 화면을 떠나도 상태를 보관하므로, 주소의 카테고리가 바뀌면 다시 맞춘다
   const [seenParam, setSeenParam] = useState(valueParam);
@@ -207,7 +208,7 @@ function RecentCard({ item: p, ago }: { item: RecentPlaceItem; ago: string }) {
           <span className="text-orange-500"> · {ago} 기록</span>
         </p>
         <p className="mt-0.5 truncate text-xs text-gray-400">
-          {p.category}
+          {categoryLabel(p.category)}
           {area && ` · ${area}`}
         </p>
         {comment && <p className="mt-1 truncate text-[13px] text-gray-600">“{comment}”</p>}

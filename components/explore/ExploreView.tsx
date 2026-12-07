@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, LocateFixed, MapPin, Search } from "lucide-react";
 import { HOME_REGIONS, HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { compareRating, ratingTier } from "@/lib/ratingTier";
 import { distanceMeters, formatDistance } from "@/lib/places";
 import { shortAddress } from "@/lib/placeSearch";
@@ -54,7 +54,11 @@ export default function ExploreView({
     mode === "category"
       ? TYPE_TABS.map((c) => ({ key: c, label: c }))
       : MENU_CATEGORIES.map((m) => ({ key: m.key, label: m.label }));
-  const validValue = (v: string | null) => (v && tabs.some((t) => t.key === v) ? v : tabs[0].key);
+  const validValue = (v: string | null) => {
+    // 옛 주소(value=기타)도 '글로벌·아시안' 탭으로
+    const key = mode === "category" ? categoryLabel(v) : v;
+    return key && tabs.some((t) => t.key === key) ? key : tabs[0].key;
+  };
   const [value, setValue] = useState(() => validValue(valueParam));
   // Cache Components 는 화면을 떠나도 상태를 그대로 보관한다(Activity). 그래서 홈에서 다른 카테고리를 눌러
   // 주소(value·mode)가 바뀌면 이전 탭이 남아 있지 않도록, 주소 값이 바뀔 때 탭을 다시 맞춘다 (렌더 중 이전 값 비교)
@@ -365,7 +369,7 @@ function ExploreCard({ item: p }: { item: FeedItem }) {
       </div>
       <p className="mt-1 truncate text-[13px] text-gray-500">
         {p.distance !== undefined && <span className="font-semibold text-gray-700">{formatDistance(p.distance)} · </span>}
-        {p.category}
+        {categoryLabel(p.category)}
         {area && ` · ${area}`}
       </p>
     </Link>

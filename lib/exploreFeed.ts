@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, distanceMeters, pickPlace, type Place } from "@/lib/places";
 import type { PlaceBarItem } from "@/lib/placeSearch";
 import { matchesMenu, menuOrFilter, type MenuCategory } from "@/lib/menuCategories";
+import { categoryOrFilter, inCategory } from "@/lib/categories";
 
 /** 위치를 모를 때 기준 좌표 */
 export const FALLBACK = { lat: 37.5666, lng: 126.9784, label: "서울시청" };
@@ -24,7 +25,7 @@ export const filterKey = (f: FeedFilter) => (f.kind === "type" ? `t:${f.category
 
 function matches(p: Place, f: FeedFilter) {
   if (f.kind === "menu") return matchesMenu(p, f.menu);
-  return f.category === "전체" || p.category === f.category;
+  return f.category === "전체" || inCategory(p, f.category);
 }
 
 /**
@@ -47,7 +48,7 @@ export async function fetchFeed(center: Point, f: FeedFilter): Promise<FeedItem[
         .lte("lat", center.lat + deg)
         .gte("lng", center.lng - lngOf(deg))
         .lte("lng", center.lng + lngOf(deg));
-      if (f.kind === "type" && f.category !== "전체") q = q.eq("category", f.category);
+      if (f.kind === "type" && f.category !== "전체") q = q.or(categoryOrFilter(f.category));
       if (f.kind === "menu") q = q.or(menuOrFilter(f.menu));
       const { data, error } = await q.limit(300).overrideTypes<Place[], { merge: false }>();
       if (error) {

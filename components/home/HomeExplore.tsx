@@ -7,16 +7,17 @@ import {
   Coffee,
   CookingPot,
   Fish,
+  Globe,
   LayoutGrid,
   Navigation,
   Pizza,
   Sandwich,
   Soup,
-  UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
+import { GLOBAL_CATEGORY } from "@/lib/categories";
 
 /** [업종별] places.category 표준 + 전체 */
 const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
@@ -28,7 +29,8 @@ const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] 
   { label: "분식", icon: Sandwich, bg: "bg-[#FFEDF3]", fg: "text-[#D6336C]" },
   { label: "카페", icon: Coffee, bg: "bg-[#F4EDE6]", fg: "text-[#8B5E3C]" },
   { label: "술집", icon: Beer, bg: "bg-[#F3EEFF]", fg: "text-[#7048E8]" },
-  { label: "기타", icon: UtensilsCrossed, bg: "bg-[#EEF7EE]", fg: "text-[#2F9E44]" },
+  // 주요 업종 외 음식(베트남·인도·태국·멕시칸 등 + 옛 '기타') — lib/categories.ts
+  { label: GLOBAL_CATEGORY, icon: Globe, bg: "bg-[#EEF7EE]", fg: "text-[#2F9E44]" },
 ];
 
 type Mode = "type" | "menu";
@@ -111,7 +113,14 @@ export default function HomeExplore() {
                   <span className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${bg}`}>
                     <Icon size={24} strokeWidth={1.8} className={fg} />
                   </span>
-                  <span className="text-[12px] font-medium text-gray-700">{label}</span>
+                  {/* '글로벌·아시안' 처럼 긴 이름은 한 줄에 들어가게 살짝 좁혀서 */}
+                  <span
+                    className={`whitespace-nowrap font-medium text-gray-700 ${
+                      label.length > 4 ? "text-[11px] tracking-[-0.04em]" : "text-[12px]"
+                    }`}
+                  >
+                    {label}
+                  </span>
                 </Link>
               </li>
             ))}

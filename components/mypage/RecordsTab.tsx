@@ -8,6 +8,7 @@ import { currentActivityTitle, nextActivityTitle } from "@/lib/activityTitles";
 import { regionTextOf } from "@/lib/regions";
 import MyReviewList, { type MyReview } from "@/components/mypage/MyReviewList";
 import MyPhotoGrid from "@/components/mypage/MyPhotoGrid";
+import { categoryLabel } from "@/lib/categories";
 
 export type RecordsSub = "reviews" | "bookmarks" | "photos";
 
@@ -187,7 +188,7 @@ function BookmarkList({ userId }: { userId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{b.place.name}</p>
                     <p className="truncate text-xs text-gray-400">
-                      {[b.place.category, regionTextOf(b.place)?.label].filter(Boolean).join(" · ")}
+                      {[categoryLabel(b.place.category), regionTextOf(b.place)?.label].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                   <ChevronRight size={18} className="shrink-0 text-gray-300" />

@@ -21,6 +21,7 @@ import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingSummary from "@/components/PlaceRatingSummary";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
+import { categoryLabel } from "@/lib/categories";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 /** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
@@ -252,7 +253,7 @@ export default function PlaceDetail({ id }: { id: string }) {
 
           <section className="px-5 pb-5 pt-5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-orange-500">{place.category}</p>
+              <p className="text-sm font-medium text-orange-500">{categoryLabel(place.category)}</p>
               {/* 오분류·오타 바로잡기 (로그인 유저 누구나) */}
               <button
                 type="button"

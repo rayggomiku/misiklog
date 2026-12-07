@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import RatingBadge from "@/components/RatingBadge";
 import { shortAddress, type PlaceBarItem } from "@/lib/placeSearch";
 import { formatDistance } from "@/lib/places";
+import { GLOBAL_CATEGORY, categoryLabel } from "@/lib/categories";
 
 /** 카테고리 배지 색 (홈 카테고리 아이콘과 같은 톤) */
 const BADGE_COLORS: Record<string, string> = {
@@ -16,7 +17,7 @@ const BADGE_COLORS: Record<string, string> = {
   카페: "bg-[#F4EDE6] text-[#8B5E3C]",
   분식: "bg-[#FFEDF3] text-[#D6336C]",
   술집: "bg-[#F3EEFF] text-[#7048E8]",
-  기타: "bg-[#EEF7EE] text-[#2F9E44]",
+  [GLOBAL_CATEGORY]: "bg-[#EEF7EE] text-[#2F9E44]",
 };
 
 type Props = {
@@ -64,10 +65,10 @@ export default function PlaceBarList({
                 <span className="truncate text-[15px] font-semibold text-gray-900">{p.name}</span>
                 <span
                   className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
-                    BADGE_COLORS[p.category] ?? BADGE_COLORS.기타
+                    BADGE_COLORS[categoryLabel(p.category)] ?? BADGE_COLORS[GLOBAL_CATEGORY]
                   }`}
                 >
-                  {p.category}
+                  {categoryLabel(p.category)}
                 </span>
               </span>
               {showDistance && p.distance !== undefined ? (

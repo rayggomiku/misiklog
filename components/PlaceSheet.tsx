@@ -8,6 +8,7 @@ import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import PlaceReviews from "@/components/PlaceReviews";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingSummary from "@/components/PlaceRatingSummary";
+import { categoryLabel } from "@/lib/categories";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 
@@ -90,7 +91,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         {/* 헤더: 매장명 영역을 누르면 상세 페이지로 */}
         <div className="flex items-start gap-2 px-5 pt-3">
           <Link href={detailHref} className="min-w-0 flex-1 rounded-xl active:bg-gray-50">
-            <p className="text-xs font-medium text-orange-500">{place.category}</p>
+            <p className="text-xs font-medium text-orange-500">{categoryLabel(place.category)}</p>
             <h2 className="mt-0.5 flex items-center gap-0.5 text-xl font-bold leading-snug">
               <span className="truncate">{place.name}</span>
               <ChevronRight size={20} className="shrink-0 text-gray-300" />

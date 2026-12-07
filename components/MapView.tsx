@@ -3,7 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, LocateFixed, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { CATEGORIES, type Category } from "@/lib/categories";
+import {
+  CATEGORIES,
+  categoryDbValue,
+  categoryLabel,
+  categoryOrFilter,
+  inCategory,
+  toCategory,
+  type Category,
+} from "@/lib/categories";
 import {
   TOP_PIN_COUNT,
   createPinElement,
@@ -155,13 +163,13 @@ export default function MapView() {
       .gte("lng", box.minLng)
       .lte("lng", box.maxLng)
       .limit(FETCH_CAP);
-    if (filterRef.current !== "전체") q = q.eq("category", filterRef.current);
+    if (filterRef.current !== "전체") q = q.or(categoryOrFilter(filterRef.current));
     return q.overrideTypes<Place[], { merge: false }>();
   }, []);
 
   /** 기본 모드(스위치 ON): 내가 리뷰한 매장 + 내 북마크 매장 (미리 불러둔 목록에서 화면 영역만 고른다) */
   const fetchRecords = useCallback(async (box: Box): Promise<MapPlace[]> => {
-    const visible = (p: Place) => inBox(p, box) && (filterRef.current === "전체" || p.category === filterRef.current);
+    const visible = (p: Place) => inBox(p, box) && (filterRef.current === "전체" || inCategory(p, filterRef.current));
     const byId = new Map<string, MapPlace>();
     myReviewedRef.current.filter(visible).forEach((p) => byId.set(p.id, { ...p, kind: "reviewed" }));
     bookmarksRef.current.filter(visible).forEach((p) => byId.set(p.id, { ...p, kind: "bookmarked" }));
@@ -402,7 +410,7 @@ export default function MapView() {
           .from("places")
           .insert({
             name: input.name,
-            category: input.category,
+            category: categoryDbValue(input.category),
             address: input.address || null,
             lat,
             lng,
@@ -484,9 +492,10 @@ export default function MapView() {
     let positioned = false;
 
     const category = params.get("category");
-    if (category && (category === "전체" || (CATEGORIES as readonly string[]).includes(category))) {
-      setFilter(category as Filter);
-      filterRef.current = category as Filter;
+    const picked = category === "전체" ? "전체" : toCategory(category);
+    if (picked) {
+      setFilter(picked);
+      filterRef.current = picked;
     }
 
     const lat = Number(params.get("lat"));
@@ -862,7 +871,7 @@ export default function MapView() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{p.name}</span>
                     <span className="block truncate text-xs text-gray-400">
-                      {p.category} · {p.road_address ?? p.address ?? ""}
+                      {categoryLabel(p.category)} · {p.road_address ?? p.address ?? ""}
                     </span>
                   </span>
                   {/* 오른쪽: 거리 + 별점(3명 이상) / 평가 중 */}
@@ -1001,7 +1010,7 @@ export default function MapView() {
             <span className="block truncate text-sm font-bold text-gray-900">{pinned.place.name}</span>
             <span className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
               <RatingBadge stats={pinnedStats} size="sm" />
-              <span className="truncate">· {pinned.place.category}</span>
+              <span className="truncate">· {categoryLabel(pinned.place.category)}</span>
             </span>
           </button>
           <button
@@ -1055,7 +1064,7 @@ export default function MapView() {
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-gray-900">{p.name}</span>
-                        <span className="block truncate text-xs text-gray-400">{p.category}</span>
+                        <span className="block truncate text-xs text-gray-400">{categoryLabel(p.category)}</span>
                       </span>
                       {s?.kind === "mine" ? (
                         <span className="shrink-0 text-xs font-medium text-orange-600">내 ★{s.rating.toFixed(1)}</span>

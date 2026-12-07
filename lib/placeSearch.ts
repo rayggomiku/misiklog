@@ -1,5 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CATEGORIES, type Category } from "@/lib/categories";
+import {
+  GLOBAL_ALIASES,
+  GLOBAL_CATEGORY,
+  categoryCondition,
+  categoryOrFilter,
+  inCategory,
+  isCategory,
+  toCategory,
+  type Category,
+} from "@/lib/categories";
 import { PLACE_COLUMNS, distanceMeters, pickPlace, type Place } from "@/lib/places";
 import { compareRating, isOfficial } from "@/lib/ratingTier";
 import { regionAddressFilter, type KoreaRegion } from "@/lib/koreaRegions";
@@ -63,7 +72,9 @@ export function addressOfKeyword(token: string): string | null {
 
 /** 검색어 한 단어가 가리키는 카테고리 (없으면 null) */
 export function categoryOfKeyword(token: string): Category | null {
-  if ((CATEGORIES as readonly string[]).includes(token)) return token as Category;
+  if (GLOBAL_ALIASES.includes(token)) return GLOBAL_CATEGORY;
+  const category = toCategory(token);
+  if (category) return category;
   return FOOD_TO_CATEGORY[token] ?? null;
 }
 
@@ -104,15 +115,16 @@ export async function searchPlaces(
     const cat = categoryOfKeyword(t); // 음식 이름이 먼저 (스시·라면 등)
     if (region) {
       // 지역 모드의 나머지 단어는 상호명 · 카테고리로만 (주소로 다른 동네가 섞이지 않게)
-      q = cat ? q.or(`name.ilike.*${t}*,category.eq.${cat}`) : q.ilike("name", `%${t}%`);
+      q = cat ? q.or(`name.ilike.*${t}*,${categoryCondition(cat)}`) : q.ilike("name", `%${t}%`);
       continue;
     }
     const area = cat ? null : addressOfKeyword(t);
-    if (cat) q = q.or(`name.ilike.*${t}*,category.eq.${cat}`);
+    if (cat) q = q.or(`name.ilike.*${t}*,${categoryCondition(cat)}`);
     else if (area) q = q.ilike("address", `%${area}%`);
     else q = q.or(`name.ilike.*${t}*,address.ilike.*${t}*`);
   }
-  if (options.category) q = q.eq("category", options.category);
+  // 카테고리 필터 (글로벌·아시안 = 옛 기타 + 이국 음식 상호명)
+  if (options.category) q = q.or(categoryOrFilter(options.category));
   q = q.limit(limit);
   if (options.signal) q = q.abortSignal(options.signal);
 
@@ -133,7 +145,7 @@ export async function searchPlaces(
           supabase.from("places").select(PLACE_COLUMNS).or(regionAddressFilter(region))
         )
       : null;
-  if (nameQuery && options.category) nameQuery = nameQuery.eq("category", options.category);
+  if (nameQuery && options.category) nameQuery = nameQuery.or(categoryOrFilter(options.category));
   if (nameQuery) nameQuery = nameQuery.limit(limit);
   if (nameQuery && options.signal) nameQuery = nameQuery.abortSignal(options.signal);
 
@@ -155,8 +167,11 @@ export async function searchPlaces(
   reviewed
     .filter(
       (p) =>
-        (!options.category || p.category === options.category) &&
-        tokens.every((t) => p.name.toLowerCase().includes(t.toLowerCase()) || p.category === categoryOfKeyword(t))
+        (!options.category || inCategory(p, options.category)) &&
+        tokens.every((t) => {
+          const cat = categoryOfKeyword(t);
+          return p.name.toLowerCase().includes(t.toLowerCase()) || (cat !== null && isCategory(p.category, cat));
+        })
     )
     .forEach((p) => byId.set(p.id, p));
   [...named, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));

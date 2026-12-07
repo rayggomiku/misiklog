@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinScore } from "@/lib/mapPin";
+import { categoryOrFilter } from "@/lib/categories";
 import { OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
@@ -94,7 +95,7 @@ export async function fetchPinScores(supabase: SupabaseClient, placeIds: string[
 export type ScoreBox = { minLat: number; maxLat: number; minLng: number; maxLng: number };
 
 /** 화면 영역 조회용: 매장 위치·카테고리로 거른다 (places!inner → 조건에 맞는 매장의 리뷰만) */
-const BOX_COLUMNS = (base: string) => `${base}, place:places!inner(lat, lng, category)`;
+const BOX_COLUMNS = (base: string) => `${base}, place:places!inner(lat, lng, category, name)`;
 
 /**
  * 화면 영역(box) 안 모든 매장의 핀 점수 — 줌 레벨 1~4 처럼 영역이 좁을 때 쓴다.
@@ -116,7 +117,7 @@ export async function fetchBoxScores(
       .lte("place.lat", box.maxLat)
       .gte("place.lng", box.minLng)
       .lte("place.lng", box.maxLng);
-    if (category) q = q.eq("place.category", category);
+    if (category) q = q.or(categoryOrFilter(category), { referencedTable: "place" });
     return q.order("id").range(from, from + PAGE - 1);
   };
 

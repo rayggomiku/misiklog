@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { regionTextOf } from "@/lib/regions";
 import { isMissingSchema } from "@/lib/placeMenus";
 
@@ -68,7 +68,9 @@ export async function evaluateBadges(
         sidos.add(region.sido);
         if (region.sigunguKey) placesBySigungu.set(region.sigunguKey, (placesBySigungu.get(region.sigunguKey) ?? 0) + 1);
       }
-      placesByCategory.set(r.place.category, (placesByCategory.get(r.place.category) ?? 0) + 1);
+      // 옛 '기타' 는 '글로벌·아시안' 칸으로 센다
+      const label = categoryLabel(r.place.category);
+      placesByCategory.set(label, (placesByCategory.get(label) ?? 0) + 1);
     }
   }
   if (sidos.size >= 10) earned.add("paldo");

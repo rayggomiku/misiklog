@@ -37,6 +37,7 @@ import { hasMenuPhoto } from "@/lib/menuPhotos";
 import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { REVIEW_PHOTO_BUCKET as PHOTO_BUCKET, removeReviewPhotoIfUnused } from "@/lib/reviews";
+import { categoryLabel } from "@/lib/categories";
 
 /** "12000" → 12000, 비었거나 0이면 null (place_menus.price) */
 const parseMenuPrice = (s: string) => {
@@ -606,7 +607,7 @@ export default function WriteForm() {
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{place.name}</p>
               <p className="truncate text-xs text-gray-500">
-                {place.category} · {place.road_address ?? place.address ?? ""}
+                {categoryLabel(place.category)} · {place.road_address ?? place.address ?? ""}
               </p>
             </div>
             {!editing && (
@@ -661,7 +662,7 @@ export default function WriteForm() {
                     >
                       <span className="block truncate text-sm font-medium">{p.name}</span>
                       <span className="block truncate text-xs text-gray-400">
-                        {p.category} · {p.road_address ?? p.address ?? ""}
+                        {categoryLabel(p.category)} · {p.road_address ?? p.address ?? ""}
                       </span>
                     </button>
                   </li>

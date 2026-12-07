@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { CATEGORIES } from "@/lib/categories";
+import { CATEGORIES, categoryDbValue, categoryLabel } from "@/lib/categories";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { Place } from "@/lib/places";
 
@@ -14,6 +14,7 @@ export type PlaceInfo = Pick<Place, "category" | "name" | "address">;
 /**
  * '가게 정보 수정' 바텀시트: 카테고리(8개 칩) · 상호명 · 지번 주소.
  * 저장은 update_place_info RPC (supabase/place_edits.sql) — 바뀐 칸만 고치고 수정 기록을 남긴다.
+ * '글로벌·아시안' 칩은 DB 값 '기타' 로 저장된다 (lib/categories.ts — RPC·기존 데이터 그대로 호환).
  */
 export default function PlaceEditSheet({
   place,
@@ -24,7 +25,9 @@ export default function PlaceEditSheet({
   onClose: () => void;
   onSaved: (info: PlaceInfo) => void;
 }) {
-  const [category, setCategory] = useState(place.category);
+  // 화면 이름으로 다룬다 (DB '기타' → '글로벌·아시안' 칩이 선택된 상태로)
+  const initialCategory = categoryLabel(place.category);
+  const [category, setCategory] = useState(initialCategory);
   const [name, setName] = useState(place.name);
   const [address, setAddress] = useState(place.address ?? "");
   const [saving, setSaving] = useState(false);
@@ -33,7 +36,7 @@ export default function PlaceEditSheet({
   const trimmedName = name.trim();
   const trimmedAddress = address.trim();
   const changed =
-    category !== place.category ||
+    category !== initialCategory ||
     trimmedName !== place.name ||
     (trimmedAddress !== "" && trimmedAddress !== (place.address ?? ""));
   const canSave = !saving && changed && trimmedName.length >= 1 && trimmedName.length <= NAME_MAX;
@@ -45,7 +48,7 @@ export default function PlaceEditSheet({
     const { data, error } = await createClient()
       .rpc("update_place_info", {
         p_place_id: place.id,
-        p_category: category,
+        p_category: categoryDbValue(category),
         p_name: trimmedName,
         // 비워 두면 주소는 그대로 (지우기는 받지 않는다)
         p_address: trimmedAddress || null,
@@ -90,7 +93,9 @@ export default function PlaceEditSheet({
                 role="radio"
                 aria-checked={active}
                 onClick={() => setCategory(c)}
-                className={`h-10 rounded-full border text-sm transition-colors ${
+                className={`h-10 whitespace-nowrap rounded-full border transition-colors ${
+                  c.length > 4 ? "px-1 text-[12.5px] tracking-[-0.04em]" : "text-sm"
+                } ${
                   active
                     ? "border-orange-500 bg-orange-500 font-semibold text-white"
                     : "border-gray-200 bg-white text-gray-700 active:bg-gray-50"

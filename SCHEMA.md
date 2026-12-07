@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | id | uuid | PK, 자동 생성 |
 | name | text | not null, 인덱스 |
-| category | text | not null, 기본 '기타'. 표준: 한식·중식·일식·양식·분식·카페·술집·기타 (`lib/categories.ts`, 술집은 세부 분류 없음 — `supabase/bar_category.sql`). 홈 [메뉴별]은 칸 없이 상호명 키워드로 찾음 (`lib/menuCategories.ts`) |
+| category | text | not null, 기본 '기타'. 저장 값: 한식·중식·일식·양식·분식·카페·술집·기타 (`lib/categories.ts`, 술집은 세부 분류 없음 — `supabase/bar_category.sql`). **화면에서는 '기타' 를 '글로벌·아시안' 으로 표시** — 저장은 계속 '기타', 조회는 `category in ('기타','글로벌·아시안')` + 상호명 이국 음식 키워드(쌀국수·커리·타코 등)까지 (`categoryOrFilter`). 홈 [메뉴별]은 칸 없이 상호명 키워드로 찾음 (`lib/menuCategories.ts`) |
 | address | text | 지번 주소 |
 | road_address | text | 도로명 주소 |
 | lat | double precision | not null, (lat, lng) 인덱스 |
@@ -129,7 +129,7 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 
 **RPC `update_place_info(p_place_id uuid, p_category text, p_name text, p_address text)` → `places` 한 행** (security definer, `authenticated` 만 실행 가능 · anon 불가)
 - 로그인 유저 누구나 오분류·오타를 고칠 수 있다 (places 의 update RLS 는 '본인 등록'만이라 이 함수로만 고친다).
-- `p_category`: 표준 8개(한식·중식·일식·양식·분식·카페·술집·기타)만 / `p_name`: 앞뒤 공백 제거 후 1~60자 / `p_address`: 최대 200자. null·빈 값은 '그대로'.
+- `p_category`: 표준 8개(한식·중식·일식·양식·분식·카페·술집·기타)만 (화면의 '글로벌·아시안' 칩은 '기타' 로 보낸다) / `p_name`: 앞뒤 공백 제거 후 1~60자 / `p_address`: 최대 200자. null·빈 값은 '그대로'.
 - 실제로 바뀐 칸이 있을 때만 places 의 category·name·address 를 고치고 place_edit_logs 에 한 줄 남긴다. **lat·lng·id·created_by 등 다른 칸은 절대 수정하지 않는다.** road_address 도 수정 대상이 아니다.
 - 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023 (메시지는 한국어 안내 문구)
 - 화면: 가게 상세 [정보 수정] → `components/place/PlaceEditSheet.tsx`

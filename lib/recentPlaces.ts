@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import { categoryOrFilter } from "@/lib/categories";
 
 /** 한 번에 보여줄 매장 수 */
 export const RECENT_PAGE = 30;
@@ -48,7 +49,8 @@ export async function fetchRecentPlacePage(
       .select(`place_id, created_at, comment, photo_url, place:places!inner(${PLACE_COLUMNS})`)
       .order("created_at", { ascending: false })
       .limit(SCAN_BATCH);
-    if (options.category) q = q.eq("place.category", options.category);
+    // 글로벌·아시안은 옛 '기타' + 이국 음식 상호명까지 (lib/categories.ts)
+    if (options.category) q = q.or(categoryOrFilter(options.category), { referencedTable: "place" });
     if (before) q = q.lt("created_at", before);
     const { data, error } = await q.overrideTypes<ReviewRow[], { merge: false }>();
     if (error) throw error;

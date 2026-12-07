@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Clock, MapPin, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type { Category } from "@/lib/categories";
+import { GLOBAL_CATEGORY, type Category } from "@/lib/categories";
 import { resultsCenter, searchPlaces, type PlaceBarItem } from "@/lib/placeSearch";
 import { distanceMeters } from "@/lib/places";
 import { compareRating } from "@/lib/ratingTier";
@@ -13,7 +13,7 @@ import { matchRegionFromQuery, regionMapHref, type RegionMatch } from "@/lib/kor
 import PlaceBarList from "@/components/PlaceBarList";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 
-const QUICK_CATEGORIES: Category[] = ["한식", "일식", "중식", "양식", "카페", "분식"];
+const QUICK_CATEGORIES: Category[] = ["한식", "일식", "중식", "양식", "카페", "분식", GLOBAL_CATEGORY];
 const QUICK_REGIONS = ["성수", "을지로", "연남", "강남", "해운대", "제주"];
 const FILTERS: (Category | null)[] = [null, ...QUICK_CATEGORIES];
 
