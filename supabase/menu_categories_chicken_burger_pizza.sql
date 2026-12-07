@@ -9,11 +9,14 @@
 --   (진행 위치를 저장하므로 끊겨도 이어서 처리, 이미 바뀐 매장은 다시 건드리지 않음)
 -- [3단계] 맨 아래 '카테고리별 매장 수' SELECT 로 확인 → ⑤ 정리 SQL 로 함수 · 진행 표 삭제
 --
--- 분류 규칙 (상호명에서 공백을 지우고, 영문은 대소문자 무시)
---  - 대상: 지금 카테고리가 양식 · 기타 · 분식 · 한식 · 술집 · 일식 · 중식 인 매장
---          (카페 · 고깃집 · 해산물·회 · 이미 치킨/햄버거/피자인 매장은 건드리지 않음)
---  - ① 햄버거 → ② 피자 → ③ 치킨 순서 (치킨버거 = 햄버거, 피자나라치킨공주 같은 피자+치킨 = 피자)
---  - 치킨은 닭갈비 · 삼계탕 · 찜닭 · 닭한마리처럼 '치킨집이 아닌 닭 요리' 표현이 있으면 제외
+-- 분류 규칙 (상호명에서 공백을 지우고, 영문은 대소문자 무시) — scripts/franchise-rules.mjs 와 같음
+--  - ① 햄버거 → ② 피자 → ③ 치킨: 지금 카테고리가 양식 · 기타 · 분식 · 한식 · 술집 · 일식 · 중식 인 매장
+--      (카페 · 고깃집 · 해산물·회 · 이미 치킨/햄버거/피자인 매장은 건드리지 않음)
+--      치킨버거 = 햄버거, 피자나라치킨공주 같은 피자+치킨 = 피자
+--  - ④ 술집 → 분식 → 카페: 지금 '기타' 인 매장만, 유명 프랜차이즈 이름(투다리 · 배떡 · 설빙 …)으로
+--  - 브랜드명은 그대로, 일반 키워드는 예외 표현(닭갈비 · 삼계탕 · 밥버거 …)이 있으면 제외,
+--    분식 · 중식 · 돈까스 · 칼국수가 주인 가게(파닭김밥 · 갓튀긴탕수육 …)는 브랜드여도 제외
+--  - 유저가 [정보 수정]한 매장(place_edit_logs) · 직접 등록한 매장은 건너뜀
 -- ============================================================================
 
 -- ① 가게 정보 수정 RPC: 허용 카테고리에 '치킨' · '햄버거' · '피자' 추가 (나머지 동작은 그대로)
@@ -94,11 +97,10 @@ revoke all on function public.update_place_info(uuid, text, text, text) from ano
 grant execute on function public.update_place_info(uuid, text, text, text) to authenticated;
 
 
--- ② 일괄 분류 (시간 초과 방지판)
+-- ② 일괄 분류 (시간 초과 방지판) — 규칙은 scripts/franchise-rules.mjs 와 같다 (키워드를 바꿀 땐 함께)
 --  - 진행 위치(마지막으로 본 매장 id)를 표에 저장 → Run 할 때마다 이어서 처리, 같은 매장을 다시 읽지 않는다
 --  - 한 묶음 = 기본키 순서로 매장 p_limit 개(기본 2000)만 읽고, 그중 바꿀 매장만 UPDATE 한 번으로 고친다
---    (상호명 정리 1번 + 정규식 판정 1번 → 예전처럼 3번 훑지 않음, 잠기는 행도 그 묶음에서 바뀌는 매장뿐)
---  - 이미 햄버거 · 피자 · 치킨(= 목표 카테고리)인 매장, 카페 · 고깃집 · 해산물·회 는 대상이 아님
+--  - 이미 목표 카테고리인 매장 · 유저가 [정보 수정]한 매장(place_edit_logs) · 유저가 직접 등록한 매장은 건너뛴다
 --  - classify_menu_types_all() 은 한 번 Run 에 최대 p_seconds 초(기본 20초)만 돌고 멈춘다
 
 -- 이전 버전 함수 정리 (반환 형식이 바뀌어 create or replace 만으로는 안 된다)
@@ -116,13 +118,14 @@ create table if not exists public.classify_menu_progress (
   pizza int not null default 0,
   chicken int not null default 0
 );
+alter table public.classify_menu_progress add column if not exists others int not null default 0;
 alter table public.classify_menu_progress enable row level security;
 revoke all on public.classify_menu_progress from anon, authenticated;
 insert into public.classify_menu_progress (id) values (1) on conflict (id) do nothing;
 
 -- 한 묶음 처리
 create or replace function public.classify_menu_types(p_limit int default 2000)
-returns table ("햄버거" int, "피자" int, "치킨" int, "끝" boolean)
+returns table ("햄버거" int, "피자" int, "치킨" int, "술집·분식·카페" int, "끝" boolean)
 language plpgsql
 set search_path = public
 as $fn$
@@ -133,11 +136,12 @@ declare
   v_b int := 0;
   v_z int := 0;
   v_c int := 0;
+  v_o int := 0;
 begin
   select last_id, done into v_last, v_done
     from public.classify_menu_progress where id = 1 for update;
   if v_done then
-    return query select 0, 0, 0, true;
+    return query select 0, 0, 0, 0, true;
     return;
   end if;
 
@@ -152,19 +156,38 @@ begin
   with cand as (
     select p.id,
            case
-             when x.n ~* '(버거|맥도날드|롯데리아|맘스터치|파이브가이즈|쉐이크쉑|쉑쉑|다운타우너|크라이치즈|프랭크버거|노브랜드버거)'
+             when p.category in ('양식', '기타', '분식', '한식', '술집', '일식', '중식')
+              and (x.n ~ '(맥도날드|롯데리아|버거킹|맘스터치|노브랜드버거|프랭크버거|kfc|케이에프씨|쉐이크쉑|쉑쉑|파이브가이즈|파파이스|모스버거|크라이치즈버거|다운타우너|바스버거|버거리|버거운버거|왓더버거|뉴욕버거|브루클린더버거)'
+                  or (x.n ~ '(버거|햄버거|burger|수제버거)' and x.n !~ '(밥버거)'))
                then '햄버거'
-             when x.n ~* '(피자|도미노|파파존스|알볼로)'
+             when p.category in ('양식', '기타', '분식', '한식', '술집', '일식', '중식')
+              and (x.n ~ '(피나치공|도미노|반올림피자|오구피자|59쌀피자|피자헛|파파존스|알볼로|빽보이|7번가피자|노모어피자|프레드피자|피자에땅|미스터피자|빅스타피자|고피자|gopizza|선명희피자|난타5000|서오릉피자|유로코피자|번쩍피자|이재모피자|잭슨피자)'
+                  or x.n ~ '(피자|pizza|피제리아|pizzeria)')
                then '피자'
-             when x.n ~* '(치킨|통닭|닭강정|교촌|비비큐|bbq|bhc|굽네|푸라닭|처갓집|페리카나|60계|지코바|호식이|멕시카나|또래오래|훌랄라)'
-              and x.n !~* '(닭갈비|닭한마리|삼계탕|백숙|찜닭|닭볶음탕|닭도리탕|닭곰탕|닭개장|닭발|닭칼국수|칼국수|바베큐|바비큐)'
+             when p.category in ('양식', '기타', '분식', '한식', '술집', '일식', '중식')
+              and x.n !~ '(칼국수|탕수육|떡볶이|김밥|분식|돈까스|돈가스)'
+              and (x.n ~ '(bbq치킨|비비큐|bhc|비에이치씨|교촌|처갓집|굽네|페리카나|네네치킨|가마치통닭|노랑통닭|지코바|멕시카나|멕시칸치킨|호식이|푸라닭|자담치킨|60계|또래오래|또봉이|훌랄라|후참잘|갓튀긴|누구나홀딱반한닭|부어치킨|꾸브라꼬|기영이숯불|보드람치킨|바른치킨|땅땅치킨|동근이|화락바베큐|깐부치킨|아웃닭|썬더치킨|오븐마루|쌀통닭|티바두마리|디디치킨|충만치킨|효도치킨)'
+                  or (x.n ~ '(치킨|통닭|닭강정|후라이드|파닭|치맥|bbq)' and x.n !~ '(닭갈비|닭한마리|삼계탕|백숙|찜닭|닭볶음탕|닭도리탕|닭곰탕|닭개장|닭발|닭칼국수|칼국수|바베큐|바비큐|포차|갈비|도리탕|돼지)'))
                then '치킨'
+             when p.category = '기타'
+              and (x.n ~ '(역전할머니맥주|크라운호프|금별맥주|투다리|생활맥주|한신포차|짝태앤노가리|인쌩맥주|봉구비어)'
+                  or (x.n ~ '(호프)' and x.n !~ '(베이커리|제과|카페|커피)'))
+               then '술집'
+             when p.category = '기타'
+              and x.n !~ '(한식|한끼두끼)'
+              and (x.n ~ '(엽기떡볶이|신전떡볶이|배떡|죠스떡볶이|두끼|청년다방|김밥천국|고봉민김밥|바르다김선생|이삭토스트|에그드랍)')
+               then '분식'
+             when p.category = '기타'
+              and (x.n ~ '(스타벅스|메가커피|메가엠지씨|컴포즈|빽다방|투썸|이디야|할리스|폴바셋|공차|설빙|배스킨라빈스|던킨|크리스피크림|파리바게뜨|뚜레쥬르)')
+               then '카페'
            end as target
       from public.places p
-      cross join lateral (select regexp_replace(p.name, '\s', '', 'g') as n) x
+      cross join lateral (select lower(regexp_replace(p.name, '\s', '', 'g')) as n) x
      where (v_last is null or p.id > v_last)
        and (v_next is null or p.id <= v_next)
        and p.category in ('양식', '기타', '분식', '한식', '술집', '일식', '중식')
+       and not coalesce(p.is_user_created, false)
+       and not exists (select 1 from public.place_edit_logs l where l.place_id = p.id)
   ),
   upd as (
     update public.places p
@@ -177,8 +200,9 @@ begin
   )
   select count(*) filter (where target = '햄버거')::int,
          count(*) filter (where target = '피자')::int,
-         count(*) filter (where target = '치킨')::int
-    into v_b, v_z, v_c
+         count(*) filter (where target = '치킨')::int,
+         count(*) filter (where target in ('술집', '분식', '카페'))::int
+    into v_b, v_z, v_c, v_o
     from upd;
 
   update public.classify_menu_progress
@@ -186,16 +210,17 @@ begin
          done = (v_next is null),
          burger = burger + v_b,
          pizza = pizza + v_z,
-         chicken = chicken + v_c
+         chicken = chicken + v_c,
+         others = others + v_o
    where id = 1;
 
-  return query select v_b, v_z, v_c, (v_next is null);
+  return query select v_b, v_z, v_c, v_o, (v_next is null);
 end;
 $fn$;
 
 -- 여러 묶음을 시간 한도 안에서 이어서 처리 → '완료' 가 나올 때까지 같은 줄을 다시 Run
 create or replace function public.classify_menu_types_all(p_seconds int default 20, p_limit int default 2000)
-returns table ("이번 햄버거" int, "이번 피자" int, "이번 치킨" int, "누적" text, "상태" text)
+returns table ("이번 햄버거" int, "이번 피자" int, "이번 치킨" int, "이번 술집·분식·카페" int, "누적" text, "상태" text)
 language plpgsql
 set search_path = public
 as $fn$
@@ -205,6 +230,7 @@ declare
   v_b int := 0;
   v_z int := 0;
   v_c int := 0;
+  v_o int := 0;
   v_done boolean := false;
   v_p record;
 begin
@@ -213,14 +239,15 @@ begin
     v_b := v_b + v_row."햄버거";
     v_z := v_z + v_row."피자";
     v_c := v_c + v_row."치킨";
+    v_o := v_o + v_row."술집·분식·카페";
     v_done := v_row."끝";
     exit when v_done or clock_timestamp() - v_start > make_interval(secs => p_seconds);
   end loop;
 
   select * into v_p from public.classify_menu_progress where id = 1;
   return query select
-    v_b, v_z, v_c,
-    format('햄버거 %s · 피자 %s · 치킨 %s', v_p.burger, v_p.pizza, v_p.chicken),
+    v_b, v_z, v_c, v_o,
+    format('햄버거 %s · 피자 %s · 치킨 %s · 술집·분식·카페 %s', v_p.burger, v_p.pizza, v_p.chicken, v_p.others),
     case when v_done then '완료' else '아직 남음 — 같은 줄을 다시 Run' end;
 end;
 $fn$;
@@ -233,7 +260,7 @@ revoke all on function public.classify_menu_types_all(int, int) from public, ano
 -- select category, count(*) as 매장수 from public.places group by category order by 매장수 desc;
 
 -- ④ 처음부터 다시 돌리고 싶을 때 (진행 위치 초기화)
--- update public.classify_menu_progress set last_id = null, done = false, burger = 0, pizza = 0, chicken = 0 where id = 1;
+-- update public.classify_menu_progress set last_id = null, done = false, burger = 0, pizza = 0, chicken = 0, others = 0 where id = 1;
 
 -- ⑤ 다 끝나면 정리
 -- drop function public.classify_menu_types_all(int, int);

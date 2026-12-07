@@ -3,6 +3,7 @@
 //       node scripts/import-places.mjs data/부산.csv            (지정한 파일만 업로드, 여러 개 가능)
 //       node scripts/import-places.mjs data/부산.csv --dry-run  (정제 결과만 확인, DB 에 쓰지 않음)
 //       --include-cafeteria                                     (구내식당도 포함. 기본은 제외)
+// 홀덤 · 유흥 · 노래 · 숙박/목욕 등 비음식 매장은 상호명 · 업종 소분류로 자동 제외 (scripts/nonfood-rules.mjs)
 // 같은 이름·같은 위치(소수 5자리 ≈ 1m)의 매장이 DB 에 이미 있으면 건너뛰므로 다시 실행해도 안전하다.
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,8 @@ import iconv from "iconv-lite";
 import proj4 from "proj4";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
+import { classifyFranchise } from "./franchise-rules.mjs";
+import { detectNonfood, isNonfoodDetail } from "./nonfood-rules.mjs";
 
 dotenv.config({ path: ".env.local" });
 
@@ -89,11 +92,11 @@ function pick(row, header, names) {
 const SUB = {
   "김밥/만두/분식": "분식",
   "빵/도넛": "카페", "떡/한과": "카페", "아이스크림/빙수": "카페", 카페: "카페",
-  피자: "양식", 버거: "양식", "토스트/샌드위치/샐러드": "양식",
+  피자: "피자", 버거: "햄버거", "토스트/샌드위치/샐러드": "양식",
   "파스타/스테이크": "양식", 경양식: "양식", 패밀리레스토랑: "양식",
   "마라탕/훠궈": "중식", 중국집: "중식",
   "일식 카레/돈가스/덮밥": "일식", "일식 면 요리": "일식", "일식 회/초밥": "일식",
-  치킨: "기타", 뷔페: "기타",
+  치킨: "치킨", 뷔페: "기타",
 };
 // 2) 중분류명 → 7개 카테고리
 const DIRECT = {
@@ -154,7 +157,7 @@ function processFile(filePath) {
   const rows = parse(text, { relax_column_count: true, relax_quotes: true, skip_empty_lines: true });
   const { format, header, records } = toRecords(rows);
 
-  const stats = { file, encoding, format, read: records.length, noName: 0, cafeteria: 0, closed: 0, badCoord: 0, kept: 0, sido: {} };
+  const stats = { file, encoding, format, read: records.length, noName: 0, cafeteria: 0, nonfood: 0, closed: 0, badCoord: 0, kept: 0, sido: {} };
   const places = [];
 
   for (const row of records) {
@@ -170,6 +173,15 @@ function processFile(filePath) {
     const detail = pick(row, header, ["상권업종소분류명", "표준산업분류명"]);
     if (!INCLUDE_CAFETERIA && detail.includes("구내식당")) { stats.cafeteria++; continue; }
 
+    // 비음식 매장: 업종(일반·무도 유흥 주점 · 노래 연습장 · 구내식당 …) 또는 상호명(홀덤펍 · 노래방 · 모텔 …)
+    const major = pick(row, header, ["상권업종중분류명", "업태구분명", "위생업태명"]);
+    const nonfoodName = detectNonfood(name);
+    const cafeteriaName = INCLUDE_CAFETERIA && nonfoodName?.word.endsWith("식당");
+    if (isNonfoodDetail([detail, major], INCLUDE_CAFETERIA ? ["구내식당"] : []) || (nonfoodName && !cafeteriaName)) {
+      stats.nonfood++;
+      continue;
+    }
+
     const status = pick(row, header, ["영업상태명", "상세영업상태명", "영업상태구분코드명"]);
     if (status && (status.includes("폐업") || !status.includes("영업"))) { stats.closed++; continue; }
 
@@ -179,7 +191,9 @@ function processFile(filePath) {
     );
     if (!coord) { stats.badCoord++; continue; }
 
-    const category = categorize(pick(row, header, ["상권업종중분류명", "업태구분명", "위생업태명"]), detail);
+    // 업종 분류 → 상호명 브랜드·키워드로 한 번 더 보정 (치킨 · 피자 · 햄버거 · 기타에 섞인 프랜차이즈, scripts/franchise-rules.mjs)
+    const baseCategory = categorize(major, detail);
+    const category = classifyFranchise(name, baseCategory) ?? baseCategory;
     const sido = pick(row, header, ["시도명"]) || (road || address).split(" ")[0] || "알 수 없음";
     stats.sido[sido] = (stats.sido[sido] ?? 0) + 1;
 
@@ -293,13 +307,13 @@ async function main() {
   console.log("\n========== 요약 ==========");
   let total = 0;
   for (const s of summary) {
-    const excluded = s.noName + s.cafeteria + s.closed + s.badCoord + s.dbDuplicate + s.fileDuplicate;
+    const excluded = s.noName + s.cafeteria + s.nonfood + s.closed + s.badCoord + s.dbDuplicate + s.fileDuplicate;
     total += DRY_RUN ? s.fresh : s.uploaded;
     console.log(`\n[${s.file}] ${s.encoding} / ${s.format}`);
     console.log(`  읽은 건수: ${s.read}`);
     console.log(`  시·도: ${JSON.stringify(s.sido)}`);
     console.log(
-      `  제외 건수: ${excluded} (이름없음 ${s.noName}, 구내식당 ${s.cafeteria}, 폐업 ${s.closed}, 좌표오류 ${s.badCoord}, ` +
+      `  제외 건수: ${excluded} (이름없음 ${s.noName}, 구내식당 ${s.cafeteria}, 비음식 ${s.nonfood}, 폐업 ${s.closed}, 좌표오류 ${s.badCoord}, ` +
         `DB에 이미 있음 ${s.dbDuplicate}, 파일 안 중복 ${s.fileDuplicate})`
     );
     console.log(`  범위 안 기존 places: ${s.existing}건`);
