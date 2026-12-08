@@ -429,7 +429,7 @@ function ReportCard({
             onChange={(e) => setNote(e.target.value)}
             maxLength={NOTE_MAX}
             rows={2}
-            placeholder="처리 메모 (선택)"
+            placeholder="처리 메모 (선택 · 신고한 회원에게도 보여요)"
             className="mt-3 w-full resize-none rounded-xl border border-gray-200 px-3.5 py-2.5 text-base leading-snug outline-none focus:border-orange-500"
           />
           <div className="mt-2 flex gap-2">
