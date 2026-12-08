@@ -10,6 +10,7 @@ import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import PlaceReviews from "@/components/PlaceReviews";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
+import PredictedRating from "@/components/place/PredictedRating";
 import { categoryLabel } from "@/lib/categories";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
@@ -139,6 +140,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
           <div className="px-5">
             {/* 별점 · 리뷰 수 한 줄 (리뷰 수 누르면 아래 리뷰 목록으로) */}
             <PlaceRatingLine stats={stats} reviewCount={reviewCount} onReviews={scrollToReviews} />
+            <PredictedRating placeId={place.id} stats={stats} />
             {loadError && <p className="mt-2 text-sm text-red-500">별점을 불러오지 못했어요.</p>}
 
             {/* 위치: 도보 15분 미만이면 가까운 역 + 주소, 아니면 주소만 (lib/nearestStation) */}
