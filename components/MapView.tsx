@@ -23,7 +23,14 @@ import {
   type PinVariant,
 } from "@/lib/mapPin";
 import { fetchBoxScores, fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
-import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
+import {
+  coordToAddress,
+  loadKakaoMaps,
+  type CoordAddress,
+  type KakaoCustomOverlay,
+  type KakaoMap,
+  type KakaoMaps,
+} from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
 import AddPlacePanel, { type AddPanelMode, type NewPlaceInput } from "@/components/AddPlacePanel";
@@ -136,11 +143,15 @@ export default function MapView() {
   const [addingName, setAddingName] = useState<string | null>(null);
   /** 등록 모드에서 가운데 핀이 있는 동네 (예: "성동구 성수동2가") — 영업시간 확인 검색어용 */
   const [pinRegion, setPinRegion] = useState<string | null>(null);
+  /** 등록 모드에서 가운데 핀 좌표의 지번·도로명 주소 (undefined = 조회 중) — 주소 칸 자동 입력용 */
+  const [pinAddress, setPinAddress] = useState<CoordAddress | undefined>(undefined);
+  /** 늦게 도착한 이전 핀 위치의 주소 응답은 버리기 위한 순번 */
+  const pinAddressSeqRef = useRef(0);
   const addingRef = useRef(false);
   /** 등록 패널 높이 단계 (최소 = 지도를 거의 전부 보며 핀 맞추기) */
   const [addPanelMode, setAddPanelMode] = useState<AddPanelMode>("expanded");
 
-  /** 가운데 핀 좌표 → 동네 이름 (법정동 우선). 등록 모드일 때만 */
+  /** 가운데 핀 좌표 → 동네 이름 (법정동 우선) + 지번·도로명 주소. 등록 모드일 때만 */
   const updatePinRegion = useCallback(() => {
     const map = mapRef.current;
     const services = kakaoRef.current?.services;
@@ -151,6 +162,12 @@ export default function MapView() {
       if (status !== services.Status.OK || !data?.length) return setPinRegion(null);
       const r = data.find((d) => d.region_type === "B") ?? data[0];
       setPinRegion([r.region_2depth_name, r.region_3depth_name].filter(Boolean).join(" ") || null);
+    });
+    const seq = ++pinAddressSeqRef.current;
+    setPinAddress(undefined);
+    coordToAddress(kakaoRef.current, c.getLat(), c.getLng()).then((result) => {
+      if (!addingRef.current || seq !== pinAddressSeqRef.current) return;
+      setPinAddress(result);
     });
   }, []);
 
@@ -400,6 +417,15 @@ export default function MapView() {
       const lat = center.getLat();
       const lng = center.getLng();
 
+      // 주소 두 칸이 모두 비어 있으면 등록 직전에 핀 좌표로 한 번 더 조회 (실패해도 좌표만으로 등록)
+      let address = input.address;
+      let roadAddress = input.roadAddress;
+      if (!address && !roadAddress) {
+        const found = await coordToAddress(kakaoRef.current, lat, lng);
+        address = found.address ?? "";
+        roadAddress = found.roadAddress ?? "";
+      }
+
       // 같은 이름의 매장이 이미 근처(약 50m)에 있으면 새로 만들지 않고 그 매장을 연다
       const { data: dup } = await supabase
         .from("places")
@@ -434,7 +460,8 @@ export default function MapView() {
           .insert({
             name: input.name,
             category: categoryDbValue(input.category),
-            address: input.address || null,
+            address: address || null,
+            road_address: roadAddress || null,
             lat,
             lng,
             is_user_created: true,
@@ -1142,6 +1169,7 @@ export default function MapView() {
         <AddPlacePanel
           initialName={addingName}
           pinRegion={pinRegion}
+          pinAddress={pinAddress}
           mode={addPanelMode}
           onModeChange={setAddPanelMode}
           onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />

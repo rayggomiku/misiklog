@@ -5,11 +5,17 @@ import { Camera, ExternalLink, Search, X } from "lucide-react";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { compressImage } from "@/lib/imageCompress";
 import { HOURS_MAX, hoursSearchQuery, hoursSearchUrl } from "@/components/place/BusinessHours";
+import type { CoordAddress } from "@/lib/kakao";
+
+const ADDRESS_MAX = 200;
 
 export type NewPlaceInput = {
   name: string;
   category: Category;
+  /** 지번주소 (핀 위치로 자동 입력 · 수정 가능, 비우면 "") */
   address: string;
+  /** 도로명주소 (핀 위치로 자동 입력 · 수정 가능, 비우면 "") */
+  roadAddress: string;
   /** 매장 대표 사진 (선택, 이미 압축된 JPEG) */
   photo: Blob | null;
   /** 영업시간 (선택, 앞뒤 공백 제거 · 비우면 null) */
@@ -24,6 +30,8 @@ type Props = {
   initialName: string;
   /** 가운데 핀이 있는 동네 (예: "성동구 성수동2가", 모르면 null) — 영업시간 확인 검색어용 */
   pinRegion?: string | null;
+  /** 가운데 핀 좌표의 지번·도로명 주소 (undefined = 조회 중, 못 찾은 칸은 null) — 주소 칸 자동 입력 */
+  pinAddress?: CoordAddress;
   /** 높이 단계 — MapView 가 관리 (처음엔 펼침, 지도를 끌면 최소) */
   mode: AddPanelMode;
   onModeChange: (mode: AddPanelMode) => void;
@@ -49,6 +57,7 @@ const TAP_SLOP = 5;
 export default function AddPlacePanel({
   initialName,
   pinRegion = null,
+  pinAddress,
   mode,
   onModeChange,
   onCancel,
@@ -56,7 +65,12 @@ export default function AddPlacePanel({
 }: Props) {
   const [name, setName] = useState(initialName);
   const [category, setCategory] = useState<Category | null>(null);
-  const [address, setAddress] = useState("");
+  // 주소: 직접 고치기 전(null)엔 핀 위치 주소를 그대로 따라가고, 고친 칸은 핀을 옮겨도 유지
+  const [addressEdit, setAddressEdit] = useState<string | null>(null);
+  const [roadEdit, setRoadEdit] = useState<string | null>(null);
+  const address = addressEdit ?? pinAddress?.address ?? "";
+  const roadAddress = roadEdit ?? pinAddress?.roadAddress ?? "";
+  const addressLoading = pinAddress === undefined;
   const [hours, setHours] = useState("");
   const [photo, setPhoto] = useState<{ blob: Blob; previewUrl: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -156,10 +170,11 @@ export default function AddPlacePanel({
   const trimmed = name.trim();
   // 영업시간 확인 검색어 재료: 주소를 입력했으면 그 주소의 동네, 아니면 가운데 핀 위치 동네
   const trimmedAddress = address.trim();
+  const trimmedRoad = roadAddress.trim();
   const searchTarget = {
     name: trimmed,
-    address: trimmedAddress || pinRegion,
-    road_address: null,
+    address: trimmedAddress || (trimmedRoad ? null : pinRegion),
+    road_address: trimmedRoad || null,
   };
   const canSubmit = trimmed.length > 0 && category !== null && !saving && !photoBusy;
 
@@ -191,7 +206,8 @@ export default function AddPlacePanel({
     const message = await onSubmit({
       name: trimmed,
       category: category!,
-      address: address.trim(),
+      address: trimmedAddress,
+      roadAddress: trimmedRoad,
       photo: photo?.blob ?? null,
       businessHours: hours.trim() || null,
     });
@@ -274,7 +290,32 @@ export default function AddPlacePanel({
             </div>
           </div>
 
-          {/* 대표 사진(선택) + 주소(선택) */}
+          {/* 주소: 핀 위치로 자동 입력, 직접 고칠 수 있음 (비어 있어도 좌표만으로 등록 가능) */}
+          <div className="mt-3 flex items-center justify-between">
+            <p className="text-sm font-semibold text-gray-800">
+              주소{" "}
+              <span className="font-normal text-gray-400">
+                {addressLoading ? "· 핀 위치 주소 찾는 중…" : "· 핀 위치로 자동 입력"}
+              </span>
+            </p>
+            {(addressEdit !== null || roadEdit !== null) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddressEdit(null);
+                  setRoadEdit(null);
+                }}
+                className="h-8 shrink-0 rounded-full px-2 text-xs font-medium text-orange-600 active:bg-orange-50"
+              >
+                핀 주소로 되돌리기
+              </button>
+            )}
+          </div>
+          {!addressLoading && !pinAddress?.address && !pinAddress?.roadAddress && addressEdit === null && roadEdit === null && (
+            <p className="mt-0.5 text-xs text-gray-500">이 위치의 주소를 찾지 못했어요. 비워 두어도 핀 위치로 등록돼요.</p>
+          )}
+
+          {/* 대표 사진(선택) + 도로명주소 / 지번주소 */}
           <div className="mt-2 flex gap-2">
             <input
               ref={fileInputRef}
@@ -309,13 +350,22 @@ export default function AddPlacePanel({
               </button>
             )}
             <input
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              maxLength={100}
-              placeholder="주소 (선택)"
+              value={roadAddress}
+              onChange={(e) => setRoadEdit(e.target.value)}
+              maxLength={ADDRESS_MAX}
+              aria-label="도로명주소"
+              placeholder={addressLoading && roadEdit === null ? "주소 찾는 중…" : "도로명주소 (선택)"}
               className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
             />
           </div>
+          <input
+            value={address}
+            onChange={(e) => setAddressEdit(e.target.value)}
+            maxLength={ADDRESS_MAX}
+            aria-label="지번주소"
+            placeholder={addressLoading && addressEdit === null ? "주소 찾는 중…" : "지번주소 (선택)"}
+            className="mt-2 h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
+          />
 
           {/* 영업시간(선택) */}
           <label htmlFor="add-place-hours" className="mt-3 block text-sm font-semibold text-gray-800">

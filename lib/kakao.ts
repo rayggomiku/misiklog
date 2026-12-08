@@ -80,10 +80,70 @@ export interface KakaoMaps {
           status: string,
         ) => void,
       ): void;
+      /** 좌표 → 지번·도로명 주소 (장소 직접 등록 시 주소 자동 입력). 도로명이 없는 곳은 road_address 가 null */
+      coord2Address(
+        lng: number,
+        lat: number,
+        callback: (
+          data: {
+            address: KakaoAddressPart | null;
+            road_address: KakaoAddressPart | null;
+          }[],
+          status: string,
+        ) => void,
+      ): void;
     };
     Status: { OK: string };
     SortBy: { DISTANCE: string };
   };
+}
+
+/** coord2Address 결과의 주소 한 줄. address_name 예: "서울 성동구 성수동2가 333-1" (시·도 · 시·군·구 포함) */
+export interface KakaoAddressPart {
+  address_name: string;
+  region_1depth_name: string;
+  region_2depth_name: string;
+  region_3depth_name: string;
+}
+
+/** 좌표로 찾은 주소. 못 찾은 칸은 null */
+export type CoordAddress = { address: string | null; roadAddress: string | null };
+
+/**
+ * 좌표(lat, lng) → 지번주소(address) · 도로명주소(road_address).
+ * 실패·시간 초과·결과 없음이면 두 칸 모두 null 로 끝난다 (절대 reject 하지 않음).
+ */
+export function coordToAddress(
+  maps: KakaoMaps | null | undefined,
+  lat: number,
+  lng: number,
+  timeoutMs = 3000,
+): Promise<CoordAddress> {
+  const empty: CoordAddress = { address: null, roadAddress: null };
+  const services = maps?.services;
+  if (!services?.Geocoder) return Promise.resolve(empty);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v: CoordAddress) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish(empty), timeoutMs);
+    try {
+      new services.Geocoder().coord2Address(lng, lat, (data, status) => {
+        if (status !== services.Status.OK || !data?.length) return finish(empty);
+        const first = data[0];
+        finish({
+          address: first.address?.address_name?.trim() || null,
+          roadAddress: first.road_address?.address_name?.trim() || null,
+        });
+      });
+    } catch {
+      finish(empty);
+    }
+  });
 }
 
 declare global {

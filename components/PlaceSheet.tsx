@@ -15,6 +15,19 @@ import { categoryLabel } from "@/lib/categories";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 
+/** 펼친 높이 (지도 영역 대비) · 끌어올릴 수 있는 최대 높이 */
+const EXPANDED_RATIO = 0.88;
+const MAX_RATIO = 0.9;
+/** 이만큼 움직여야 드래그로 본다 (그 전에는 탭 → 링크 · 버튼 클릭 그대로) */
+const DRAG_SLOP = 6;
+/** 위로 이만큼 → 펼침 / 펼친 상태에서 아래로 이만큼 → 기본 높이 / 기본 높이에서 아래로 이만큼 → 닫기 */
+const EXPAND_DISTANCE = 40;
+const COLLAPSE_DISTANCE = 60;
+const CLOSE_DISTANCE = 80;
+const SNAP_MS = 220;
+
+type Gesture = { startY: number; startH: number; dy: number; from: "header" | "body"; active: boolean };
+
 type Props = {
   place: Place;
   bookmarked: boolean;
@@ -42,6 +55,138 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
   const [statsKey, setStatsKey] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const reviewsRef = useRef<HTMLDivElement>(null);
+
+  // ── 시트 드래그 (상단 바 · 헤더 = 포인터, 본문 = 맨 위에서 아래로 당길 때만 터치) ──
+  const sectionRef = useRef<HTMLElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  /** 기본(접힌) 상태일 때의 시트 높이 — 펼침 → 기본으로 돌아갈 때 부드럽게 줄이는 목표값 */
+  const defaultHeight = useRef<number | null>(null);
+  /** 드래그 직후 손을 뗄 때 생기는 클릭(링크 이동 등)을 한 번 막는다 */
+  const suppressClick = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [closing, setClosing] = useState(false);
+  /** 드래그 · 스냅 중 시트 높이(px) — null 이면 상태별 기본 (펼침 88% / 기본 = 내용 높이, 최대 78%) */
+  const [sheetHeight, setSheetHeight] = useState<number | null>(null);
+  /** 기본 상태에서 아래로 끌 때 시트를 내리는 거리(px) */
+  const [offsetY, setOffsetY] = useState(0);
+
+  const parentHeight = () => sectionRef.current?.parentElement?.clientHeight ?? window.innerHeight;
+
+  function startDrag(y: number, from: Gesture["from"]) {
+    const el = sectionRef.current;
+    if (!el || closing) return;
+    const startH = el.offsetHeight;
+    if (!expanded) defaultHeight.current = startH;
+    gesture.current = { startY: y, startH, dy: 0, from, active: false };
+  }
+
+  /** true 를 돌려주면 이번 움직임부터 시트 드래그 */
+  function moveDrag(y: number): boolean {
+    const g = gesture.current;
+    if (!g) return false;
+    let dy = y - g.startY;
+    if (!g.active) {
+      if (Math.abs(dy) < DRAG_SLOP) return false;
+      // 본문: 맨 위(scrollTop 0)에서 아래로 당길 때만 — 그 외에는 본문 스크롤에 맡긴다
+      if (g.from === "body" && (dy < 0 || (scrollRef.current?.scrollTop ?? 0) > 0)) {
+        gesture.current = null;
+        return false;
+      }
+      g.active = true;
+      setDragging(true);
+    }
+    if (g.from === "body") dy = Math.max(0, dy);
+    g.dy = dy;
+    if (!expanded && dy > 0) {
+      setSheetHeight(null);
+      setOffsetY(dy);
+    } else {
+      setOffsetY(0);
+      setSheetHeight(Math.min(parentHeight() * MAX_RATIO, Math.max(120, g.startH - dy)));
+    }
+    return true;
+  }
+
+  function endDrag() {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g?.active) return;
+    setDragging(false);
+    suppressClick.current = true;
+    // 손을 뗀 직후의 클릭만 막고, 클릭이 안 생기면 바로 풀어 다음 탭은 정상 동작
+    window.setTimeout(() => (suppressClick.current = false), 0);
+    const { dy } = g;
+    if (expanded) {
+      if (dy >= COLLAPSE_DISTANCE) {
+        // 펼침 → 기본: 기본 높이(px)까지 줄인 뒤 내용 높이(auto)로 되돌림
+        setExpanded(false);
+        const target = defaultHeight.current;
+        if (target) {
+          setSheetHeight(target);
+          window.setTimeout(() => setSheetHeight(null), SNAP_MS);
+        } else setSheetHeight(null);
+      } else {
+        setSheetHeight(null); // 펼침 유지 (88% 로 스냅)
+      }
+      return;
+    }
+    if (dy >= CLOSE_DISTANCE) {
+      // 기본 → 닫기: 아래로 미끄러져 내려간 뒤 닫는다
+      setClosing(true);
+      setSheetHeight(null);
+      setOffsetY(sectionRef.current?.offsetHeight ?? parentHeight());
+      window.setTimeout(onClose, SNAP_MS);
+      return;
+    }
+    setOffsetY(0);
+    if (dy <= -EXPAND_DISTANCE) {
+      setExpanded(true);
+      setSheetHeight(null);
+    } else {
+      setSheetHeight(null); // 원래 높이로 스냅
+    }
+  }
+
+  /** 상단 바 · 헤더용 포인터 핸들러 (마우스 · 터치 공용) */
+  const headerDrag = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      startDrag(e.clientY, "header");
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const wasActive = gesture.current?.active;
+      if (moveDrag(e.clientY) && !wasActive) e.currentTarget.setPointerCapture?.(e.pointerId);
+    },
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!suppressClick.current) return;
+      suppressClick.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
+
+  /** 본문용 터치 핸들러 — 헤더(data-sheet-drag) 안에서 시작한 터치는 포인터 쪽에서 처리 */
+  const bodyDrag = {
+    onTouchStart: (e: React.TouchEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest("[data-sheet-drag]")) return;
+      startDrag(e.touches[0].clientY, "body");
+    },
+    onTouchMove: (e: React.TouchEvent<HTMLDivElement>) => {
+      if (gesture.current?.from === "body") moveDrag(e.touches[0].clientY);
+    },
+    onTouchEnd: () => {
+      if (gesture.current?.from === "body") {
+        endDrag();
+        suppressClick.current = false; // 본문은 링크 클릭 억제 대상 아님 (터치 드래그 뒤엔 클릭이 생기지 않음)
+      }
+    },
+    onTouchCancel: () => {
+      if (gesture.current?.from === "body") endDrag();
+    },
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +231,14 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
       <section
         role="dialog"
         aria-label={`${place.name} 요약`}
-        className="absolute inset-x-0 bottom-0 z-40 flex max-h-[78%] animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
+        ref={sectionRef}
+        style={{
+          height: sheetHeight ?? (expanded ? `${EXPANDED_RATIO * 100}%` : undefined),
+          transform: offsetY ? `translateY(${offsetY}px)` : undefined,
+        }}
+        className={`absolute inset-x-0 bottom-0 z-40 flex animate-[sheet-up_0.22s_ease-out] flex-col rounded-t-3xl bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.08)] ${
+          expanded || sheetHeight !== null ? "max-h-[90%]" : "max-h-[78%]"
+        } ${dragging ? "" : "transition-[height,transform] duration-200 ease-out"}`}
       >
         {onShowMap && (
           <button
@@ -97,9 +249,32 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             <MapIcon size={16} className="text-orange-500" /> 지도 보기
           </button>
         )}
-        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-gray-200" aria-hidden />
+        {/* 드래그 핸들: 끌어서 펼치기 · 접기 · 닫기, 탭하면 펼침 ↔ 기본 */}
+        <div
+          data-sheet-drag
+          {...headerDrag}
+          onClick={() => {
+            if (suppressClick.current) return;
+            setSheetHeight(null);
+            setExpanded((v) => !v);
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label={expanded ? "시트 접기" : "시트 펼치기"}
+          aria-expanded={expanded}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setSheetHeight(null);
+              setExpanded((v) => !v);
+            }
+          }}
+          className="flex h-6 shrink-0 cursor-grab touch-none items-start justify-center pt-2 active:cursor-grabbing"
+        >
+          <span className="h-1 w-10 rounded-full bg-gray-200" aria-hidden />
+        </div>
 
-        <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto pb-5">
+        <div ref={scrollRef} {...bodyDrag} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pb-5">
           {/* 매장 대표 사진 (직접 등록 시 첨부한 경우) */}
           {place.image_url && (
             <Link href={detailHref} className="mx-5 mt-3 block">
@@ -109,7 +284,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
           )}
 
           {/* 헤더: 매장명 영역을 누르면 상세 페이지로 */}
-          <div className="flex items-start gap-1 px-5 pt-4">
+          <div data-sheet-drag {...headerDrag} className="flex touch-none items-start gap-1 px-5 pt-2">
             <Link href={detailHref} className="min-w-0 flex-1 active:opacity-70">
               <p className="text-[13px] font-medium text-gray-500">{categoryLabel(place.category)}</p>
               <h2 className="mt-0.5 flex items-center gap-0.5 text-2xl font-extrabold leading-tight tracking-tight text-gray-950">
