@@ -19,6 +19,7 @@ import PlaceMenuTab from "@/components/place/PlaceMenuTab";
 import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
+import PredictedRating from "@/components/place/PredictedRating";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 import { usePlaceHours } from "@/components/place/BusinessHours";
 import { categoryLabel } from "@/lib/categories";
@@ -297,6 +298,7 @@ export default function PlaceDetail({ id }: { id: string }) {
 
               {/* 별점 · 리뷰 수 한 줄 (리뷰 수 누르면 리뷰 탭) */}
               <PlaceRatingLine stats={stats} reviewCount={rows.length} onReviews={() => selectTab("review")} />
+              <PredictedRating placeId={place.id} stats={stats} />
 
               {fiveStarCount > 0 && (
                 <p className="mt-2 flex items-center gap-1 text-[13px] text-gray-500">
