@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, ShieldAlert, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, ShieldAlert, Star, Trash2, UserX } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { categoryLabel } from "@/lib/categories";
 
@@ -25,6 +25,7 @@ type Report = {
 
 type ReviewTarget = {
   id: string;
+  user_id: string;
   place_id: string;
   rating: number;
   comment: string | null;
@@ -109,7 +110,7 @@ export default function AdminReportsPage() {
         ? supabase
             .from("reviews")
             .select(
-              "id, place_id, rating, comment, photo_url, created_at, user:users!reviews_user_id_fkey(nickname), place:places(id, name)",
+              "id, user_id, place_id, rating, comment, photo_url, created_at, user:users!reviews_user_id_fkey(nickname), place:places(id, name)",
             )
             .in("id", reviewIds)
         : Promise.resolve({ data: [], error: null }),
@@ -166,6 +167,15 @@ export default function AdminReportsPage() {
   /** 처리 결과를 목록에 바로 반영 */
   function applyUpdate(updated: Report) {
     setReports((prev) => prev?.map((r) => (r.id === updated.id ? updated : r)) ?? prev);
+  }
+
+  /** 닉네임 초기화 후 그 유저가 쓴 리뷰들의 작성자 이름을 바로 바꾼다 */
+  function renameUser(userId: string, nickname: string) {
+    setReviews((prev) => {
+      const next = new Map(prev);
+      for (const [id, r] of next) if (r.user_id === userId) next.set(id, { ...r, user: { nickname } });
+      return next;
+    });
   }
 
   /** 리뷰 삭제 후 목록에서 '삭제된 리뷰' 로 보이게 */
@@ -270,6 +280,7 @@ export default function AdminReportsPage() {
                   place={r.target_type === "place" ? places.get(r.target_id) : undefined}
                   onUpdated={applyUpdate}
                   onReviewDeleted={forgetReview}
+                  onNicknameReset={renameUser}
                 />
               ))}
             </ul>
@@ -289,17 +300,67 @@ function ReportCard({
   place,
   onUpdated,
   onReviewDeleted,
+  onNicknameReset,
 }: {
   report: Report;
   review: ReviewTarget | undefined;
   place: PlaceTarget | undefined;
   onUpdated: (r: Report) => void;
   onReviewDeleted: (reviewId: string) => void;
+  onNicknameReset: (userId: string, nickname: string) => void;
 }) {
   const [note, setNote] = useState(report.resolution_note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** 닉네임 초기화 확인 창 (null = 닫힘) */
+  const [resetForm, setResetForm] = useState<{ note: string; resolve: boolean } | null>(null);
+  const [resetDone, setResetDone] = useState<string | null>(null);
+
+  function openReset() {
+    setError(null);
+    setResetDone(null);
+    setResetForm({ note: note.trim() || "부적절한 닉네임을 초기화했어요.", resolve: true });
+  }
+
+  /** 운영자 전용 RPC — 새 닉네임으로 바꾸고, 선택하면 이 신고도 처리 완료 + 메모 */
+  async function resetNickname() {
+    if (!review || !resetForm) return;
+    setBusy(true);
+    setError(null);
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("reset_user_nickname", {
+      p_user_id: review.user_id,
+      p_report_id: resetForm.resolve ? report.id : null,
+      p_note: resetForm.resolve ? resetForm.note.trim() || null : null,
+    });
+    if (error || typeof data !== "string") {
+      console.error("[admin/reports] 닉네임 초기화 실패", error);
+      setBusy(false);
+      setResetForm(null);
+      setError(
+        error?.code === "42501"
+          ? "운영자만 닉네임을 초기화할 수 있어요."
+          : error?.code === "PGRST202"
+            ? "DB 설정(supervisor_nickname_reset.sql)을 먼저 실행해 주세요."
+            : "닉네임을 초기화하지 못했어요. 다시 시도해 주세요.",
+      );
+      return;
+    }
+    onNicknameReset(review.user_id, data);
+    setResetDone(data);
+    if (resetForm.resolve) {
+      // 신고 상태·메모·처리 시각을 DB 값으로 다시 읽어 바로 반영
+      const { data: fresh } = await supabase.from("reports").select(REPORT_COLUMNS).eq("id", report.id).maybeSingle();
+      if (fresh) {
+        const updated = fresh as unknown as Report;
+        setNote(updated.resolution_note ?? "");
+        onUpdated(updated);
+      }
+    }
+    setBusy(false);
+    setResetForm(null);
+  }
 
   async function setStatus(status: ReportStatus, noteOverride?: string) {
     setBusy(true);
@@ -463,17 +524,83 @@ function ReportCard({
       )}
 
       {review && (
-        <button
-          type="button"
-          onClick={() => setConfirmDelete(true)}
-          disabled={busy}
-          className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-red-500 active:bg-red-50 disabled:opacity-50"
-        >
-          <Trash2 size={16} /> 신고된 리뷰 삭제
-        </button>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={openReset}
+            disabled={busy}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-700 active:bg-gray-50 disabled:opacity-50"
+          >
+            <UserX size={16} /> 닉네임 초기화
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            disabled={busy}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-red-500 active:bg-red-50 disabled:opacity-50"
+          >
+            <Trash2 size={16} /> 리뷰 삭제
+          </button>
+        </div>
       )}
 
+      {resetDone && <p className="mt-2 text-sm text-emerald-700">닉네임을 &lsquo;{resetDone}&rsquo;(으)로 바꿨어요.</p>}
       {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
+
+      {/* 닉네임 초기화 확인 */}
+      {resetForm && review && (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] items-center justify-center bg-black/40 px-6"
+          role="dialog"
+          aria-modal
+          aria-label="닉네임 초기화"
+        >
+          <div className="w-full max-w-[360px] rounded-2xl bg-white p-6">
+            <h2 className="text-lg font-bold">닉네임을 초기화할까요?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-500">
+              현재 닉네임 <span className="font-semibold text-gray-900">{review.user?.nickname ?? "(없음)"}</span> 을(를) 무작위
+              닉네임(미식가_xxxx)으로 바꿔요. 되돌릴 수 없어요.
+            </p>
+            <label className="mt-4 flex min-h-11 items-center gap-2 text-sm text-gray-800">
+              <input
+                type="checkbox"
+                checked={resetForm.resolve}
+                onChange={(e) => setResetForm({ ...resetForm, resolve: e.target.checked })}
+                className="h-5 w-5 accent-orange-500"
+              />
+              이 신고를 &lsquo;처리 완료&rsquo;로 표시
+            </label>
+            {resetForm.resolve && (
+              <textarea
+                value={resetForm.note}
+                onChange={(e) => setResetForm({ ...resetForm, note: e.target.value })}
+                maxLength={NOTE_MAX}
+                rows={2}
+                placeholder="처리 메모 (선택 · 신고한 회원에게도 보여요)"
+                className="mt-1 w-full resize-none rounded-xl border border-gray-200 px-3.5 py-2.5 text-base leading-snug outline-none focus:border-orange-500"
+              />
+            )}
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setResetForm(null)}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={resetNickname}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-black disabled:opacity-60"
+              >
+                {busy ? "바꾸는 중…" : "초기화하기"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 리뷰 삭제 확인 */}
       {confirmDelete && review && (
