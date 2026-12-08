@@ -9,11 +9,29 @@ import type { Place } from "@/lib/places";
 /** DB 제약과 같음 (supabase/business_hours.sql) */
 export const HOURS_MAX = 300;
 
-/** 확인용 웹 검색: 상호명 + 시·구 + '영업시간' (같은 이름 매장이 많을 때 지역으로 구분) */
-export function hoursSearchUrl(place: Place) {
-  const region = (place.road_address ?? place.address ?? "").split(/\s+/).slice(0, 2).join(" ");
-  const query = [place.name, region, "영업시간"].filter(Boolean).join(" ");
-  return `https://search.naver.com/search.naver?query=${encodeURIComponent(query)}`;
+/**
+ * 주소에서 동네 키워드 뽑기: 구(없으면 시·군) + 동·읍·면 (예: "서울 성동구 성수동2가 273" → "성동구 성수동2가").
+ * 지번 주소의 동을 먼저 쓰고, 없으면 도로명 주소의 구만, 그래도 없으면 주소 앞 두 단어.
+ */
+export function placeRegionKeyword(place: Pick<Place, "address" | "road_address">) {
+  const tokens = (s: string | null) => (s ?? "").trim().split(/\s+/).filter(Boolean);
+  const district = (t: string[]) => t.find((w) => /(구|군)$/.test(w)) ?? t.find((w) => /시$/.test(w) && !/(특별|광역|특별자치)시$/.test(w));
+  const jibun = tokens(place.address);
+  const road = tokens(place.road_address);
+  const dong = jibun.find((w) => /(동|동\d+가|가|읍|면)$/.test(w) && !/^\d/.test(w));
+  const gu = district(jibun) ?? district(road);
+  const keyword = [gu, dong].filter(Boolean).join(" ");
+  return keyword || (jibun.length ? jibun : road).slice(0, 2).join(" ");
+}
+
+/** 확인용 검색어: "{상호명} {구 동} 영업시간" (같은 이름 매장이 많을 때 동네로 구분) */
+export function hoursSearchQuery(place: Pick<Place, "name" | "address" | "road_address">) {
+  return [place.name.trim(), placeRegionKeyword(place), "영업시간"].filter(Boolean).join(" ");
+}
+
+/** 확인용 웹 검색 주소 (새 탭으로 연다) */
+export function hoursSearchUrl(place: Pick<Place, "name" | "address" | "road_address">) {
+  return `https://search.naver.com/search.naver?query=${encodeURIComponent(hoursSearchQuery(place))}`;
 }
 
 /**

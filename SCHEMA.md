@@ -40,7 +40,7 @@
 | is_user_created | boolean | 유저가 직접 등록한 식당이면 true (기본 false) |
 | image_url | text | 매장 대표 사진 공개 URL (직접 등록 시 선택, `review-photos/{user_id}/places/...`) |
 | created_by | uuid | `users.id` 참조, 유저 삭제 시 null |
-| business_hours | text | 영업시간 자유 텍스트 (최대 300자, 줄바꿈 가능, `business_hours.sql`). 유저가 매장 안내문·검색 등으로 확인해 직접 입력, 없으면 null → "영업시간 정보 없음". **`update_place_hours` RPC 로만 수정** |
+| business_hours | text | 영업시간 자유 텍스트 (최대 300자, 줄바꿈 가능, `business_hours.sql`). 유저가 매장 안내문·검색 등으로 확인해 직접 입력, 없으면 null → "영업시간 정보 없음". 장소 직접 등록 때 함께 입력 가능(선택, 새 매장 insert 시에만 — `components/AddPlacePanel.tsx`). 등록 후에는 **`update_place_hours` RPC 로만 수정** |
 | created_at | timestamptz | 기본 now() |
 
 ### reviews — 리뷰 (같은 식당에 여러 번 작성 가능)
