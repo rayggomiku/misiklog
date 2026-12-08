@@ -2,38 +2,28 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  Beef,
-  Beer,
-  Coffee,
-  CookingPot,
-  Fish,
-  Globe,
-  LayoutGrid,
-  Navigation,
-  Pizza,
-  Sandwich,
-  Soup,
-  type LucideIcon,
-} from "lucide-react";
+import { Navigation } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
+import CategoryIcon, { type CategoryIconKey } from "@/components/home/CategoryIcons";
 
-/** [업종별] places.category 표준 + 전체 */
-const TYPE_ITEMS: { label: string; icon: LucideIcon; bg: string; fg: string }[] = [
-  { label: "전체", icon: LayoutGrid, bg: "bg-gray-100", fg: "text-gray-600" },
-  { label: "한식", icon: Soup, bg: "bg-[#FFF1E6]", fg: "text-[#E8590C]" },
-  // 해산물·회는 정식 카테고리지만 홈 그리드에는 넣지 않는다 (/explore 탭·검색·지도에서만)
-  { label: MEAT_CATEGORY, icon: Beef, bg: "bg-[#FBEAE5]", fg: "text-[#B23A1E]" },
-  { label: "중식", icon: CookingPot, bg: "bg-[#FFECEC]", fg: "text-[#E03131]" },
-  { label: "일식", icon: Fish, bg: "bg-[#EAF4FF]", fg: "text-[#3B82F6]" },
-  { label: "양식", icon: Pizza, bg: "bg-[#FFF8DB]", fg: "text-[#D9A400]" },
-  { label: "분식", icon: Sandwich, bg: "bg-[#FFEDF3]", fg: "text-[#D6336C]" },
-  { label: "카페", icon: Coffee, bg: "bg-[#F4EDE6]", fg: "text-[#8B5E3C]" },
-  { label: "술집", icon: Beer, bg: "bg-[#F3EEFF]", fg: "text-[#7048E8]" },
-  // 주요 업종 외 음식(베트남·인도·태국·멕시칸 등 + 옛 '기타') — lib/categories.ts
-  { label: GLOBAL_CATEGORY, icon: Globe, bg: "bg-[#EEF7EE]", fg: "text-[#2F9E44]" },
+/**
+ * [업종별] places.category 표준 + 전체. 아이콘은 테두리 · 배경 없는 컬러 그래픽 (components/home/CategoryIcons.tsx)
+ * 해산물·회는 정식 카테고리지만 홈 그리드에는 넣지 않는다 (/explore 탭·검색·지도에서만)
+ * 글로벌·아시안: 주요 업종 외 음식(베트남·인도·태국·멕시칸 등 + 옛 '기타') — lib/categories.ts
+ */
+const TYPE_ITEMS: CategoryIconKey[] = [
+  "전체",
+  "한식",
+  MEAT_CATEGORY,
+  "중식",
+  "일식",
+  "양식",
+  "분식",
+  "카페",
+  "술집",
+  GLOBAL_CATEGORY,
 ];
 
 type Mode = "type" | "menu";
@@ -83,7 +73,7 @@ export default function HomeExplore() {
 
       {/* [업종별] / [메뉴별] 전환 */}
       <section className="px-5 pb-6 pt-6" aria-label="카테고리">
-        <div className="inline-flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="카테고리 종류">
+        <div className="flex gap-5" role="tablist" aria-label="카테고리 종류">
           {(
             [
               ["type", "업종별"],
@@ -96,29 +86,33 @@ export default function HomeExplore() {
               role="tab"
               aria-selected={mode === value}
               onClick={() => setMode(value)}
-              className={`h-8 rounded-full px-4 text-[13px] font-semibold transition-colors ${
-                mode === value ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
+              className={`relative h-9 text-[15px] transition-colors active:scale-95 ${
+                mode === value ? "font-bold text-neutral-900" : "font-medium text-neutral-400"
               }`}
             >
               {label}
+              <span
+                aria-hidden
+                className={`absolute inset-x-0 bottom-0 mx-auto h-[3px] rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-200 ${
+                  mode === value ? "w-full opacity-100" : "w-0 opacity-0"
+                }`}
+              />
             </button>
           ))}
         </div>
 
         {mode === "type" ? (
-          <ul className="mt-5 grid grid-cols-5 gap-x-1 gap-y-5">
-            {TYPE_ITEMS.map(({ label, icon: Icon, bg, fg }) => (
+          <ul className="mt-6 grid grid-cols-5 gap-x-1 gap-y-6">
+            {TYPE_ITEMS.map((label) => (
               <li key={label}>
                 <Link
                   href={exploreHref(regionKey, "type", label)}
-                  className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
+                  className="flex w-full flex-col items-center transition-transform duration-150 active:scale-95"
                 >
-                  <span className={`flex h-[52px] w-[52px] items-center justify-center rounded-2xl ${bg}`}>
-                    <Icon size={24} strokeWidth={1.8} className={fg} />
-                  </span>
+                  <CategoryIcon name={label} size={46} />
                   {/* '글로벌·아시안' 처럼 긴 이름은 한 줄에 들어가게 살짝 좁혀서 */}
                   <span
-                    className={`whitespace-nowrap font-medium text-gray-700 ${
+                    className={`mt-2 whitespace-nowrap font-medium text-neutral-800 ${
                       label.length > 4 ? "text-[11px] tracking-[-0.04em]" : "text-[12px]"
                     }`}
                   >
@@ -129,20 +123,17 @@ export default function HomeExplore() {
             ))}
           </ul>
         ) : (
-          <ul className="mt-5 grid grid-cols-5 gap-x-1 gap-y-5">
+          <ul className="mt-6 grid grid-cols-5 gap-x-1 gap-y-6">
             {MENU_CATEGORIES.map((m) => (
               <li key={m.key}>
                 <Link
                   href={exploreHref(regionKey, "menu", m.key)}
-                  className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1 active:bg-gray-50"
+                  className="flex w-full flex-col items-center transition-transform duration-150 active:scale-95"
                 >
-                  <span
-                    className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[#F7F5F2] text-[26px]"
-                    aria-hidden
-                  >
+                  <span className="flex h-[46px] items-center justify-center text-[36px] leading-none" aria-hidden>
                     {m.emoji}
                   </span>
-                  <span className="w-full truncate text-center text-[12px] font-medium text-gray-700">{m.label}</span>
+                  <span className="mt-2 w-full truncate text-center text-[12px] font-medium text-neutral-800">{m.label}</span>
                 </Link>
               </li>
             ))}
