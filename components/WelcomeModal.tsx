@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, Share, X } from "lucide-react";
+import { Download, Scale, Share, Trophy, X } from "lucide-react";
+import { FIVE_STAR_LIMIT, RATING_GUIDE_SEEN_KEY } from "@/lib/ratingGuide";
 
 /** 첫 방문 웰컴 팝업을 이미 봤는지 (닫기 · 다시 보지 않기 · 시작하기 모두 저장) */
 export const WELCOME_SEEN_KEY = "spoonmark_welcome_seen";
@@ -17,6 +18,8 @@ export function hasSeenWelcome() {
 function markWelcomeSeen() {
   try {
     localStorage.setItem(WELCOME_SEEN_KEY, "1");
+    // 이 팝업에 별점 기준표가 있으니 /write 첫 진입 기준표 팝업은 다시 띄우지 않는다 ([?] 로는 언제든 확인)
+    localStorage.setItem(RATING_GUIDE_SEEN_KEY, "1");
   } catch {
     // 저장 불가 → 무시
   }
@@ -51,7 +54,7 @@ function detectEnv(): { standalone: boolean; device: Device } {
 }
 
 /**
- * 첫 방문 웰컴 팝업 (4장 슬라이드: 별점 철학 · 가중치 점수 · 5.0점 5곳 & 명예의 전당 · 홈 화면에 추가).
+ * 첫 방문 웰컴 팝업 (3장 슬라이드: ① 별점 기준 3.0 · 3.5 · 4.0 ② 5.0점 5곳 한정 + 가중치 점수 ③ 홈 화면에 추가).
  * 이미 앱(standalone)으로 실행 중이면 4장은 생략한다. 어떻게 닫든 다시 자동으로 뜨지 않는다.
  */
 export default function WelcomeModal({ onClose }: { onClose: () => void }) {
@@ -68,7 +71,7 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const slides = [<RatingSlide key="rating" />, <WeightedSlide key="weighted" />, <FiveStarSlide key="five" />];
+  const slides = [<RatingSlide key="rating" />, <KeyRulesSlide key="rules" />];
   if (!env.standalone) slides.push(<InstallSlide key="install" device={env.device} canInstall={canInstall} />);
   const last = index === slides.length - 1;
 
@@ -152,9 +155,18 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="mt-3 flex gap-2 px-6">
-          <button type="button" onClick={close} className="h-12 shrink-0 rounded-xl px-4 text-sm text-gray-500 active:bg-gray-100">
+          <button type="button" onClick={close} className="h-12 shrink-0 rounded-xl px-3 text-sm text-gray-500 active:bg-gray-100">
             다시 보지 않기
           </button>
+          {index > 0 && (
+            <button
+              type="button"
+              onClick={() => setIndex(index - 1)}
+              className="h-12 shrink-0 rounded-xl border border-gray-200 px-4 text-[15px] font-medium text-gray-700 active:bg-gray-50"
+            >
+              이전
+            </button>
+          )}
           <button
             type="button"
             onClick={() => (last ? close() : setIndex(index + 1))}
@@ -168,76 +180,46 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function SlideText({ step, title, children }: { step: string; title: string; children: ReactNode }) {
+function SlideText({ step, title, children }: { step: string; title: string; children?: ReactNode }) {
   return (
     <div className="mt-6 text-center">
       <p className="text-xs font-bold tracking-wide text-orange-500">{step}</p>
       <h2 className="mt-1.5 text-[21px] font-extrabold leading-snug text-gray-900">{title}</h2>
-      <p className="mt-2.5 text-[14px] leading-relaxed text-gray-600">{children}</p>
+      {children && <p className="mt-2.5 text-[14px] leading-relaxed text-gray-600">{children}</p>}
     </div>
   );
 }
 
-/** 1장: 별점 거품 없는 기준 */
+/** 1장: 별점 기준 — 3.0 · 3.5 · 4.0 이 무슨 뜻인지 */
 function RatingSlide() {
   const levels = [
-    { score: "3.0", label: "충분히 맛있는 집", tone: "bg-orange-50 text-orange-500", h: "h-12" },
+    { score: "3.0", label: "충분히 맛있는 집 (기준점)", tone: "bg-orange-50 text-orange-500", h: "h-12" },
     { score: "3.5", label: "추천 맛집", tone: "bg-orange-100 text-orange-600", h: "h-16" },
-    { score: "4.0", label: "일부러 찾아갈 맛집", tone: "bg-orange-500 text-white", h: "h-20" },
+    { score: "4.0", label: "일부러 찾아갈 엄청난 맛집", tone: "bg-orange-500 text-white shadow-sm", h: "h-20" },
   ];
   return (
     <div>
       <div className="flex h-28 items-end justify-center gap-2.5" aria-hidden>
         {levels.map((l) => (
-          <div key={l.score} className="flex w-[88px] flex-col items-center">
-            <div className={`flex w-full ${l.h} flex-col items-center justify-center rounded-2xl ${l.tone}`}>
+          <div key={l.score} className="flex w-[92px] flex-col items-center">
+            <div className={`flex w-full ${l.h} items-center justify-center rounded-2xl ${l.tone}`}>
               <span className="text-lg font-extrabold leading-none">★ {l.score}</span>
             </div>
-            <span className="mt-1.5 whitespace-nowrap text-[11px] font-medium text-gray-500">{l.label}</span>
           </div>
         ))}
       </div>
       <SlideText step="STEP 1 · 스푼마크 별점" title="5점만 가득한 리뷰는 이제 그만">
-        별점 거품을 뺀 진짜 미식가들의 평가. 스푼마크의 <b className="text-gray-900">3.0점</b>은 충분히 맛있는 집,{" "}
-        <b className="text-gray-900">3.5점</b>은 추천 맛집, <b className="text-gray-900">4.0점</b>은 일부러 찾아갈 엄청난 맛집이에요.
-      </SlideText>
-    </div>
-  );
-}
-
-/** 2장: 단순 평균이 아닌 가중치 점수 */
-function WeightedSlide() {
-  const reviewers = [
-    { label: "첫 기록", size: "h-9 w-9 text-sm", tone: "bg-orange-50 text-orange-300" },
-    { label: "꾸준한 기록", size: "h-12 w-12 text-base", tone: "bg-orange-100 text-orange-500" },
-    { label: "경험 많은 미식가", size: "h-16 w-16 text-xl", tone: "bg-orange-500 text-white shadow-sm" },
-  ];
-  const points = [
-    { mark: "X", tone: "bg-gray-200 text-gray-600", text: "단순 평균 X · 일회성 리뷰 거품 차단" },
-    { mark: "O", tone: "bg-orange-500 text-white", text: "경험 가중치 O · 꾸준히 기록할수록 높아지는 영향력" },
-    { mark: "3", tone: "bg-orange-100 text-orange-600", text: "3명 이상 기록 시 공식 별점 공개" },
-  ];
-  return (
-    <div>
-      <div className="flex h-28 items-end justify-center gap-4" aria-hidden>
-        {reviewers.map((r) => (
-          <div key={r.label} className="flex flex-col items-center">
-            <span className={`flex items-center justify-center rounded-full font-extrabold ${r.size} ${r.tone}`}>★</span>
-            <span className="mt-1.5 whitespace-nowrap text-[11px] font-medium text-gray-500">{r.label}</span>
-          </div>
-        ))}
-      </div>
-      <SlideText step="STEP 2 · 스푼마크 점수" title="단순 평균이 아닌, 가중치 점수">
-        스푼마크의 점수는 모든 별점을 똑같이 나누는 단순 평균이 아니에요. 다양한 식당을 꾸준히 기록한 경험 많은 미식가의
-        평가에 더 높은 가중치를 반영해, 조작이나 이벤트 리뷰에 흔들리지 않는 진짜 점수를 만듭니다.
+        별점 거품을 뺀 진짜 미식가들의 평가예요.
       </SlideText>
       <ul className="mt-3 space-y-1.5">
-        {points.map((p) => (
-          <li key={p.text} className="flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-left text-[12.5px] font-medium text-gray-700">
-            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${p.tone}`}>
-              {p.mark}
+        {levels.map((l) => (
+          <li key={l.score} className="flex items-center gap-2.5 rounded-xl bg-gray-50 px-3 py-2">
+            <span className={`flex h-6 w-12 shrink-0 items-center justify-center rounded-md text-[12px] font-extrabold ${l.tone}`}>
+              {l.score}
             </span>
-            {p.text}
+            <span className="text-[13.5px] font-medium text-gray-800">
+              {l.label}
+            </span>
           </li>
         ))}
       </ul>
@@ -245,16 +227,16 @@ function WeightedSlide() {
   );
 }
 
-/** 3장: 5.0점 5곳 한정 & 명예의 전당 */
-function FiveStarSlide() {
+/** 2장: 5.0점 5곳 한정 + 가중치 점수 */
+function KeyRulesSlide() {
   return (
     <div>
       <div className="flex h-28 flex-col items-center justify-center" aria-hidden>
         <div className="flex gap-1.5">
-          {[0, 1, 2, 3, 4].map((i) => (
+          {Array.from({ length: FIVE_STAR_LIMIT }, (_, i) => (
             <span
               key={i}
-              className={`flex h-12 w-12 items-center justify-center rounded-xl text-lg ${
+              className={`flex h-11 w-11 items-center justify-center rounded-xl text-lg ${
                 i < 3 ? "bg-orange-500 text-white shadow-sm" : "border-2 border-dashed border-orange-200 text-orange-200"
               }`}
             >
@@ -262,17 +244,36 @@ function FiveStarSlide() {
             </span>
           ))}
         </div>
-        <span className="mt-2.5 rounded-full bg-gray-900 px-3 py-1 text-[11px] font-bold text-white">🏆 명예의 전당 3 / 5</span>
+        <span className="mt-2.5 rounded-full bg-gray-900 px-3 py-1 text-[11px] font-bold text-white">
+          🏆 명예의 전당 3 / {FIVE_STAR_LIMIT}
+        </span>
       </div>
-      <SlideText step="STEP 3 · 인생 맛집" title="인생 맛집 5.0점은 딱 5곳만">
-        아무 곳에나 줄 수 없는 특별한 5.0점! 내가 아껴둔 인생 맛집 5곳은 마이페이지 &lsquo;명예의 전당&rsquo;에 전시되고,
-        나만의 입맛 분석과 히든 뱃지도 모을 수 있어요.
-      </SlideText>
+      <SlideText step="STEP 2 · 스푼마크 점수" title="5.0점은 딱 5곳만, 점수는 가중치로" />
+      <div className="mt-3.5 space-y-2">
+        <div className="flex gap-2.5 rounded-2xl bg-orange-50 px-3.5 py-3">
+          <Trophy size={18} className="mt-0.5 shrink-0 text-orange-500" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-[14px] font-bold text-gray-900">5.0점은 최대 {FIVE_STAR_LIMIT}곳까지만 줄 수 있어요</p>
+            <p className="mt-0.5 text-[12.5px] leading-snug text-gray-600">
+              내 인생 맛집 {FIVE_STAR_LIMIT}곳 한정 슬롯! 고른 곳은 마이페이지 &lsquo;명예의 전당&rsquo;에 전시돼요.
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2.5 rounded-2xl bg-gray-900 px-3.5 py-3">
+          <Scale size={18} className="mt-0.5 shrink-0 text-orange-300" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-[14px] font-bold text-white">단순 평균이 아닌 가중치 점수 반영</p>
+            <p className="mt-0.5 text-[12.5px] leading-snug text-gray-300">
+              모든 별점을 똑같이 나누지 않고 경험·신뢰도 가중치를 반영해요. 3명 이상 기록하면 공식 별점이 공개돼요.
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
-/** 4장: 홈 화면에 추가 (기기별 안내) */
+/** 3장: 홈 화면에 추가 (기기별 안내) */
 function InstallSlide({ device, canInstall }: { device: Device; canInstall: boolean }) {
   const guide: Record<Device, ReactNode> = {
     kakao: (
@@ -310,7 +311,7 @@ function InstallSlide({ device, canInstall }: { device: Device; canInstall: bool
           </span>
         </div>
       </div>
-      <SlideText step="STEP 4 · 앱처럼 쓰기" title="홈 화면에 추가해 보세요">
+      <SlideText step="STEP 3 · 앱처럼 쓰기" title="홈 화면에 추가해 보세요">
         {guide[device]}
       </SlideText>
     </div>
