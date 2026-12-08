@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`)
 
 ## 테이블
 
@@ -17,7 +17,10 @@
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
 | reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 — 활동 전반 점수(리뷰 활동 + 메뉴 등록 + 메뉴판 사진 제보) 기준 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **리뷰 활동 점수만**(방문 식당 수·사진·30자 이상 리뷰·받은 좋아요, 복붙 제외)으로 스푼 단계표를 적용한 기본 가중치 − 복붙(20자 이상 3회+)·편향(리뷰 5개+ 표준편차 0.2 미만) 패널티 각 0.30. 메뉴 등록·메뉴판 사진은 반영 안 함 (`beta_rating.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
+| role | text | not null, 기본 `'user'`. `'user'` / `'supervisor'`(운영자) (`supervisor_reports.sql`). **앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_role`)가 원래 값으로 되돌림. 지정·해제는 SQL Editor 에서 `update public.users set role = 'supervisor' where id = '…'` |
 | created_at | timestamptz | 기본 now() |
+
+> **운영자 확인**: DB 함수 `is_supervisor()` (security definer, 지금 로그인한 유저가 supervisor 인지) — RLS 정책에서 사용. 화면에서는 `users.role` 을 읽어 설정 > 운영 > [신고 관리](`/admin/reports`) 노출.
 
 > **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제, 메뉴판 사진 추가·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
 > 신뢰도 점수 자체는 저장하지 않는다(비공개). 규칙·등급 이름·영향력 문구는 `lib/spoonGrade.ts` (숫자를 바꿀 땐 SQL 도 함께).
@@ -117,9 +120,14 @@ AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite
 | reason | text | not null, 1~30자. 리뷰 사유: `'욕설·비방'` / `'광고·홍보성 리뷰'` / `'허위 정보'` / `'부적절한 사진'` / `'기타'` (`components/ReportSheet.tsx`) |
 | detail | text | 추가 내용 (선택, 최대 500자) |
 | created_at | timestamptz | 기본 now() |
+| status | text | not null, 기본 `'pending'`. `'pending'` 미처리 / `'resolved'` 처리 완료 / `'dismissed'` 반려 (`supervisor_reports.sql`) |
+| reviewed_by | uuid | 처리한 운영자, `users.id` 참조, 유저 삭제 시 null. **DB 트리거(`reports_stamp_review`)가 기록** — 앱이 보낸 값 무시 |
+| reviewed_at | timestamptz | 처리 시각. 트리거가 기록, 미처리로 되돌리면 null |
+| resolution_note | text | 처리 메모 (선택, 최대 500자) |
 
 unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신고할 수 없다 (중복 시 에러 23505). **내 리뷰는 신고 불가** (RLS).
-본인 신고만 조회 가능 → 화면에서 '신고함' 표시용. 신고 확인·처리는 운영자가 Supabase 대시보드에서 한다.
+일반 유저는 본인 신고만 조회 가능 → 화면에서 '신고함' 표시용. **운영자(supervisor)는 모든 신고 조회 + status·resolution_note 수정** (수정 가능 칸은 status·reviewed_by·reviewed_at·resolution_note 만 GRANT). 화면: `app/admin/reports/page.tsx`.
+신고자 닉네임을 붙일 때는 외래키 지정: `reporter:users!reports_reporter_id_fkey(nickname)` (reviewed_by 때문에 users 와 두 갈래).
 
 ### place_edit_logs — 가게 정보 수정 기록 (`place_edits.sql`)
 | 컬럼 | 타입 | 비고 |
@@ -205,17 +213,17 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
-| users | 누구나 | (트리거만) | 본인 | 불가 |
+| users | 누구나 | (트리거만) | 본인 (role·스푼 등급 칸은 불가) | 불가 |
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
-| reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 |
+| reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 + 운영자(신고 처리) |
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
 | place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 로그인 유저 누구나 | 로그인 유저 누구나 |
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
-| reports | 본인 | 본인 (내 리뷰는 신고 불가) | 불가 | 불가 |
+| reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가) | 운영자만 (처리 상태·메모) | 불가 |
 
 ## 환경변수
 
