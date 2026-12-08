@@ -13,6 +13,7 @@ import proj4 from "proj4";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { classifyFranchise } from "./franchise-rules.mjs";
+import { classifySeafood } from "./seafood-rules.mjs";
 import { detectNonfood, isNonfoodDetail } from "./nonfood-rules.mjs";
 
 dotenv.config({ path: ".env.local" });
@@ -108,9 +109,11 @@ const KEYWORDS = [
   ["분식", /분식|김밥|떡볶이|만두|라면|도시락/],
   ["카페", /카페|까페|커피|비알코올|음료|베이커리|제과|빵|도넛|아이스크림|빙수|떡|한과|찻집|다방|디저트|차 전문/],
   ["중식", /중식|중국|중화/],
+  // 횟집 · 활어 · 해산물 전문 (상호명 기준 세부 규칙은 아래 classifySeafood — scripts/seafood-rules.mjs)
+  ["해산물·회", /횟집|활어|생선회|해산물|수산물|조개구이/],
   ["일식", /일식|일본|초밥|스시|돈까스|돈가스|라멘|우동|회전/],
   ["양식", /서양식|경양식|양식|피자|버거|패스트푸드|파스타|스테이크|이탈리|프랑스|샌드위치|토스트|샐러드|브런치/],
-  ["한식", /한식|한정식|냉면|국밥|탕류|식육|숯불|횟집|백반|곱창|족발|보쌈|삼계탕|해장국|국수/],
+  ["한식", /한식|한정식|냉면|국밥|탕류|식육|숯불|백반|곱창|족발|보쌈|삼계탕|해장국|국수/],
 ];
 
 function categorize(major, detail) {
@@ -192,8 +195,10 @@ function processFile(filePath) {
     if (!coord) { stats.badCoord++; continue; }
 
     // 업종 분류 → 상호명 브랜드·키워드로 한 번 더 보정 (치킨 · 피자 · 햄버거 · 기타에 섞인 프랜차이즈, scripts/franchise-rules.mjs)
+    // → 한식 · 일식 · 기타 중 횟집 · 활어 · 회/해산물 전문점은 '해산물·회' (scripts/seafood-rules.mjs)
     const baseCategory = categorize(major, detail);
-    const category = classifyFranchise(name, baseCategory) ?? baseCategory;
+    const menuCategory = classifyFranchise(name, baseCategory) ?? baseCategory;
+    const category = classifySeafood(name, menuCategory) ?? menuCategory;
     const sido = pick(row, header, ["시도명"]) || (road || address).split(" ")[0] || "알 수 없음";
     stats.sido[sido] = (stats.sido[sido] ?? 0) + 1;
 
