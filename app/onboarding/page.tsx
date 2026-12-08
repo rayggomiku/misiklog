@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { NICKNAME_RULE, validateNickname } from "@/lib/nickname";
+import { BLOCKED_NICKNAME_MESSAGE, NICKNAME_RULE, isBlockedNicknameError, validateNickname } from "@/lib/nickname";
 
 const TERMS = [
   {
@@ -59,7 +59,7 @@ export default function OnboardingPage() {
       .update({ nickname: trimmed, agreed_terms: true })
       .eq("id", userId);
     if (error) {
-      setError("저장하지 못했어요. 다시 시도해 주세요.");
+      setError(isBlockedNicknameError(error) ? BLOCKED_NICKNAME_MESSAGE : "저장하지 못했어요. 다시 시도해 주세요.");
       setSaving(false);
       return;
     }

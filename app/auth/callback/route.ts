@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { generateRandomNickname, isUniqueViolation } from "@/lib/nickname";
+import { generateRandomNickname, isBlockedNicknameError, isUniqueViolation } from "@/lib/nickname";
 
 /**
  * 소셜 로그인 후 돌아오는 곳.
@@ -65,7 +65,8 @@ export async function GET(request: NextRequest) {
         .eq("id", user.id)
         .is("nickname", null);
       if (!error) break;
-      if (!isUniqueViolation(error)) return fail("nickname");
+      // 중복이거나 운영자가 초기화한(차단) 닉네임과 겹치면 다시 생성
+      if (!isUniqueViolation(error) && !isBlockedNicknameError(error)) return fail("nickname");
     }
   }
 

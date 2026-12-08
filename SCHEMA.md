@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**)
 
 ## 테이블
 
@@ -26,6 +26,26 @@
 - **운영자만** (아니면 42501) 다른 유저의 nickname 을 `미식가_xxxx`(앱 `generateRandomNickname` 과 같은 글자 규칙, 다른 유저와 겹치면 재생성)로 바꾸고 새 닉네임을 돌려준다. 회원 없음 P0002 / 메모 500자 초과 22023.
 - `p_report_id` 를 주면 그 신고를 `resolved` 로 바꾸고 `resolution_note` = p_note (비우면 기본 문구). 처리자·시각은 `reports_stamp_review` 트리거가 기록.
 - 일반 유저의 users 수정은 여전히 '본인만', role 은 `users_guard_role` 로 보호. 화면: 신고 관리 리뷰 신고 카드의 [닉네임 초기화].
+- 최신 정의(`nickname_reset_logs.sql`): 원래 닉네임을 `nickname_reset_logs` 에 남기고, 새 닉네임은 차단 닉네임도 피한다.
+
+### nickname_reset_logs — 운영자 닉네임 초기화 이력 (`nickname_reset_logs.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| target_user_id | uuid | not null, 초기화된 유저, `users.id` 참조 (cascade) |
+| previous_nickname | text | not null, 초기화 전 닉네임 — **되돌리기 전까지 누구도 다시 쓸 수 없음** |
+| reset_nickname | text | not null, 바뀐 랜덤 닉네임 (`미식가_xxxx`) |
+| reset_by | uuid | 초기화한 운영자, `users.id` 참조, 유저 삭제 시 null |
+| reset_at | timestamptz | not null, 기본 now() |
+| reverted_at | timestamptz | 되돌린 시각 (null = 아직 차단 중) |
+| reverted_by | uuid | 되돌린 운영자, `users.id` 참조, 유저 삭제 시 null |
+| report_id | uuid | 근거 신고, `reports.id` 참조, 신고 삭제 시 null |
+
+- **운영자만 조회**, 쓰기 정책 없음 — `reset_user_nickname` · `revert_nickname_reset` RPC 만 기록한다.
+- **재사용 금지**: `reverted_at is null` 인 기록의 previous_nickname 과 같은 닉네임(대소문자·앞뒤 공백 무시)으로 바꾸면 users 트리거(`users_guard_blocked_nickname`)가 에러 **SM001** 로 거부 (로그인 유저 요청만 검사 — 운영자 RPC·SQL Editor 는 통과). 화면 안내 문구·판별은 `lib/nickname.ts` (`BLOCKED_NICKNAME_MESSAGE`, `isBlockedNicknameError`, 저장 전 확인 `isNicknameBlocked`).
+- **RPC `is_nickname_blocked(p_nickname text)` → boolean** (security definer, `authenticated` 만): 차단 닉네임인지 true/false 만 (중복 확인 버튼에서 사용).
+- **RPC `revert_nickname_reset(p_log_id uuid)` → text** (security definer, `authenticated` 만, **운영자만** — 아니면 42501): reverted_at = now(), reverted_by = auth.uid() 로 차단 해제 + 대상 유저 nickname 을 previous_nickname 으로 복구, 복구한 닉네임 반환. 기록 없음 P0002 / 이미 되돌림 22023 / 다른 유저가 그 닉네임을 쓰는 중 **SM002** (에러 시 아무것도 바뀌지 않음). 기록에 report_id 가 있으면 그 신고를 `status = 'pending'`, `resolution_note = null` 로 되돌린다 (reviewed_by·reviewed_at 은 `reports_stamp_review` 트리거가 비움).
+- 화면: 신고 관리 리뷰 신고 카드 — 작성자의 되돌리지 않은 최신 기록이 있으면 "원래 → 새 닉네임" 박스 + [되돌리기].
 
 > **스푼 등급 자동 계산**: 리뷰 작성·수정·삭제, 받은 좋아요 추가·취소, 메뉴 등록·삭제, 메뉴판 사진 추가·삭제 때 트리거가 `recalc_reviewer_grade(user_id)` 를 실행해 `reviewer_level`·`trust_weight` 를 갱신한다.
 > 신뢰도 점수 자체는 저장하지 않는다(비공개). 규칙·등급 이름·영향력 문구는 `lib/spoonGrade.ts` (숫자를 바꿀 땐 SQL 도 함께).
@@ -218,7 +238,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
-| users | 누구나 | (트리거만) | 본인 (role·스푼 등급 칸은 불가) | 불가 |
+| users | 누구나 | (트리거만) | 본인 (role·스푼 등급 칸은 불가, 초기화된 닉네임으로는 변경 불가) | 불가 |
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
 | reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 + 운영자(신고 처리) |
@@ -228,6 +248,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 로그인 유저 누구나 | 로그인 유저 누구나 |
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
+| nickname_reset_logs | 운영자만 | (RPC 만) | (RPC 만) | 불가 |
 | reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가) | 운영자만 (처리 상태·메모) | 불가 |
 
 ## 환경변수
