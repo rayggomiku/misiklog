@@ -25,6 +25,8 @@ export default function PlaceHomeTab({
   onTab,
   onRequireLogin,
   onReviewDeleted,
+  hours,
+  onEditHours,
 }: {
   place: Place;
   isUserCreated: boolean;
@@ -37,6 +39,10 @@ export default function PlaceHomeTab({
   onTab: (tab: "menu" | "review") => void;
   onRequireLogin: (message: string) => void;
   onReviewDeleted?: () => void;
+  /** 영업시간 (undefined = 불러오는 중, null = 정보 없음) */
+  hours: string | null | undefined;
+  /** [영업시간 추가] · [수정] → 가게 정보 수정 시트 */
+  onEditHours: () => void;
 }) {
   const address = place.road_address ?? place.address;
   const [mapOpen, setMapOpen] = useState(false);
@@ -46,9 +52,9 @@ export default function PlaceHomeTab({
     <div className="pb-8">
       {/* 정보 목록: 얇은 구분선만 */}
       <ul className="divide-y divide-gray-100 px-5">
-        {/* 영업시간 — 유저가 직접 입력한 값 (없으면 [영업시간 추가]) */}
+        {/* 영업시간 — 추가·수정은 가게 정보 수정 시트에서 (없으면 [영업시간 추가]) */}
         <InfoRow icon={<Clock size={17} />}>
-          <BusinessHours place={place} onRequireLogin={onRequireLogin} />
+          <BusinessHours hours={hours} onEdit={onEditHours} />
         </InfoRow>
 
         {/* 위치: 가까운 역 + 주소, 지도는 누를 때만 */}

@@ -145,7 +145,7 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 **RPC `update_place_hours(p_place_id uuid, p_hours text)` → `places` 한 행** (`business_hours.sql`, security definer, `authenticated` 만 실행 가능 · anon 불가)
 - 로그인 유저 누구나 영업시간을 추가·수정. `p_hours`: 앞뒤 공백 제거 후 1~300자 (지우기 불가). 바뀌었을 때만 places.business_hours 를 고치고 place_edit_logs 에 prev_hours·new_hours 한 줄 기록. **다른 칸은 절대 수정하지 않는다.**
 - 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023
-- 화면: 가게 상세 [홈] · 지도 바텀시트의 영업시간 줄 → `components/place/BusinessHours.tsx`
+- 화면: 가게 상세 [정보 수정] 시트의 영업시간 칸 → `components/place/PlaceEditSheet.tsx` ([홈] 탭의 [영업시간 추가]·[수정] 도 이 시트를 연다). 표시는 `components/place/BusinessHours.tsx` (지도 바텀시트는 보기만)
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |

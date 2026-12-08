@@ -20,6 +20,7 @@ import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
+import { usePlaceHours } from "@/components/place/BusinessHours";
 import { categoryLabel } from "@/lib/categories";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { REVIEW_MEDIA_COLUMNS, reviewPhotosOf } from "@/lib/reviewMedia";
@@ -57,7 +58,9 @@ export default function PlaceDetail({ id }: { id: string }) {
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
-  const [editOpen, setEditOpen] = useState(false);
+  /** 가게 정보 수정 시트: false = 닫힘, "hours" = [영업시간 추가/수정] 으로 열어 영업시간 칸에 바로 커서 */
+  const [editOpen, setEditOpen] = useState<false | "info" | "hours">(false);
+  const [hours, setHours] = usePlaceHours(id);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -152,6 +155,16 @@ export default function PlaceDetail({ id }: { id: string }) {
     rows.forEach((r) => reviewPhotosOf(r).forEach((url) => list.push({ url, label: "리뷰 사진" })));
     return list;
   }, [placeImage, rows]);
+  /** 가게 정보 수정 열기 (오분류·오타 · 영업시간, 로그인 유저 누구나) */
+  function openEdit(mode: "info" | "hours") {
+    if (myId === undefined || hours === undefined) return;
+    if (myId === null)
+      return setLoginPrompt(
+        mode === "hours" ? "영업시간을 추가하려면 로그인해 주세요." : "가게 정보를 고치려면 로그인해 주세요.",
+      );
+    setEditOpen(mode);
+  }
+
   function goBack() {
     // 다른 화면에서 들어왔으면 뒤로, 주소로 바로 열었으면 지도로
     if (window.history.length > 1) router.back();
@@ -271,10 +284,8 @@ export default function PlaceDetail({ id }: { id: string }) {
                 {/* 오분류·오타 바로잡기 (로그인 유저 누구나) */}
                 <button
                   type="button"
-                  disabled={myId === undefined}
-                  onClick={() =>
-                    myId === null ? setLoginPrompt("가게 정보를 고치려면 로그인해 주세요.") : setEditOpen(true)
-                  }
+                  disabled={myId === undefined || hours === undefined}
+                  onClick={() => openEdit("info")}
                   className="-mr-2 flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 disabled:opacity-50"
                 >
                   <Pencil size={12} /> 정보 수정
@@ -346,6 +357,8 @@ export default function PlaceDetail({ id }: { id: string }) {
                 onTab={selectTab}
                 onRequireLogin={setLoginPrompt}
                 onReviewDeleted={onReviewDeleted}
+                hours={hours}
+                onEditHours={() => openEdit("hours")}
               />
             )}
             {tab === "menu" && (
@@ -383,13 +396,17 @@ export default function PlaceDetail({ id }: { id: string }) {
           {toast}
         </p>
       )}
-      {editOpen && place && (
+      {editOpen && place && hours !== undefined && (
         <PlaceEditSheet
           place={place}
+          hours={hours}
+          focusHours={editOpen === "hours"}
           onClose={() => setEditOpen(false)}
-          onSaved={(info) => {
-            // 새로고침 없이 카테고리 · 상호명 · 주소 즉시 반영
+          onSaved={({ business_hours, ...info }, done) => {
+            // 새로고침 없이 카테고리 · 상호명 · 주소 · 영업시간 즉시 반영
             setPlace((p) => (p ? { ...p, ...info } : p));
+            if (business_hours !== undefined) setHours(business_hours);
+            if (!done) return; // 일부만 저장됨 → 시트에서 에러 안내 중
             setEditOpen(false);
             showToast("가게 정보가 수정되었어요");
           }}

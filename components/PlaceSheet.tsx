@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bookmark, ChevronRight, Clock, Map as MapIcon, MapPin, PenLine, TrainFront, X } from "lucide-react";
 import { useNearestStation } from "@/lib/nearestStation";
-import BusinessHours from "@/components/place/BusinessHours";
+import BusinessHours, { usePlaceHours } from "@/components/place/BusinessHours";
 import { createClient } from "@/lib/supabase/client";
 import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
 import PlaceReviews from "@/components/PlaceReviews";
@@ -74,6 +74,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
 
   const address = place.road_address ?? place.address;
   const station = useNearestStation(place.lat, place.lng);
+  const [hours] = usePlaceHours(place.id);
   const detailHref = `/places/${place.id}`;
 
   return (
@@ -156,11 +157,11 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
                 <span>{address}</span>
               </p>
             )}
-            {/* 영업시간 (없으면 [영업시간 추가]) */}
+            {/* 영업시간 (보기만 — 추가·수정은 가게 상세의 정보 수정에서) */}
             <div className="mt-2 flex items-start gap-1.5">
               <Clock size={14} className="mt-[3px] shrink-0 text-gray-400" />
               <div className="min-w-0 flex-1">
-                <BusinessHours place={place} onRequireLogin={setLoginPrompt} compact />
+                <BusinessHours hours={hours} compact />
               </div>
             </div>
 
