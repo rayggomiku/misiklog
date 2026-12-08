@@ -8,6 +8,7 @@ import { pct, type TasteAnalysis, type tasteMbti } from "@/lib/tasteAnalysis";
 import { formatVisitDate } from "@/lib/visitDate";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
 import type { MyReview } from "@/components/mypage/MyReviewList";
+import { pastLife } from "@/lib/pastLife";
 
 /** 1위 카테고리별 한 줄 멘트 */
 const CATEGORY_COMMENT: Record<string, string> = {
@@ -115,93 +116,6 @@ function labelMatches(dbCategory: string, label: string) {
   return dbCategory === label || (dbCategory === "기타" && label === GLOBAL_CATEGORY);
 }
 
-/* ── 과거 시대에 태어났다면 (마지막 챕터 줄글) ─────────────────── */
-
-/** 마지막 글자 받침 유무 → 조사 고르기 (한글이 아니면 받침 없음으로) */
-function josa(word: string, pair: "이/가" | "을/를" | "은/는" | "과/와") {
-  const code = word.charCodeAt(word.length - 1) - 0xac00;
-  const batchim = code >= 0 && code <= 11171 && code % 28 !== 0;
-  const [withB, withoutB] = pair.split("/");
-  return word + (batchim ? withB : withoutB);
-}
-
-/** 최애 장르 → 시대 · 인물 · 장면 */
-const PAST_LIVES: Record<string, { era: string; role: string; scene: string }> = {
-  한식: { era: "조선 한양", role: "수라간 최고 상궁", scene: "임금님 수라상에 오를 국 한 숟갈까지 직접 간을 보며 궁궐 부엌을 호령했을 거예요" },
-  고깃집: { era: "조선 저잣거리", role: "숯불 너비아니 명인", scene: "석쇠 위 고기가 익는 소리만 듣고도 뒤집을 때를 알아 장꾼들 사이에서 이름을 날렸을 거예요" },
-  "해산물·회": { era: "조선 마포나루", role: "포구의 생선 감별사", scene: "배가 닿기 무섭게 아가미 빛깔 하나로 그날 가장 싱싱한 놈을 골라냈을 거예요" },
-  중식: { era: "개화기 제물포", role: "청관 거리 요릿집의 단골 식객", scene: "웍 달구는 불 냄새를 따라 골목 끝 요릿집 문턱이 닳도록 드나들었을 거예요" },
-  일식: { era: "조선 동래 왜관", role: "바다 건너 맛을 알아본 미식 상인", scene: "낯선 손님들이 내놓은 한 점 생선 앞에서 누구보다 먼저 젓가락을 들었을 거예요" },
-  양식: { era: "개화기 정동", role: "호텔 양식당의 첫 번째 손님", scene: "처음 보는 나이프와 포크 앞에서도 망설임 없이 스테이크를 썰어 냈을 거예요" },
-  치킨: { era: "조선 장터", role: "통닭 굽는 냄새를 쫓던 장돌뱅이", scene: "닷새마다 서는 장을 돌며 가장 바삭하게 구운 닭집을 귀신같이 찾아냈을 거예요" },
-  햄버거: { era: "개화기 제물포", role: "서양 빵을 처음 맛본 신문물 탐험가", scene: "배에서 내린 낯선 빵 사이에 고기를 끼워 먹어 보고는 동네방네 소문을 냈을 거예요" },
-  피자: { era: "개화기 제물포", role: "서양 빵을 처음 맛본 신문물 탐험가", scene: "치즈라는 낯선 것이 늘어나는 모습에 홀려 그날로 단골이 되었을 거예요" },
-  카페: { era: "개화기 경성", role: "다방 거리의 단골 문인", scene: "커피 한 잔을 앞에 두고 해가 질 때까지 원고지를 채우며 다방을 사랑방 삼았을 거예요" },
-  분식: { era: "전통 오일장", role: "장터 좌판의 큰손 단골", scene: "떡 굽는 좌판과 국밥 솥 사이를 누비며 장날마다 주머니를 탈탈 털었을 거예요" },
-  술집: { era: "고려 개경", role: "벽란도 주막의 이름난 주객", scene: "세상 각지의 상인들과 잔을 기울이며 안주 하나로도 밤새 이야기꽃을 피웠을 거예요" },
-  [GLOBAL_CATEGORY]: { era: "고려 벽란도", role: "향신료를 흥정하던 무역 미식가", scene: "먼 나라 상인들이 싣고 온 향신료 냄새만으로도 어느 땅에서 왔는지 맞혔을 거예요" },
-};
-const PAST_LIFE_DEFAULT = { era: "조선 팔도", role: "주막을 떠도는 미식 나그네", scene: "고개 하나 넘을 때마다 그 고을에서 가장 맛있는 집을 먼저 찾아 들어갔을 거예요" };
-
-/** 실제 기록으로 쓰는 2~3문단 줄글 (데이터가 적어도 자연스럽게 이어지게) */
-function pastLife({
-  personaName,
-  who,
-  a,
-  topCategory,
-  topRegion,
-  spotlight,
-}: {
-  who: string;
-  /** 입맛 MBTI 이름 (키워드 칩) */
-  personaName: string;
-  a: TasteAnalysis;
-  topCategory: string | null;
-  topRegion: readonly [string, number] | null;
-  spotlight: ReturnType<typeof buildReport>["spotlight"];
-}) {
-  const life = (topCategory && PAST_LIVES[topCategory]) || PAST_LIFE_DEFAULT;
-
-  // 1문단: 시대 · 인물 · 최애 장르
-  const p1 =
-    `${josa(who, "이/가")} ${life.era}에 태어났다면, 아마 ${josa(life.role, "이/가")} 되었을 거예요. ${life.scene}.` +
-    (topCategory && a.categories[0]
-      ? ` 지금도 남긴 기록의 ${pct(a.categories[0][1], a.total)}%가 ${topCategory}이니, 그 시절에도 다르지 않았겠지요.`
-      : "");
-
-  // 2문단: 입맛 온도(평균 별점) · 주 무대(동네) · 다닌 집 수
-  const avg = a.average;
-  const temper =
-    avg === null
-      ? "아직 입맛을 다 드러내지 않은 신비로운 손님이라, 주막 주인들은 늘 반응을 살피느라 바빴을 거예요."
-      : avg >= 3.8
-        ? `평균 별점 ${avg.toFixed(2)}점의 후한 인심 덕분에 가는 곳마다 상다리가 휘어지게 대접받았을 거예요.`
-        : avg < 3.2
-          ? `평균 별점 ${avg.toFixed(2)}점의 깐깐한 혀로 유명해서, 온다는 소문만 돌아도 주인들이 국 간부터 다시 봤을 거예요.`
-          : `평균 별점 ${avg.toFixed(2)}점, 맛있으면 맛있다 아니면 아니다 말하는 공정한 입맛으로 장터의 신뢰를 한 몸에 받았을 거예요.`;
-  const stage = topRegion
-    ? ` 주 무대는 단연 ${topRegion[0]} 일대, 그곳 골목을 손바닥 보듯 꿰며 ${a.placeCount}곳의 집 문턱을 넘나들었다고 전해져요.`
-    : ` 발길 닿는 고을마다 들러 ${a.placeCount}곳의 집 문턱을 넘나들었다고 전해져요.`;
-  const p2 = temper + stage;
-
-  // 3문단: 5.0점 대표 기록 → 문집에 남은 한 줄
-  const p3 =
-    spotlight && spotlight.rating === 5
-      ? `훗날 ${who}의 문집에는 ${josa(spotlight.name, "을/를")} 두고 남긴 극찬이 실려${
-          spotlight.note ? ` "${spotlight.note.length > 40 ? `${spotlight.note.slice(0, 40)}…` : spotlight.note}"라는 한 줄이` : ""
-        } 오늘까지 전해 내려온다죠. 그렇게 쌓인 ${a.total}개의 기록은 한 권의 맛 기행록이 되었을 거예요.`
-      : `아직 만점을 내준 집은 없지만, 언젠가 문집에 남길 단 하나의 집을 찾아 오늘도 길을 나섰을 거예요. 지금까지 쌓은 ${a.total}개의 기록이 그 여정의 첫 장이고요.`;
-
-  const keywords = [
-    `#${life.era}`,
-    `#${personaName}`,
-    ...(topCategory ? [`#${topCategory}`] : []),
-    ...(avg !== null ? [`#평균 ${avg.toFixed(1)}점`] : []),
-    `#${a.total}개의 기록`,
-  ];
-  return { era: life.era, role: life.role, paragraphs: [p1, p2, p3], keywords };
-}
-
 /**
  * [더보기] "{닉네임}님의 입맛 리포트" — 세로 풀페이지 스냅 (챕터 6개, 마이페이지 위에 덮는 뷰).
  * 늘 지금까지의 기록으로 새로 계산(기간 한정 아님). 박스·테두리·그림자 없이 그라데이션 + 장식 + 사진 + 큰 숫자.
@@ -268,8 +182,8 @@ export default function TasteDetail({
   const topRegion = a.regions[0] ?? null;
   const weekdayMax = Math.max(...r.weekday);
   const era = useMemo(
-    () => pastLife({ personaName: mbti.name, who, a, topCategory, topRegion, spotlight: r.spotlight }),
-    [mbti.name, who, a, topCategory, topRegion, r.spotlight],
+    () => pastLife({ who, seed: nickname || "guest", a, spotlight: r.spotlight }),
+    [who, nickname, a, r.spotlight],
   );
 
   return (
@@ -476,9 +390,9 @@ export default function TasteDetail({
         <Chapter bg="from-amber-100 via-orange-50 to-rose-100">
           <Deco items={[{ k: "star", top: "10%", right: "26%", size: 12 }, { k: "dot", top: "30%", right: "5%" }, { k: "spoon", bottom: "27%", left: "4%", size: 16 }, { k: "spark", bottom: "33%", right: "7%", size: 16 }]} />
           <Top>
-            <Eyebrow>과거 시대에 태어났다면</Eyebrow>
-            <h2 className="mt-1.5 break-keep font-serif text-[30px] font-black leading-[1.15] tracking-tight text-gray-900">
-              <span className="block text-lg font-bold text-orange-600/90">{era.era}의</span>
+            <Eyebrow>{who}의 지난 생</Eyebrow>
+            <h2 className="mt-1.5 break-keep pr-12 font-serif text-[26px] font-black leading-[1.2] tracking-tight text-gray-900">
+              <span className="block text-base font-bold text-orange-600/90">{era.era}에 태어났다면</span>
               {era.role}
             </h2>
             {/* 인장 (장식) */}
@@ -490,12 +404,17 @@ export default function TasteDetail({
             </span>
           </Top>
 
-          <Middle className="flex-col justify-center gap-4">
+          {/* 보통 화면에선 한 화면에 들어오고, 아주 작은 화면에서만 이 영역 안에서 스크롤 */}
+          <Middle className="flex-col justify-center gap-3 overflow-y-auto [scrollbar-width:none]">
             {era.paragraphs.map((p, i) => (
               <p
                 key={i}
-                className={`break-keep leading-relaxed text-gray-800 ${
-                  i === 0 ? "text-[16px] first-letter:float-left first-letter:mr-1.5 first-letter:font-serif first-letter:text-[42px] first-letter:font-black first-letter:leading-[0.9] first-letter:text-orange-500" : "text-[15px]"
+                className={`break-keep text-[14px] leading-[1.7] text-gray-800 ${
+                  i === 0
+                    ? "first-letter:float-left first-letter:mr-1.5 first-letter:font-serif first-letter:text-[38px] first-letter:font-black first-letter:leading-[0.95] first-letter:text-orange-500"
+                    : i === era.paragraphs.length - 1
+                      ? "text-gray-700"
+                      : ""
                 }`}
               >
                 {p}
@@ -505,7 +424,7 @@ export default function TasteDetail({
 
           <Bottom>
             <div className="flex flex-wrap gap-1.5">
-              {era.keywords.map((k) => (
+              {[era.keywords[0], `#${mbti.name}`, ...era.keywords.slice(1, 4)].map((k) => (
                 <span key={k} className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-gray-700">
                   {k}
                 </span>
