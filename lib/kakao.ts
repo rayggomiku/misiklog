@@ -92,6 +92,20 @@ export interface KakaoMaps {
           status: string,
         ) => void,
       ): void;
+      /** 주소 문자열 → 좌표 (장소 직접 등록 시 붙여넣은 주소로 핀 이동). x = 경도, y = 위도 문자열 */
+      addressSearch(
+        query: string,
+        callback: (
+          data: {
+            x: string;
+            y: string;
+            address_name: string;
+            address: { address_name: string } | null;
+            road_address: { address_name: string } | null;
+          }[],
+          status: string,
+        ) => void,
+      ): void;
     };
     Status: { OK: string };
     SortBy: { DISTANCE: string };
@@ -142,6 +156,49 @@ export function coordToAddress(
       });
     } catch {
       finish(empty);
+    }
+  });
+}
+
+/** 주소로 찾은 위치 + 정식 지번·도로명 주소 (못 찾은 칸은 null) */
+export type AddressCoord = { lat: number; lng: number; address: string | null; roadAddress: string | null };
+
+/**
+ * 주소 문자열 → 좌표 (첫 번째 결과). 실패·시간 초과·결과 없음이면 null (절대 reject 하지 않음).
+ */
+export function addressToCoord(
+  maps: KakaoMaps | null | undefined,
+  query: string,
+  timeoutMs = 3000,
+): Promise<AddressCoord | null> {
+  const services = maps?.services;
+  const q = query.trim();
+  if (!services?.Geocoder || !q) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v: AddressCoord | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      new services.Geocoder().addressSearch(q, (data, status) => {
+        if (status !== services.Status.OK || !data?.length) return finish(null);
+        const first = data[0];
+        const lat = Number(first.y);
+        const lng = Number(first.x);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return finish(null);
+        finish({
+          lat,
+          lng,
+          address: first.address?.address_name?.trim() || null,
+          roadAddress: first.road_address?.address_name?.trim() || null,
+        });
+      });
+    } catch {
+      finish(null);
     }
   });
 }

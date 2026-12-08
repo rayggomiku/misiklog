@@ -24,16 +24,16 @@ import {
 } from "@/lib/mapPin";
 import { fetchBoxScores, fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeScores";
 import {
+  addressToCoord,
   coordToAddress,
   loadKakaoMaps,
-  type CoordAddress,
   type KakaoCustomOverlay,
   type KakaoMap,
   type KakaoMaps,
 } from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
-import AddPlacePanel, { type AddPanelMode, type NewPlaceInput } from "@/components/AddPlacePanel";
+import AddPlacePanel, { type AddPanelMode, type NewPlaceInput, type PinAddressFill } from "@/components/AddPlacePanel";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import RatingBadge from "@/components/RatingBadge";
 import { compareRating, type RatingStats } from "@/lib/ratingTier";
@@ -141,41 +141,47 @@ export default function MapView() {
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
   /** 장소 직접 등록 모드 (null 이면 꺼짐, 문자열은 미리 채울 상호명) */
   const [addingName, setAddingName] = useState<string | null>(null);
-  /** 등록 모드에서 가운데 핀이 있는 동네 (예: "성동구 성수동2가") — 영업시간 확인 검색어용 */
-  const [pinRegion, setPinRegion] = useState<string | null>(null);
-  /** 등록 모드에서 가운데 핀 좌표의 지번·도로명 주소 (undefined = 조회 중) — 주소 칸 자동 입력용 */
-  const [pinAddress, setPinAddress] = useState<CoordAddress | undefined>(undefined);
+  /** 등록 모드에서 핀 위치로 찾은 주소 → 주소 칸 채우기 (처음 열 땐 null = 빈칸) */
+  const [pinFill, setPinFill] = useState<PinAddressFill | null>(null);
   /** 늦게 도착한 이전 핀 위치의 주소 응답은 버리기 위한 순번 */
   const pinAddressSeqRef = useRef(0);
+  /** 등록 모드에서 사용자가 지도를 직접 끌었는지 (주소 검색으로 옮긴 건 제외) → idle 때 주소 채우기 */
+  const pinMovedRef = useRef(false);
   const addingRef = useRef(false);
   /** 등록 패널 높이 단계 (최소 = 지도를 거의 전부 보며 핀 맞추기) */
   const [addPanelMode, setAddPanelMode] = useState<AddPanelMode>("expanded");
 
-  /** 가운데 핀 좌표 → 동네 이름 (법정동 우선) + 지번·도로명 주소. 등록 모드일 때만 */
-  const updatePinRegion = useCallback(() => {
+  /** 가운데 핀 좌표 → 주소(도로명, 없으면 지번)를 찾아 등록 패널 주소 칸에. 등록 모드일 때만 */
+  const fillAddressFromPin = useCallback(() => {
     const map = mapRef.current;
-    const services = kakaoRef.current?.services;
-    if (!addingRef.current || !map || !services?.Geocoder) return;
+    if (!addingRef.current || !map) return;
     const c = map.getCenter();
-    new services.Geocoder().coord2RegionCode(c.getLng(), c.getLat(), (data, status) => {
-      if (!addingRef.current) return;
-      if (status !== services.Status.OK || !data?.length) return setPinRegion(null);
-      const r = data.find((d) => d.region_type === "B") ?? data[0];
-      setPinRegion([r.region_2depth_name, r.region_3depth_name].filter(Boolean).join(" ") || null);
-    });
     const seq = ++pinAddressSeqRef.current;
-    setPinAddress(undefined);
-    coordToAddress(kakaoRef.current, c.getLat(), c.getLng()).then((result) => {
+    setPinFill({ seq, loading: true, text: null });
+    coordToAddress(kakaoRef.current, c.getLat(), c.getLng()).then((r) => {
       if (!addingRef.current || seq !== pinAddressSeqRef.current) return;
-      setPinAddress(result);
+      setPinFill({ seq, loading: false, text: r.roadAddress ?? r.address });
     });
   }, []);
 
-  // 등록 모드를 켤 때 지금 핀 위치로 한 번 (이후엔 지도 이동이 멈출 때마다 idle 에서)
+  /** 입력·붙여넣은 주소 → 지도 중심(= 등록 핀) 이동. 이때는 주소 칸을 다시 채우지 않는다 */
+  const locateAddress = useCallback(async (query: string) => {
+    const kakao = kakaoRef.current;
+    const found = await addressToCoord(kakao, query);
+    const map = mapRef.current;
+    if (!found || !kakao || !map || !addingRef.current) return false;
+    pinAddressSeqRef.current++; // 진행 중이던 핀 위치 주소 조회는 버림
+    pinMovedRef.current = false;
+    setPinFill(null);
+    if (map.getLevel() > 3) map.setLevel(3);
+    map.setCenter(new kakao.LatLng(found.lat, found.lng));
+    return true;
+  }, []);
+
   useEffect(() => {
     addingRef.current = addingName !== null;
-    updatePinRegion();
-  }, [addingName, updatePinRegion]);
+    pinMovedRef.current = false;
+  }, [addingName]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -398,6 +404,8 @@ export default function MapView() {
     }
     setSelected(null);
     setAddPanelMode("expanded"); // 등록 패널은 펼친 상태로 시작 (지도를 끌면 최소로 내려감)
+    pinAddressSeqRef.current++;
+    setPinFill(null); // 주소 칸은 빈칸으로 시작 (핀을 옮기면 채움)
     setAddingName(initialName);
   }, []);
 
@@ -417,13 +425,15 @@ export default function MapView() {
       const lat = center.getLat();
       const lng = center.getLng();
 
-      // 주소 두 칸이 모두 비어 있으면 등록 직전에 핀 좌표로 한 번 더 조회 (실패해도 좌표만으로 등록)
-      let address = input.address;
-      let roadAddress = input.roadAddress;
-      if (!address && !roadAddress) {
-        const found = await coordToAddress(kakaoRef.current, lat, lng);
-        address = found.address ?? "";
-        roadAddress = found.roadAddress ?? "";
+      // 주소 한 칸 → 지번(address) · 도로명(road_address): 지금 핀 좌표로 두 주소를 다시 찾고,
+      // 입력한 글이 그 둘과 다르면 형태(…로/길 + 번호 = 도로명)에 맞는 칸을 입력한 글로 (실패해도 좌표만으로 등록)
+      const found = await coordToAddress(kakaoRef.current, lat, lng);
+      let address = found.address ?? "";
+      let roadAddress = found.roadAddress ?? "";
+      const typed = input.address.trim();
+      if (typed && typed !== address && typed !== roadAddress) {
+        if (/[가-힣A-Za-z0-9](로|길)\s*\d/.test(typed)) roadAddress = typed;
+        else address = typed;
       }
 
       // 같은 이름의 매장이 이미 근처(약 50m)에 있으면 새로 만들지 않고 그 매장을 연다
@@ -630,12 +640,19 @@ export default function MapView() {
         kakao.event.addListener(map, "idle", () => {
           if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
           idleTimerRef.current = setTimeout(refresh, 300);
-          updatePinRegion(); // 장소 직접 등록 중이면 핀 위치 동네 갱신
+          // 장소 직접 등록 중 사용자가 지도를 끌어 핀을 옮겼으면 그 위치 주소로 주소 칸 채우기
+          if (addingRef.current && pinMovedRef.current) {
+            pinMovedRef.current = false;
+            fillAddressFromPin();
+          }
         });
         // 지도를 누르면 시트만 닫는다 (검색으로 고정한 매장은 미니 바로 남는다)
         // 장소 직접 등록 중 지도를 끌기 시작하면 패널을 끝까지 내려 지도·핀이 보이게
         kakao.event.addListener(map, "dragstart", () => {
-          if (addingRef.current) setAddPanelMode("min");
+          if (addingRef.current) {
+            pinMovedRef.current = true;
+            setAddPanelMode("min");
+          }
         });
         kakao.event.addListener(map, "click", () => {
           setSelected(null);
@@ -662,7 +679,7 @@ export default function MapView() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast(null);
     };
-  }, [refresh, locate, loadBookmarks, applyUrlParams, updatePinRegion]);
+  }, [refresh, locate, loadBookmarks, applyUrlParams, fillAddressFromPin]);
 
   // 2) 핀 그리기 (선택한 매장은 목록에 없어도 항상 표시)
   useEffect(() => {
@@ -1185,8 +1202,9 @@ export default function MapView() {
       {adding && (
         <AddPlacePanel
           initialName={addingName}
-          pinRegion={pinRegion}
-          pinAddress={pinAddress}
+          pinFill={pinFill}
+          onUsePin={fillAddressFromPin}
+          onLocateAddress={locateAddress}
           mode={addPanelMode}
           onModeChange={setAddPanelMode}
           onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />

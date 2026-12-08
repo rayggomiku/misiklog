@@ -1,21 +1,21 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { Camera, ExternalLink, Search, X } from "lucide-react";
+import { Camera, Crosshair, ExternalLink, Search, X } from "lucide-react";
 import { CATEGORIES, type Category } from "@/lib/categories";
 import { compressImage } from "@/lib/imageCompress";
-import { HOURS_MAX, hoursSearchQuery, hoursSearchUrl } from "@/components/place/BusinessHours";
-import type { CoordAddress } from "@/lib/kakao";
+import { HOURS_MAX } from "@/components/place/BusinessHours";
 
 const ADDRESS_MAX = 200;
+
+/** 주소 확인용 검색 (새 탭): 입력한 상호명만 그대로 검색어로 */
+const nameSearchUrl = (name: string) => `https://search.naver.com/search.naver?query=${encodeURIComponent(name)}`;
 
 export type NewPlaceInput = {
   name: string;
   category: Category;
-  /** 지번주소 (핀 위치로 자동 입력 · 수정 가능, 비우면 "") */
+  /** 주소 칸 한 줄 (핀 위치로 채우거나 붙여넣기, 비우면 ""). 지번·도로명 나누기는 MapView 가 저장 직전에 */
   address: string;
-  /** 도로명주소 (핀 위치로 자동 입력 · 수정 가능, 비우면 "") */
-  roadAddress: string;
   /** 매장 대표 사진 (선택, 이미 압축된 JPEG) */
   photo: Blob | null;
   /** 영업시간 (선택, 앞뒤 공백 제거 · 비우면 null) */
@@ -24,14 +24,24 @@ export type NewPlaceInput = {
 
 /** 패널 높이 단계: 최소(제목 줄만 — 지도 거의 전체) · 축소(상호명·카테고리·등록 버튼) · 펼침(모든 입력 항목) */
 export type AddPanelMode = "min" | "compact" | "expanded";
+
+/** 핀 위치로 찾은 주소를 주소 칸에 넣으라는 신호 (seq 가 바뀔 때만 반영). text = 도로명, 없으면 지번 */
+export type PinAddressFill = { seq: number; loading: boolean; text: string | null };
+
+/** 입력을 멈춘 뒤 이만큼(ms) 지나면 주소로 핀 이동 (붙여넣기는 바로) */
+const LOCATE_DEBOUNCE_MS = 700;
+/** 이 글자 수보다 짧은 주소는 찾지 않는다 */
+const LOCATE_MIN_LENGTH = 4;
 const MODES: AddPanelMode[] = ["min", "compact", "expanded"];
 
 type Props = {
   initialName: string;
-  /** 가운데 핀이 있는 동네 (예: "성동구 성수동2가", 모르면 null) — 영업시간 확인 검색어용 */
-  pinRegion?: string | null;
-  /** 가운데 핀 좌표의 지번·도로명 주소 (undefined = 조회 중, 못 찾은 칸은 null) — 주소 칸 자동 입력 */
-  pinAddress?: CoordAddress;
+  /** 사용자가 핀을 옮겼거나 [현재 핀 위치 적용]을 눌렀을 때 찾은 주소 (처음 열 때는 null — 빈칸으로 시작) */
+  pinFill: PinAddressFill | null;
+  /** [현재 핀 위치 적용]: 지금 핀 좌표로 주소 찾기 → pinFill 로 돌아온다 */
+  onUsePin: () => void;
+  /** 입력·붙여넣은 주소로 지도 중심(= 등록 핀) 이동. 찾으면 true */
+  onLocateAddress: (query: string) => Promise<boolean>;
   /** 높이 단계 — MapView 가 관리 (처음엔 펼침, 지도를 끌면 최소) */
   mode: AddPanelMode;
   onModeChange: (mode: AddPanelMode) => void;
@@ -56,8 +66,9 @@ const TAP_SLOP = 5;
  */
 export default function AddPlacePanel({
   initialName,
-  pinRegion = null,
-  pinAddress,
+  pinFill,
+  onUsePin,
+  onLocateAddress,
   mode,
   onModeChange,
   onCancel,
@@ -65,18 +76,72 @@ export default function AddPlacePanel({
 }: Props) {
   const [name, setName] = useState(initialName);
   const [category, setCategory] = useState<Category | null>(null);
-  // 주소: 직접 고치기 전(null)엔 핀 위치 주소를 그대로 따라가고, 고친 칸은 핀을 옮겨도 유지
-  const [addressEdit, setAddressEdit] = useState<string | null>(null);
-  const [roadEdit, setRoadEdit] = useState<string | null>(null);
-  const address = addressEdit ?? pinAddress?.address ?? "";
-  const roadAddress = roadEdit ?? pinAddress?.roadAddress ?? "";
-  const addressLoading = pinAddress === undefined;
+  // 주소 한 칸: 빈칸으로 시작 → 핀을 옮기면 그 위치 주소로 채움 / 입력·붙여넣으면 그 주소로 핀 이동
+  const [address, setAddress] = useState("");
+  /** 주소 → 핀 이동 상태 (locating 찾는 중 · moved 옮김 · notfound 못 찾음) */
+  const [locate, setLocate] = useState<"idle" | "locating" | "moved" | "notfound">("idle");
+  const addressRef = useRef("");
+  const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addressLoading = pinFill?.loading === true;
+  const pinNotFound = pinFill !== null && !pinFill.loading && !pinFill.text;
+
+  // 핀 위치 주소가 새로 도착하면(seq 변경) 주소 칸을 덮어쓴다 — 렌더 중 상태 맞추기
+  const fillKey = pinFill ? `${pinFill.seq}:${pinFill.loading}` : "";
+  const [seenFillKey, setSeenFillKey] = useState(fillKey);
+  if (fillKey !== seenFillKey) {
+    setSeenFillKey(fillKey);
+    if (pinFill && !pinFill.loading && pinFill.text) {
+      setAddress(pinFill.text);
+      setLocate("idle");
+    }
+  }
+  useEffect(() => {
+    addressRef.current = address;
+  }, [address]);
+  useEffect(
+    () => () => {
+      if (locateTimerRef.current) clearTimeout(locateTimerRef.current);
+    },
+    [],
+  );
+
+  /** 주소 → 핀 이동 (그사이 칸 내용이 바뀌었으면 결과 무시) */
+  async function locateAddress(query: string) {
+    const q = query.trim();
+    if (q.length < LOCATE_MIN_LENGTH || q !== addressRef.current.trim()) return;
+    setLocate("locating");
+    const ok = await onLocateAddress(q);
+    if (q !== addressRef.current.trim()) return;
+    setLocate(ok ? "moved" : "notfound");
+  }
+
+  function onAddressChange(value: string, pasted: boolean) {
+    setAddress(value);
+    addressRef.current = value;
+    setLocate("idle");
+    if (locateTimerRef.current) clearTimeout(locateTimerRef.current);
+    if (value.trim().length < LOCATE_MIN_LENGTH) return;
+    locateTimerRef.current = setTimeout(() => locateAddress(value), pasted ? 0 : LOCATE_DEBOUNCE_MS);
+  }
   const [hours, setHours] = useState("");
   const [photo, setPhoto] = useState<{ blob: Blob; previewUrl: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 검색 버튼을 상호명 없이 눌렀을 때 잠깐 보이는 안내 */
+  const [nameHint, setNameHint] = useState(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => {
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+  }, []);
+
+  function showNameHint() {
+    setNameHint(true);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => setNameHint(false), 2200);
+  }
 
   // ── 높이 조절 (축소 ↔ 확장) ──
   /** 끄는 중인 높이(px). null 이면 스냅 상태 높이 사용 */
@@ -168,14 +233,7 @@ export default function AddPlacePanel({
   }
 
   const trimmed = name.trim();
-  // 영업시간 확인 검색어 재료: 주소를 입력했으면 그 주소의 동네, 아니면 가운데 핀 위치 동네
   const trimmedAddress = address.trim();
-  const trimmedRoad = roadAddress.trim();
-  const searchTarget = {
-    name: trimmed,
-    address: trimmedAddress || (trimmedRoad ? null : pinRegion),
-    road_address: trimmedRoad || null,
-  };
   const canSubmit = trimmed.length > 0 && category !== null && !saving && !photoBusy;
 
   async function onPickPhoto(file: File | undefined) {
@@ -207,7 +265,6 @@ export default function AddPlacePanel({
       name: trimmed,
       category: category!,
       address: trimmedAddress,
-      roadAddress: trimmedRoad,
       photo: photo?.blob ?? null,
       businessHours: hours.trim() || null,
     });
@@ -290,32 +347,43 @@ export default function AddPlacePanel({
             </div>
           </div>
 
-          {/* 주소: 핀 위치로 자동 입력, 직접 고칠 수 있음 (비어 있어도 좌표만으로 등록 가능) */}
-          <div className="mt-3 flex items-center justify-between">
-            <p className="text-sm font-semibold text-gray-800">
-              주소{" "}
-              <span className="font-normal text-gray-400">
-                {addressLoading ? "· 핀 위치 주소 찾는 중…" : "· 핀 위치로 자동 입력"}
-              </span>
-            </p>
-            {(addressEdit !== null || roadEdit !== null) && (
+          {/* 주소 한 칸: 핀을 옮기면 그 위치 주소로 채우고, 입력·붙여넣은 주소로는 핀을 옮긴다 (비워 두면 핀 좌표로만 등록) */}
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <label htmlFor="add-place-address" className="min-w-0 text-sm font-semibold text-gray-800">
+              주소 <span className="font-normal text-gray-400">· 검색이나 핀 위치로 입력</span>
+            </label>
+            {/* 주소 확인용 검색 (새 탭): 상호명만 */}
+            {trimmed ? (
+              <a
+                href={nameSearchUrl(trimmed)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`네이버에서 검색: ${trimmed}`}
+                className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 text-xs font-medium text-gray-700 active:bg-gray-100"
+              >
+                <Search size={12} className="text-gray-500" />
+                네이버에서 검색
+                <ExternalLink size={11} className="text-gray-400" />
+              </a>
+            ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setAddressEdit(null);
-                  setRoadEdit(null);
-                }}
-                className="h-8 shrink-0 rounded-full px-2 text-xs font-medium text-orange-600 active:bg-orange-50"
+                onClick={showNameHint}
+                className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100"
               >
-                핀 주소로 되돌리기
+                <Search size={12} />
+                네이버에서 검색
+                <ExternalLink size={11} />
               </button>
             )}
           </div>
-          {!addressLoading && !pinAddress?.address && !pinAddress?.roadAddress && addressEdit === null && roadEdit === null && (
-            <p className="mt-0.5 text-xs text-gray-500">이 위치의 주소를 찾지 못했어요. 비워 두어도 핀 위치로 등록돼요.</p>
+          {nameHint && !trimmed && (
+            <p role="status" className="mt-1 text-xs font-medium text-orange-600">
+              먼저 상호명을 입력해 주세요
+            </p>
           )}
 
-          {/* 대표 사진(선택) + 도로명주소 / 지번주소 */}
+          {/* 대표 사진(선택) + 주소 한 칸 */}
           <div className="mt-2 flex gap-2">
             <input
               ref={fileInputRef}
@@ -350,45 +418,44 @@ export default function AddPlacePanel({
               </button>
             )}
             <input
-              value={roadAddress}
-              onChange={(e) => setRoadEdit(e.target.value)}
+              id="add-place-address"
+              value={address}
+              onChange={(e) =>
+                onAddressChange(e.target.value, (e.nativeEvent as InputEvent).inputType === "insertFromPaste")
+              }
               maxLength={ADDRESS_MAX}
-              aria-label="도로명주소"
-              placeholder={addressLoading && roadEdit === null ? "주소 찾는 중…" : "도로명주소 (선택)"}
+              placeholder={addressLoading ? "핀 위치 주소 찾는 중…" : "지도로 핀을 맞추거나 주소를 붙여넣어 주세요"}
               className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
             />
           </div>
-          <input
-            value={address}
-            onChange={(e) => setAddressEdit(e.target.value)}
-            maxLength={ADDRESS_MAX}
-            aria-label="지번주소"
-            placeholder={addressLoading && addressEdit === null ? "주소 찾는 중…" : "지번주소 (선택)"}
-            className="mt-2 h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
-          />
+          <div className="mt-1 flex min-h-8 items-center justify-between gap-2">
+            <p role="status" className="min-w-0 text-xs text-gray-500">
+              {locate === "locating"
+                ? "주소 위치로 핀을 옮기는 중…"
+                : locate === "moved"
+                  ? "입력한 주소 위치로 핀을 옮겼어요"
+                  : locate === "notfound"
+                    ? "주소 위치를 찾지 못했어요. 지도로 핀을 맞춰 주세요."
+                    : addressLoading
+                      ? "핀 위치 주소를 찾는 중…"
+                      : pinNotFound
+                        ? "이 위치의 주소를 찾지 못했어요. 비워 두어도 핀 위치로 등록돼요."
+                        : ""}
+            </p>
+            <button
+              type="button"
+              onClick={onUsePin}
+              className="flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium text-orange-600 active:bg-orange-50"
+            >
+              <Crosshair size={13} />
+              현재 핀 위치 적용
+            </button>
+          </div>
 
           {/* 영업시간(선택) */}
-          <label htmlFor="add-place-hours" className="mt-3 block text-sm font-semibold text-gray-800">
+          <label htmlFor="add-place-hours" className="mt-2 block text-sm font-semibold text-gray-800">
             영업시간 <span className="font-normal text-gray-400">(선택)</span>
           </label>
-          <p className="mt-0.5 text-xs text-gray-500">매장 안내문이나 검색 결과에서 영업시간을 확인한 뒤 입력해 주세요.</p>
-          {/* 확인용 검색 (새 탭): "{상호명} {동네} 영업시간" — 동네는 입력한 주소, 없으면 가운데 핀 위치 */}
-          <a
-            href={trimmed ? hoursSearchUrl(searchTarget) : undefined}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-disabled={!trimmed}
-            className={`mt-2 flex h-11 w-full items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3.5 ${
-              trimmed ? "active:bg-gray-100" : "pointer-events-none opacity-50"
-            }`}
-          >
-            <Search size={15} className="shrink-0 text-gray-500" />
-            <span className="shrink-0 text-sm font-semibold text-gray-800">검색해서 영업시간 확인</span>
-            <span className="min-w-0 flex-1 truncate text-right text-xs text-gray-400">
-              {trimmed ? hoursSearchQuery(searchTarget) : "상호명을 먼저 입력해 주세요"}
-            </span>
-            <ExternalLink size={13} className="shrink-0 text-gray-400" />
-          </a>
           <textarea
             id="add-place-hours"
             value={hours}
