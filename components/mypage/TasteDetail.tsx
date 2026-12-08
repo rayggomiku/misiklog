@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, MapPin, Sparkles, Star, Utensils, X } from "lucide-react";
+import { ChevronDown, ChevronUp, MapPin, Share2, Sparkles, Star, Utensils, X } from "lucide-react";
 import { GLOBAL_CATEGORY } from "@/lib/categories";
 import { pct, type TasteAnalysis, type tasteMbti } from "@/lib/tasteAnalysis";
 import { formatVisitDate } from "@/lib/visitDate";
@@ -185,6 +185,37 @@ export default function TasteDetail({
     () => pastLife({ who, seed: nickname || "guest", a, spotlight: r.spotlight }),
     [who, nickname, a, r.spotlight],
   );
+
+  // 공유: 모바일은 기본 공유 창(카카오톡·인스타 등), 안 되면 문구 복사 + 토스트
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
+  function showToast(msg: string) {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2200);
+  }
+  async function sharePastLife() {
+    const url = window.location.origin;
+    const title = `${who}의 전생은 ${era.title}`;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, text: era.shareText, url });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return; // 사용자가 공유 창을 닫음
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(`${era.shareText}
+${url}`);
+      showToast("공유 문구가 복사되었어요!");
+    } catch {
+      showToast("복사하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-[60] mx-auto max-w-[430px] bg-white" role="dialog" aria-modal aria-label={`${who}의 입맛 리포트`}>
@@ -390,9 +421,11 @@ export default function TasteDetail({
         <Chapter bg="from-amber-100 via-orange-50 to-rose-100">
           <Deco items={[{ k: "star", top: "10%", right: "26%", size: 12 }, { k: "dot", top: "30%", right: "5%" }, { k: "spoon", bottom: "27%", left: "4%", size: 16 }, { k: "spark", bottom: "33%", right: "7%", size: 16 }]} />
           <Top>
-            <Eyebrow>{who}의 지난 생</Eyebrow>
+            <Eyebrow>{who}의 전생 일대기</Eyebrow>
             <h2 className="mt-1.5 break-keep pr-12 font-serif text-[26px] font-black leading-[1.2] tracking-tight text-gray-900">
-              <span className="block text-base font-bold text-orange-600/90">{era.era}에 태어났다면</span>
+              <span className="block text-base font-bold text-orange-600/90">
+                {era.emoji} {era.era}
+              </span>
               {era.role}
             </h2>
             {/* 인장 (장식) */}
@@ -404,35 +437,46 @@ export default function TasteDetail({
             </span>
           </Top>
 
-          {/* 보통 화면에선 한 화면에 들어오고, 아주 작은 화면에서만 이 영역 안에서 스크롤 */}
-          <Middle className="flex-col justify-center gap-3 overflow-y-auto [scrollbar-width:none]">
-            {era.paragraphs.map((p, i) => (
-              <p
-                key={i}
-                className={`break-keep text-[14px] leading-[1.7] text-gray-800 ${
-                  i === 0
-                    ? "first-letter:float-left first-letter:mr-1.5 first-letter:font-serif first-letter:text-[38px] first-letter:font-black first-letter:leading-[0.95] first-letter:text-orange-500"
-                    : i === era.paragraphs.length - 1
-                      ? "text-gray-700"
-                      : ""
-                }`}
-              >
-                {p}
-              </p>
-            ))}
+          {/* 본문: 이 영역 안에서만 스크롤 (끝에 닿아도 페이지 스냅으로 넘어가지 않게 overscroll-contain) */}
+          <Middle className="min-h-0">
+            <div
+              className="h-full w-full touch-pan-y overflow-y-auto overscroll-contain pb-6 pr-8 pt-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-28px),transparent)] [scrollbar-width:none]"
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-col gap-4">
+                {era.paragraphs.map((p, i) => (
+                  <p
+                    key={i}
+                    className={`break-keep text-[16px] leading-relaxed text-gray-800 ${
+                      i === 0
+                        ? "first-letter:float-left first-letter:mr-1.5 first-letter:font-serif first-letter:text-[44px] first-letter:font-black first-letter:leading-[0.95] first-letter:text-orange-500"
+                        : ""
+                    }`}
+                  >
+                    {p}
+                  </p>
+                ))}
+              </div>
+            </div>
           </Middle>
 
           <Bottom>
             <div className="flex flex-wrap gap-1.5">
-              {[era.keywords[0], `#${mbti.name}`, ...era.keywords.slice(1, 4)].map((k) => (
+              {[...era.keywords, `#${mbti.name}`].map((k) => (
                 <span key={k} className="rounded-full bg-white/70 px-3 py-1 text-xs font-semibold text-gray-700">
                   {k}
                 </span>
               ))}
             </div>
-            <div className="mt-5 flex gap-2">
-              <button type="button" onClick={() => goTo(0)} className="h-12 flex-1 rounded-2xl bg-white/70 text-sm font-semibold text-gray-700 active:bg-white">
-                처음부터
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={sharePastLife}
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white/70 text-sm font-semibold text-gray-700 active:bg-white"
+              >
+                <Share2 size={16} />
+                공유하기
               </button>
               <button type="button" onClick={close} className="h-12 flex-[2] rounded-2xl bg-gray-900 text-[15px] font-semibold text-white active:bg-gray-800">
                 마이페이지로 돌아가기
@@ -441,6 +485,13 @@ export default function TasteDetail({
           </Bottom>
         </Chapter>
       </div>
+
+      {/* 공유 안내 토스트 */}
+      {toast && (
+        <div role="status" className="pointer-events-none absolute inset-x-0 bottom-[calc(6.5rem+env(safe-area-inset-bottom))] z-10 flex justify-center px-6">
+          <p className="rounded-full bg-gray-900/90 px-4 py-2.5 text-sm font-semibold text-white">{toast}</p>
+        </div>
+      )}
 
       {/* ── 고정 UI: N / M · 닫기 · ∧ ∨ ───────────────── */}
       <span className="pointer-events-none absolute left-6 top-[calc(1.1rem+env(safe-area-inset-top))] text-xs font-bold tabular-nums tracking-widest text-gray-500">
