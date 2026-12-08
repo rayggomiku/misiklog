@@ -16,13 +16,17 @@ export type NewPlaceInput = {
   businessHours: string | null;
 };
 
+/** 패널 높이 단계: 최소(제목 줄만 — 지도 거의 전체) · 축소(상호명·카테고리·등록 버튼) · 펼침(모든 입력 항목) */
+export type AddPanelMode = "min" | "compact" | "expanded";
+const MODES: AddPanelMode[] = ["min", "compact", "expanded"];
+
 type Props = {
   initialName: string;
   /** 가운데 핀이 있는 동네 (예: "성동구 성수동2가", 모르면 null) — 영업시간 확인 검색어용 */
   pinRegion?: string | null;
-  /** 펼침(확장) 여부 — MapView 가 관리 (처음엔 펼침, 지도를 끌면 접힘) */
-  expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  /** 높이 단계 — MapView 가 관리 (처음엔 펼침, 지도를 끌면 최소) */
+  mode: AddPanelMode;
+  onModeChange: (mode: AddPanelMode) => void;
   onCancel: () => void;
   /** 저장 실패 시 에러 문구를 돌려준다 */
   onSubmit: (input: NewPlaceInput) => Promise<string | null>;
@@ -37,16 +41,16 @@ const TAP_SLOP = 5;
 
 /**
  * 장소 직접 등록 패널. 지도 가운데 고정 핀(MapView 가 그림)이 등록 위치가 된다.
- * 높이 2단계: 축소(상호명·카테고리·등록 버튼 — 지도를 넓게 보며 핀 맞추기) ↔ 확장(모든 입력 항목, 내부 스크롤).
- * 처음엔 확장. 상단(손잡이·제목)을 위아래로 끌거나 탭해서 전환, 입력 칸에 포커스하면 확장,
- * 지도를 끌기 시작하면 축소(MapView). 등록 버튼 줄은 항상 아래 고정.
+ * 높이 3단계: 최소(제목 줄만 — 지도를 거의 전부 보며 핀 맞추기) ↔ 축소(상호명·카테고리·등록 버튼) ↔ 펼침(모든 입력 항목, 내부 스크롤).
+ * 처음엔 펼침. 상단(손잡이·제목)을 위아래로 끌어 가까운 단계로, 탭하면 펼침 ↔ 최소. 입력 칸에 포커스하면 펼침,
+ * 지도를 끌기 시작하면 최소(MapView). 등록 버튼 줄은 최소가 아닐 때 항상 아래 고정.
  * 패널은 자기 높이만큼만 지도를 덮으므로 그 위 지도는 그대로 끌어서 움직일 수 있다.
  */
 export default function AddPlacePanel({
   initialName,
   pinRegion = null,
-  expanded,
-  onExpandedChange,
+  mode,
+  onModeChange,
   onCancel,
   onSubmit,
 }: Props) {
@@ -63,7 +67,8 @@ export default function AddPlacePanel({
   // ── 높이 조절 (축소 ↔ 확장) ──
   /** 끄는 중인 높이(px). null 이면 스냅 상태 높이 사용 */
   const [dragHeight, setDragHeight] = useState<number | null>(null);
-  const [heights, setHeights] = useState<{ compact: number; expanded: number } | null>(null);
+  const [heights, setHeights] = useState<Record<AddPanelMode, number> | null>(null);
+  const expanded = mode === "expanded";
   const sectionRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -72,7 +77,7 @@ export default function AddPlacePanel({
   const footerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startY: number; startHeight: number; moved: boolean } | null>(null);
 
-  // 축소 높이 = 손잡이 + (제목·상호명·카테고리) + 버튼 줄 / 확장 높이 = 전체 내용 (지도 영역 72% 이내)
+  // 최소 = 손잡이·제목 줄 / 축소 = + 상호명·카테고리 + 버튼 줄 / 펼침 = 전체 내용 (지도 영역 72% 이내)
   useLayoutEffect(() => {
     const section = sectionRef.current;
     const parent = section?.parentElement;
@@ -84,7 +89,9 @@ export default function AddPlacePanel({
       const full = handle + (contentRef.current?.offsetHeight ?? 0) + footer;
       const expandedHeight = Math.max(compact, Math.min(full, Math.round(parent.clientHeight * EXPANDED_RATIO)));
       setHeights((prev) =>
-        prev && prev.compact === compact && prev.expanded === expandedHeight ? prev : { compact, expanded: expandedHeight },
+        prev && prev.min === handle && prev.compact === compact && prev.expanded === expandedHeight
+          ? prev
+          : { min: handle, compact, expanded: expandedHeight },
       );
     };
     measure();
@@ -95,12 +102,9 @@ export default function AddPlacePanel({
     return () => observer.disconnect();
   }, []);
 
-  const snapHeight = heights ? (expanded ? heights.expanded : heights.compact) : undefined;
+  const snapHeight = heights?.[mode];
   const panelHeight = dragHeight ?? snapHeight;
-
-  function changeExpanded(next: boolean) {
-    onExpandedChange(next);
-  }
+  const clampHeight = (h: number) => (heights ? Math.min(heights.expanded, Math.max(heights.min, h)) : h);
 
   // 접히면(손잡이·지도 드래그 모두) 맨 위로 — 상호명·카테고리가 보이게
   useEffect(() => {
@@ -119,7 +123,7 @@ export default function AddPlacePanel({
     const dy = e.clientY - drag.startY;
     if (!drag.moved && Math.abs(dy) < TAP_SLOP) return;
     drag.moved = true;
-    setDragHeight(Math.min(heights.expanded, Math.max(heights.compact, drag.startHeight - dy)));
+    setDragHeight(clampHeight(drag.startHeight - dy));
   }
 
   function onHandlePointerUp(e: PointerEvent<HTMLDivElement>) {
@@ -127,14 +131,20 @@ export default function AddPlacePanel({
     dragRef.current = null;
     if (!drag || !heights) return;
     if (!drag.moved) {
-      changeExpanded(!expanded); // 탭 → 전환
+      onModeChange(expanded ? "min" : "expanded"); // 탭 → 펼침 ↔ 최소
       return;
     }
     const dy = e.clientY - drag.startY;
-    const height = Math.min(heights.expanded, Math.max(heights.compact, drag.startHeight - dy));
-    changeExpanded(
-      dy < -SNAP_DISTANCE ? true : dy > SNAP_DISTANCE ? false : height > (heights.compact + heights.expanded) / 2,
+    const height = clampHeight(drag.startHeight - dy);
+    // 놓은 높이에서 가장 가까운 단계. 단, 충분히 끌었는데 제자리면 끈 방향으로 한 단계
+    const from = MODES.indexOf(mode);
+    let to = MODES.reduce(
+      (best, m, i) => (Math.abs(heights[m] - height) < Math.abs(heights[MODES[best]] - height) ? i : best),
+      0,
     );
+    if (dy < -SNAP_DISTANCE && to <= from) to = Math.min(from + 1, MODES.length - 1);
+    if (dy > SNAP_DISTANCE && to >= from) to = Math.max(from - 1, 0);
+    onModeChange(MODES[to]);
     setDragHeight(null);
   }
 
@@ -215,7 +225,7 @@ export default function AddPlacePanel({
           type="button"
           aria-expanded={expanded}
           aria-label={expanded ? "등록 패널 접기" : "등록 패널 펼치기"}
-          onClick={(e) => e.detail === 0 && changeExpanded(!expanded)}
+          onClick={(e) => e.detail === 0 && onModeChange(expanded ? "min" : "expanded")}
           className="mx-auto flex h-6 w-16 items-center justify-center rounded-full"
         >
           <span className="h-1.5 w-10 rounded-full bg-gray-300" />
@@ -223,7 +233,7 @@ export default function AddPlacePanel({
         <h2 className="text-base font-bold">장소 직접 등록</h2>
         <p className="mt-0.5 text-xs text-gray-500">
           지도를 움직여 가운데 핀을 가게 위치에 맞춰 주세요.
-          <span className="text-gray-400"> · {expanded ? "아래로 내려 지도 보기" : "위로 올려 정보 입력"}</span>
+          <span className="text-gray-400"> · {mode === "min" ? "위로 올려 정보 입력" : "아래로 내려 지도 보기"}</span>
         </p>
       </div>
 
@@ -232,7 +242,7 @@ export default function AddPlacePanel({
         onFocusCapture={(e) => {
           // 글자 입력 칸에 포커스하면 펼친다 (카테고리 칩 탭으로는 펼치지 않음)
           const tag = (e.target as HTMLElement).tagName;
-          if (!expanded && (tag === "INPUT" || tag === "TEXTAREA")) changeExpanded(true);
+          if (!expanded && (tag === "INPUT" || tag === "TEXTAREA")) onModeChange("expanded");
         }}
         className={`min-h-0 flex-1 overscroll-contain ${expanded ? "overflow-y-auto" : "overflow-hidden"}`}
       >
