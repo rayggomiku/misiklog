@@ -25,7 +25,7 @@ import { fetchBoxScores, fetchPinScores, SCORE_LOOKUP_LIMIT } from "@/lib/placeS
 import { loadKakaoMaps, type KakaoCustomOverlay, type KakaoMap, type KakaoMaps } from "@/lib/kakao";
 import { PLACE_COLUMNS, distanceMeters, formatDistance, pickPlace, type Place } from "@/lib/places";
 import PlaceSheet from "@/components/PlaceSheet";
-import AddPlacePanel, { type NewPlaceInput } from "@/components/AddPlacePanel";
+import AddPlacePanel, { type AddPanelMode, type NewPlaceInput } from "@/components/AddPlacePanel";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import RatingBadge from "@/components/RatingBadge";
 import { compareRating, type RatingStats } from "@/lib/ratingTier";
@@ -145,8 +145,8 @@ export default function MapView() {
   /** 등록 모드에서 가운데 핀이 있는 동네 (예: "성동구 성수동2가") — 영업시간 확인 검색어용 */
   const [pinRegion, setPinRegion] = useState<string | null>(null);
   const addingRef = useRef(false);
-  /** 등록 패널 펼침 여부 (축소 = 지도·핀을 넓게 보기) */
-  const [addPanelExpanded, setAddPanelExpanded] = useState(true);
+  /** 등록 패널 높이 단계 (최소 = 지도를 거의 전부 보며 핀 맞추기) */
+  const [addPanelMode, setAddPanelMode] = useState<AddPanelMode>("expanded");
 
   /** 가운데 핀 좌표 → 동네 이름 (법정동 우선). 등록 모드일 때만 */
   const updatePinRegion = useCallback(() => {
@@ -386,7 +386,7 @@ export default function MapView() {
       return;
     }
     setSelected(null);
-    setAddPanelExpanded(true); // 등록 패널은 펼친 상태로 시작 (지도를 끌면 자동으로 접힘)
+    setAddPanelMode("expanded"); // 등록 패널은 펼친 상태로 시작 (지도를 끌면 최소로 내려감)
     setAddingName(initialName);
   }, []);
 
@@ -612,9 +612,9 @@ export default function MapView() {
           updatePinRegion(); // 장소 직접 등록 중이면 핀 위치 동네 갱신
         });
         // 지도를 누르면 시트만 닫는다 (검색으로 고정한 매장은 미니 바로 남는다)
-        // 장소 직접 등록 중 지도를 끌기 시작하면 패널을 접어 핀이 보이게
+        // 장소 직접 등록 중 지도를 끌기 시작하면 패널을 끝까지 내려 지도·핀이 보이게
         kakao.event.addListener(map, "dragstart", () => {
-          if (addingRef.current) setAddPanelExpanded(false);
+          if (addingRef.current) setAddPanelMode("min");
         });
         kakao.event.addListener(map, "click", () => {
           setSelected(null);
@@ -1148,8 +1148,8 @@ export default function MapView() {
         <AddPlacePanel
           initialName={addingName}
           pinRegion={pinRegion}
-          expanded={addPanelExpanded}
-          onExpandedChange={setAddPanelExpanded}
+          mode={addPanelMode}
+          onModeChange={setAddPanelMode}
           onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />
       )}
 
