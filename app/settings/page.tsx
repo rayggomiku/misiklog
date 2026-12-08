@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, ShieldCheck, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, ShieldCheck, Siren, UserPen, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
@@ -101,6 +101,7 @@ export default function SettingsPage() {
         ) : userId ? (
           <>
             <Row icon={<UserPen size={19} />} label="프로필 수정" href="/mypage?edit=1" />
+            <Row icon={<Siren size={19} />} label="내 신고 내역" href="/settings/reports" />
             <Row icon={<LogOut size={19} />} label={loggingOut ? "로그아웃 중…" : "로그아웃"} onClick={logout} disabled={loggingOut} />
           </>
         ) : (
