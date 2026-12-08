@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, ChevronRight, FileText, Info, LogIn, LogOut, MessageCircle, ShieldCheck, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, ShieldCheck, UserPen, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
@@ -25,10 +25,19 @@ export default function SettingsPage() {
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
+  /** 운영자(users.role = 'supervisor')면 [운영 > 신고 관리] 를 보여준다 */
+  const [isSupervisor, setIsSupervisor] = useState(false);
+
   useEffect(() => {
-    createClient()
-      .auth.getSession()
-      .then(({ data }) => setUserId(data.session?.user.id ?? null));
+    const supabase = createClient();
+    supabase.auth.getSession().then(async ({ data }) => {
+      const id = data.session?.user.id ?? null;
+      setUserId(id);
+      if (!id) return;
+      // role 칸이 없는 DB(supervisor_reports.sql 미실행)면 에러 → 메뉴만 숨김
+      const { data: me } = await supabase.from("users").select("role").eq("id", id).maybeSingle();
+      setIsSupervisor((me as { role?: string } | null)?.role === "supervisor");
+    });
   }, []);
 
   function goBack() {
@@ -85,6 +94,13 @@ export default function SettingsPage() {
           <Row icon={<LogIn size={19} />} label="로그인" href="/login" />
         )}
       </Group>
+
+      {/* 운영 (슈퍼바이저만) */}
+      {userId && isSupervisor && (
+        <Group title="운영">
+          <Row icon={<Flag size={19} />} label="신고 관리" href="/admin/reports" />
+        </Group>
+      )}
 
       {/* 안내 */}
       <Group title="안내">
