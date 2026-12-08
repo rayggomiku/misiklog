@@ -18,7 +18,7 @@ import PlaceHomeTab from "@/components/place/PlaceHomeTab";
 import PlaceMenuTab from "@/components/place/PlaceMenuTab";
 import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
-import PlaceRatingSummary from "@/components/PlaceRatingSummary";
+import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 import { categoryLabel } from "@/lib/categories";
 import { withOptionalColumns } from "@/lib/optionalColumns";
@@ -39,7 +39,7 @@ type ReviewRow = {
 };
 type Tab = "home" | "menu" | "review" | "photo";
 
-const HEADER_HEIGHT = 56; // h-14
+const HEADER_HEIGHT = 56; // 상단 고정 헤더 h-14
 
 /**
  * 가게 상세 페이지 (/places/[id]).
@@ -152,21 +152,35 @@ export default function PlaceDetail({ id }: { id: string }) {
     rows.forEach((r) => reviewPhotosOf(r).forEach((url) => list.push({ url, label: "리뷰 사진" })));
     return list;
   }, [placeImage, rows]);
-  const heroPhoto = photos[0]?.url ?? null;
-
   function goBack() {
     // 다른 화면에서 들어왔으면 뒤로, 주소로 바로 열었으면 지도로
     if (window.history.length > 1) router.back();
     else router.push("/map");
   }
 
-  /** 탭 전환: 내용이 바뀌므로 탭 바로 아래부터 보이게 스크롤 */
-  function selectTab(next: Tab) {
-    setTab(next);
+  /**
+   * 탭 바를 헤더 바로 아래(화면 맨 위)로 스크롤 — 매장 요약은 위에 그대로 남아 있어
+   * 사용자가 다시 위로 올리면 자연스럽게 보인다. 이 페이지는 window 가 스크롤된다.
+   */
+  const scrollTabsToTop = useCallback(() => {
     const el = tabsRef.current;
     if (!el) return;
     const top = el.getBoundingClientRect().top + window.scrollY - HEADER_HEIGHT;
-    if (window.scrollY > top) window.scrollTo({ top });
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, []);
+
+  /** 탭을 바꾼 뒤(새 내용이 그려진 다음) 스크롤해야 짧은 내용에서도 위치가 맞는다 */
+  const pendingTabScroll = useRef(false);
+  useEffect(() => {
+    if (!pendingTabScroll.current) return;
+    pendingTabScroll.current = false;
+    scrollTabsToTop();
+  }, [tab, scrollTabsToTop]);
+
+  function selectTab(next: Tab) {
+    if (next === tab) return scrollTabsToTop();
+    pendingTabScroll.current = true;
+    setTab(next);
   }
 
   async function toggleBookmark() {
@@ -246,53 +260,56 @@ export default function PlaceDetail({ id }: { id: string }) {
         </div>
       ) : (
         <>
-          {/* 요약: 대표 사진 (매장 사진 → 없으면 최신 리뷰 사진) */}
-          {heroPhoto && (
-            <button type="button" onClick={() => selectTab("photo")} className="block w-full" aria-label="사진 모아보기">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={heroPhoto} alt={`${place.name} 대표 사진`} className="aspect-[16/10] w-full object-cover" />
-            </button>
-          )}
+          {/* 매장 요약은 항상 그대로 — 탭을 누르면 탭 바가 위로 올라가도록 스크롤만 한다 */}
+          <>
+            {/* 사진 갤러리 (매장 사진 → 리뷰 사진), 4장 이상이면 '사진 더보기' */}
+            <PhotoMosaic photos={photos} name={place.name} onMore={() => selectTab("photo")} />
 
-          <section className="px-5 pb-5 pt-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-orange-500">{categoryLabel(place.category)}</p>
-              {/* 오분류·오타 바로잡기 (로그인 유저 누구나) */}
-              <button
-                type="button"
-                disabled={myId === undefined}
-                onClick={() =>
-                  myId === null ? setLoginPrompt("가게 정보를 고치려면 로그인해 주세요.") : setEditOpen(true)
-                }
-                className="-mr-2 flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-gray-500 active:bg-gray-100 disabled:opacity-50"
+            <section className="px-5 pb-6 pt-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[13px] font-medium text-gray-500">{categoryLabel(place.category)}</p>
+                {/* 오분류·오타 바로잡기 (로그인 유저 누구나) */}
+                <button
+                  type="button"
+                  disabled={myId === undefined}
+                  onClick={() =>
+                    myId === null ? setLoginPrompt("가게 정보를 고치려면 로그인해 주세요.") : setEditOpen(true)
+                  }
+                  className="-mr-2 flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 disabled:opacity-50"
+                >
+                  <Pencil size={12} /> 정보 수정
+                </button>
+              </div>
+              <h2 className="mt-1 break-keep text-[28px] font-extrabold leading-[1.2] tracking-tight text-gray-950">
+                {place.name}
+              </h2>
+
+              {/* 별점 · 리뷰 수 한 줄 (리뷰 수 누르면 리뷰 탭) */}
+              <PlaceRatingLine stats={stats} reviewCount={rows.length} onReviews={() => selectTab("review")} />
+
+              {fiveStarCount > 0 && (
+                <p className="mt-2 flex items-center gap-1 text-[13px] text-gray-500">
+                  <Sparkles size={13} className="text-orange-500" />
+                  <span>
+                    <b className="font-semibold text-gray-800">{fiveStarCount}명</b>이 아껴둔 5.0점을 쓴 곳
+                  </span>
+                </p>
+              )}
+              <Link
+                href={`/write?placeId=${place.id}`}
+                className="mt-5 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-[15px] font-semibold text-white active:bg-orange-600"
               >
-                <Pencil size={13} /> 정보 수정
-              </button>
-            </div>
-            <h2 className="mt-0.5 text-2xl font-bold leading-snug">{place.name}</h2>
-            <div className="mt-3">
-              <PlaceRatingSummary stats={stats} large />
-            </div>
-            {fiveStarCount > 0 && (
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white">
-                <Sparkles size={14} className="text-orange-400" />
-                {fiveStarCount}명이 아껴둔 5.0점을 쓴 곳
-              </p>
-            )}
-            <Link
-              href={`/write?placeId=${place.id}`}
-              className="mt-4 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
-            >
-              <PenLine size={18} />이 곳에 기록 남기기
-            </Link>
-          </section>
+                <PenLine size={17} />이 곳에 기록 남기기
+              </Link>
+            </section>
+          </>
 
-          {/* 상단 고정 밑줄 탭 */}
+          {/* 상단 고정 밑줄 탭 — 고정 헤더(h-14) 바로 아래에 붙는다 (top-0 이면 헤더에 가려짐) */}
           <div
             ref={tabsRef}
             role="tablist"
             aria-label="가게 정보"
-            className="sticky top-14 z-20 flex border-b border-gray-200 bg-white"
+            className="sticky top-14 z-20 flex border-b border-gray-100 bg-white px-2"
           >
             {tabs.map((t) => {
               const active = tab === t.key;
@@ -315,7 +332,8 @@ export default function PlaceDetail({ id }: { id: string }) {
             })}
           </div>
 
-          <div role="tabpanel">
+          {/* 내용이 짧아도 탭 바가 맨 위까지 올라갈 수 있게 최소 높이 = 화면 − 헤더 − 탭 바 */}
+          <div role="tabpanel" className="min-h-[calc(100dvh-104px)]">
             {tab === "home" && (
               <PlaceHomeTab
                 place={place}
@@ -380,6 +398,54 @@ export default function PlaceDetail({ id }: { id: string }) {
       {loginPrompt && (
         <div className="fixed inset-0 z-[60] mx-auto max-w-[430px]">
           <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 상단 사진 갤러리: 둥근 모서리 + 일정한 간격.
+ * 1장 = 와이드 / 2장 = 2열 / 3장 이상 = 큰 사진 1 + 작은 사진 2, 4장 이상이면 마지막 칸에 '+N 사진 더보기'
+ * 어느 사진을 눌러도 [사진] 탭으로 이동.
+ */
+const MOSAIC_MAX = 3;
+function PhotoMosaic({ photos, name, onMore }: { photos: PlacePhoto[]; name: string; onMore: () => void }) {
+  if (photos.length === 0) return null;
+  const shown = photos.slice(0, MOSAIC_MAX);
+  const more = photos.length - MOSAIC_MAX;
+
+  const tile = (p: PlacePhoto, i: number, className: string) => {
+    const isLast = i === shown.length - 1 && more > 0;
+    return (
+      <button
+        key={p.url + i}
+        type="button"
+        onClick={onMore}
+        aria-label={isLast ? `사진 더보기 (${photos.length}장)` : `${name} 사진 모아보기`}
+        className={`relative overflow-hidden rounded-2xl bg-gray-100 active:opacity-90 ${className}`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={p.url} alt={i === 0 ? `${name} 대표 사진` : ""} className="h-full w-full object-cover" />
+        {isLast && (
+          <span className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 text-white">
+            <span className="text-lg font-bold">+{more}</span>
+            <span className="text-xs font-medium text-white/90">사진 더보기</span>
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="px-5 pt-3">
+      {shown.length === 1 ? (
+        tile(shown[0], 0, "block aspect-[16/10] w-full")
+      ) : shown.length === 2 ? (
+        <div className="grid grid-cols-2 gap-1.5">{shown.map((p, i) => tile(p, i, "aspect-square"))}</div>
+      ) : (
+        <div className="grid h-60 grid-cols-3 grid-rows-2 gap-1.5">
+          {shown.map((p, i) => tile(p, i, i === 0 ? "col-span-2 row-span-2" : ""))}
         </div>
       )}
     </div>

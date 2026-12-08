@@ -22,15 +22,15 @@ export default function PlacePhotoTab({ photos }: { photos: PlacePhoto[] }) {
   }
 
   return (
-    <div className="pb-8 pt-0.5">
-      <ul className="grid grid-cols-3 gap-0.5">
+    <div className="px-5 pb-8 pt-4">
+      <ul className="grid grid-cols-3 gap-1.5">
         {photos.map((p, i) => (
           <li key={p.url + i}>
             <button
               type="button"
               onClick={() => setOpen(i)}
               aria-label={`${p.label} 크게 보기`}
-              className="relative block aspect-square w-full overflow-hidden bg-gray-100 active:opacity-80"
+              className="relative block aspect-square w-full overflow-hidden rounded-xl bg-gray-100 active:opacity-80"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />

@@ -50,6 +50,19 @@ export interface KakaoMaps {
   event: {
     addListener(target: KakaoMap, type: string, handler: () => void): void;
   };
+  /** libraries=services 로 불러온 장소 검색 (가게 상세의 '가까운 역' 안내) */
+  services?: {
+    Places: new () => {
+      categorySearch(
+        code: string,
+        /** x = 경도(lng), y = 위도(lat) 문자열 */
+        callback: (data: { place_name: string; distance: string; x: string; y: string }[], status: string) => void,
+        options: { location: KakaoLatLng; radius?: number; sort?: string },
+      ): void;
+    };
+    Status: { OK: string };
+    SortBy: { DISTANCE: string };
+  };
 }
 
 declare global {
@@ -71,7 +84,7 @@ export function loadKakaoMaps(): Promise<KakaoMaps> {
     if (window.kakao?.maps) return window.kakao.maps.load(() => resolve(window.kakao!.maps));
 
     const script = document.createElement("script");
-    script.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${key}&autoload=false`;
+    script.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${key}&libraries=services&autoload=false`;
     script.async = true;
     script.onload = () => window.kakao!.maps.load(() => resolve(window.kakao!.maps));
     script.onerror = () => {

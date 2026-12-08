@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`)
 
 ## 테이블
 
@@ -40,6 +40,7 @@
 | is_user_created | boolean | 유저가 직접 등록한 식당이면 true (기본 false) |
 | image_url | text | 매장 대표 사진 공개 URL (직접 등록 시 선택, `review-photos/{user_id}/places/...`) |
 | created_by | uuid | `users.id` 참조, 유저 삭제 시 null |
+| business_hours | text | 영업시간 자유 텍스트 (최대 300자, 줄바꿈 가능, `business_hours.sql`). 유저가 매장 안내문·검색 등으로 확인해 직접 입력, 없으면 null → "영업시간 정보 없음". **`update_place_hours` RPC 로만 수정** |
 | created_at | timestamptz | 기본 now() |
 
 ### reviews — 리뷰 (같은 식당에 여러 번 작성 가능)
@@ -129,6 +130,7 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 | prev_category / new_category | text | 카테고리 변경 전·후 (바뀌지 않았으면 둘 다 null) |
 | prev_name / new_name | text | 상호명 변경 전·후 (바뀌지 않았으면 null) |
 | prev_address / new_address | text | 지번 주소 변경 전·후 (바뀌지 않았으면 null) |
+| prev_hours / new_hours | text | 영업시간 변경 전·후 (`business_hours.sql`, 영업시간 수정 기록에만 채움) |
 | created_at | timestamptz | not null, 기본 now() |
 
 **앱에서 직접 쓰지 않는다** — 쓰기 정책이 없고, 아래 RPC 만 기록한다. 조회는 누구나.
@@ -139,6 +141,11 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 - 실제로 바뀐 칸이 있을 때만 places 의 category·name·address 를 고치고 place_edit_logs 에 한 줄 남긴다. **lat·lng·id·created_by 등 다른 칸은 절대 수정하지 않는다.** road_address 도 수정 대상이 아니다.
 - 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023 (메시지는 한국어 안내 문구)
 - 화면: 가게 상세 [정보 수정] → `components/place/PlaceEditSheet.tsx`
+
+**RPC `update_place_hours(p_place_id uuid, p_hours text)` → `places` 한 행** (`business_hours.sql`, security definer, `authenticated` 만 실행 가능 · anon 불가)
+- 로그인 유저 누구나 영업시간을 추가·수정. `p_hours`: 앞뒤 공백 제거 후 1~300자 (지우기 불가). 바뀌었을 때만 places.business_hours 를 고치고 place_edit_logs 에 prev_hours·new_hours 한 줄 기록. **다른 칸은 절대 수정하지 않는다.**
+- 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023
+- 화면: 가게 상세 [홈] · 지도 바텀시트의 영업시간 줄 → `components/place/BusinessHours.tsx`
 
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
@@ -199,7 +206,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
 | users | 누구나 | (트리거만) | 본인 | 불가 |
-| places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만) | 불가 |
+| places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
 | reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 |
 | bookmarks | 본인 | 본인 | 불가 | 본인 |

@@ -388,15 +388,25 @@ export default function PlaceReviews({
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end self-start">
-                    {/* 내 리뷰에만: 오른쪽 위 [삭제] */}
+                    {/* 내 리뷰에만: 오른쪽 위 [수정] · [삭제]
+                        수정은 마이페이지와 같은 기록하기 수정 화면 — 저장 후 돌아오면 이 목록·별점이 다시 불러와진다 */}
                     {isMine && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(r)}
-                        className="-mr-2 -mt-1 mb-0.5 h-8 rounded-lg px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 active:text-red-500"
-                      >
-                        삭제
-                      </button>
+                      <div className="-mr-2 -mt-1 mb-0.5 flex items-center">
+                        <Link
+                          href={`/write?edit=${r.id}`}
+                          className="flex h-8 items-center rounded-lg px-2.5 text-xs font-medium text-gray-500 active:bg-gray-100 active:text-gray-900"
+                        >
+                          수정
+                        </Link>
+                        <span className="h-2.5 w-px bg-gray-200" aria-hidden />
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(r)}
+                          className="h-8 rounded-lg px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100 active:text-red-500"
+                        >
+                          삭제
+                        </button>
+                      </div>
                     )}
                     {/* 다른 사람 리뷰에만: 오른쪽 위 [신고] */}
                     {!isMine && (

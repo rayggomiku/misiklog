@@ -16,9 +16,10 @@ export default function ReviewPhotos({ photos, className = "" }: { photos: strin
   return (
     <>
       {photos.length === 1 ? (
-        <button type="button" onClick={() => setOpenAt(0)} className={`block w-full ${className}`} aria-label="사진 크게 보기">
+        <button type="button" onClick={() => setOpenAt(0)} className={`block w-40 ${className}`} aria-label="사진 크게 보기">
+          {/* 정사각형 프레임 안에 가운데 기준으로 잘라 찌그러지지 않게 */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photos[0]} alt="" loading="lazy" className="h-32 w-full rounded-xl object-cover" />
+          <img src={photos[0]} alt="" loading="lazy" className="aspect-square w-full rounded-xl bg-gray-100 object-cover" />
         </button>
       ) : (
         <div className={`-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] ${className}`}>
@@ -31,7 +32,7 @@ export default function ReviewPhotos({ photos, className = "" }: { photos: strin
               aria-label={`사진 ${i + 1}/${photos.length} 크게 보기`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url} alt="" loading="lazy" className="h-28 w-28 rounded-xl bg-gray-100 object-cover" />
+              <img src={url} alt="" loading="lazy" className="aspect-square w-28 rounded-xl bg-gray-100 object-cover" />
               {i === 0 && (
                 <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/60 px-1.5 text-[11px] font-semibold leading-5 text-white">
                   {photos.length}장
