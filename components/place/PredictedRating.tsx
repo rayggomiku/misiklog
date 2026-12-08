@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { isOfficial } from "@/lib/ratingTier";
 import { fetchPrediction, MIN_MY_REVIEWS, type PredictionState } from "@/lib/predictedRating";
@@ -9,10 +8,10 @@ import { fetchPrediction, MIN_MY_REVIEWS, type PredictionState } from "@/lib/pre
 type Stats = { reviewer_count: number; avg_rating: number | null };
 
 /**
- * 예상 평점 한 줄 (가게 상세 · 지도 바텀시트 공용, 계산은 lib/predictedRating).
+ * 예상 평점 (가게 상세 · 지도 바텀시트 공용, 계산은 lib/predictedRating). 근거 문구 없이 점수만.
  *  - '평가 중' · 참고 별점 매장, 비로그인 → 아무것도 표시하지 않음 (이미 평가한 매장도 예상 평점은 보여줌)
  *  - 공식 별점 매장 + 내 리뷰 20개 미만 → 숫자 없이 안내 문구만
- *  - 공식 별점 매장 + 내 리뷰 20개 이상 → '예상 평점 ★ X.X' + 한 줄 근거
+ *  - 공식 별점 매장 + 내 리뷰 20개 이상 → '예상 ★ X.X' (박스 없이 회색 텍스트만)
  */
 export default function PredictedRating({ placeId, stats }: { placeId: string; stats: Stats | null }) {
   const official = isOfficial(stats);
@@ -40,8 +39,7 @@ export default function PredictedRating({ placeId, stats }: { placeId: string; s
 
   if (state.kind === "locked") {
     return (
-      <p className="mt-2 flex items-center gap-1.5 text-[13px] text-gray-500">
-        <Sparkles size={13} className="shrink-0 text-gray-400" />
+      <p className="mt-2 text-[13px] text-gray-500">
         <span>
           리뷰 {MIN_MY_REVIEWS}개 이상 모이면 예상 평점이 열려요{" "}
           <span className="tabular-nums text-gray-400">
@@ -54,12 +52,8 @@ export default function PredictedRating({ placeId, stats }: { placeId: string; s
   if (state.kind !== "ready") return null;
 
   return (
-    <div className="mt-2 rounded-xl bg-orange-50 px-3 py-2">
-      <p className="flex items-center gap-1.5 text-[14px] font-semibold text-orange-700">
-        <Sparkles size={14} className="shrink-0" />
-        예상 평점 <span className="tabular-nums">★ {state.rating.toFixed(1)}</span>
-      </p>
-      <p className="mt-0.5 break-keep text-xs leading-relaxed text-orange-900/70">{state.reason}</p>
-    </div>
+    <p className="mt-2 text-[15px] font-semibold text-gray-500">
+      예상 ★ <span className="tabular-nums">{state.rating.toFixed(1)}</span>
+    </p>
   );
 }

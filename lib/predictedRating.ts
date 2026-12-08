@@ -17,9 +17,12 @@ import { DEFAULT_TRUST_WEIGHT, QUICK_RATING_FACTOR, RATING_PRIOR } from "@/lib/s
  *     β         = 신뢰 리뷰어 1명 0.2 · 2명 이상 0.35
  *   성향 보정 + α × (μ_u − μ_global)
  *     μ_u      = 내 별점 평균 (다른 매장, 매장당 최신 리뷰 1개)
- *     μ_global = 전체 리뷰 별점 평균 (최근 리뷰 최대 1000개 표본, 적으면 RATING_PRIOR.score)
+ *     μ_global = 전체 리뷰 별점 평균 (최근 리뷰 최대 1000개 표본 — 표본이 적거나 3초 안에 못 받거나 실패하면 RATING_PRIOR.score)
  *     α        = 0.4 × n / (n + 10)  (n = 내가 평가한 다른 매장 수 → 20곳 0.27 · 50곳 0.33 · 최대 0.4 에 수렴)
  *     보정 폭은 ±0.5 로 제한
+ * 폴백: 신뢰 리뷰어 없음 · 매장 리뷰 조회 실패 → β = 0 / 전체 평균 누락 → 기본값 / 다른 매장 기록 없음 → 보정 0
+ *       → 조건(공식 별점 + 내 리뷰 20개 이상)만 맞으면 항상 S_place 기반 값이 나온다.
+ * 내 리뷰 수(userReviewCount)는 DB 정확한 개수(count: exact)로 센다.
  */
 
 /** 예상 평점을 여는 데 필요한 내 리뷰 수 */
@@ -31,39 +34,38 @@ const ALPHA_HALF = 10;
 const MAX_BIAS_SHIFT = 0.5;
 const GLOBAL_SAMPLE = 1000;
 const GLOBAL_MIN_SAMPLE = 30;
+const GLOBAL_TIMEOUT_MS = 3000;
 
 export type PlaceReviewEntry = { rating: number; weight: number | null; quickOnly?: boolean | null };
 
-export type PredictedRating = {
-  rating: number;
-  /** 한 줄 근거 */
-  reason: string;
-};
 
 export type PredictionState =
   | { kind: "hidden" } // 평가 중 · 참고 별점 · 비로그인 · 내 리뷰 조회 실패
   | { kind: "locked"; myReviewCount: number } // 공식 별점 매장이지만 내 리뷰 20개 미만
-  | ({ kind: "ready" } & PredictedRating);
+  | { kind: "ready"; rating: number };
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
-/** 순수 계산: 조건을 못 채우면 null */
+/** 순수 계산: 조건을 못 채우면 null, 채우면 0.5~5.0 (소수 첫째 자리) */
 export function predictRating(input: {
   stats: RatingStats;
-  myReviewCount: number;
+  /** 내가 쓴 리뷰 총 개수 */
+  userReviewCount: number;
   /** 그 매장 리뷰어별 최신 리뷰 1개 (나 제외 · 조회 실패면 빈 배열 → 공식 별점만으로 계산) */
   placeEntries: PlaceReviewEntry[];
   /** 다른 매장들에 남긴 내 최신 별점 (매장당 1개) */
   myRatings: number[];
   globalMean: number;
-}): PredictedRating | null {
-  const { stats, myReviewCount, placeEntries, myRatings, globalMean } = input;
-  if (!isOfficial(stats) || stats!.avg_rating == null) return null;
-  if (myReviewCount < MIN_MY_REVIEWS) return null;
+}): number | null {
+  const { stats, userReviewCount, placeEntries, myRatings } = input;
+  if (!isOfficial(stats)) return null;
+  if (userReviewCount < MIN_MY_REVIEWS) return null;
 
   const sPlace = Number(stats!.avg_rating);
+  if (!Number.isFinite(sPlace)) return null;
+  const globalMean = Number.isFinite(input.globalMean) ? input.globalMean : RATING_PRIOR.score;
 
   // 신뢰도 높은 소수 리뷰어의 가중 평균
   const trusted = placeEntries.filter((e) => Number(e.weight ?? DEFAULT_TRUST_WEIGHT) >= TRUSTED_MIN_WEIGHT);
@@ -76,7 +78,7 @@ export function predictRating(input: {
       num += w * Number(e.rating);
       den += w;
     }
-    if (den > 0) sTrusted = num / den;
+    if (den > 0 && Number.isFinite(num / den)) sTrusted = num / den;
   }
   const beta = sTrusted === null ? 0 : trusted.length >= 2 ? 0.35 : 0.2;
   const base = (1 - beta) * sPlace + beta * (sTrusted ?? sPlace);
@@ -85,22 +87,10 @@ export function predictRating(input: {
   // (다른 매장 기록이 없으면 보정 0 — null 로 떨어뜨리지 않는다)
   const n = myRatings.length;
   const alpha = (ALPHA_MAX * n) / (n + ALPHA_HALF);
-  const shift = n === 0 ? 0 : clamp(alpha * (mean(myRatings) - globalMean), -MAX_BIAS_SHIFT, MAX_BIAS_SHIFT);
+  const avgMine = n === 0 ? NaN : mean(myRatings);
+  const shift = !Number.isFinite(avgMine) ? 0 : clamp(alpha * (avgMine - globalMean), -MAX_BIAS_SHIFT, MAX_BIAS_SHIFT);
 
-  const rating = clamp(round1(base + shift), 0.5, 5.0);
-
-  const mine = shift <= -0.05 ? "평소 기준이 꼼꼼한 편이고" : shift >= 0.05 ? "평소 후하게 주는 편이고" : "평소 기준이 평균과 비슷하고";
-  const gap = sTrusted === null ? 0 : sTrusted - sPlace;
-  const place =
-    sTrusted === null
-      ? "공식 별점을 기준으로 한 곳이에요"
-      : gap >= 0.15
-        ? "신뢰도 높은 미식가들이 높게 평가한 곳이에요"
-        : gap <= -0.15
-          ? "신뢰도 높은 미식가들은 더 깐깐하게 본 곳이에요"
-          : "신뢰도 높은 미식가 평가도 비슷한 곳이에요";
-
-  return { rating, reason: `${mine}, ${place}` };
+  return clamp(round1(base + shift), 0.5, 5.0);
 }
 
 // ── 조회 ─────────────────────────────────────────
@@ -131,20 +121,29 @@ function latestBy(rows: Row[], key: (r: Row) => string) {
 
 let globalMeanCache: Promise<number> | null = null;
 
-/** 전체 리뷰 평균 별점 (최근 리뷰 표본, 세션 동안 한 번만 조회) */
+/** 전체 리뷰 평균 별점 (최근 리뷰 표본, 세션 동안 한 번만 조회). 실패해도 reject 하지 않는다 */
 function fetchGlobalMean(supabase: SupabaseClient): Promise<number> {
   if (!globalMeanCache) {
     globalMeanCache = Promise.resolve(
       supabase.from("reviews").select("rating").order("created_at", { ascending: false }).limit(GLOBAL_SAMPLE),
-    ).then(({ data, error }) => {
-      if (error || !data || data.length < GLOBAL_MIN_SAMPLE) {
+    ).then(
+      ({ data, error }) => {
         if (error) globalMeanCache = null; // 실패면 다음에 다시
+        if (error || !data || data.length < GLOBAL_MIN_SAMPLE) return RATING_PRIOR.score;
+        const m = mean(data.map((r) => Number(r.rating)));
+        return Number.isFinite(m) ? m : RATING_PRIOR.score;
+      },
+      () => {
+        globalMeanCache = null;
         return RATING_PRIOR.score;
-      }
-      return mean(data.map((r) => Number(r.rating)));
-    });
+      },
+    );
   }
-  return globalMeanCache;
+  // 늦어지면 기본값으로 먼저 계산 (조회는 계속돼 다음 번엔 캐시 값 사용)
+  return Promise.race([
+    globalMeanCache,
+    new Promise<number>((resolve) => setTimeout(() => resolve(RATING_PRIOR.score), GLOBAL_TIMEOUT_MS)),
+  ]);
 }
 
 /**
@@ -160,11 +159,13 @@ export async function fetchPrediction(
   if (!myId || !isOfficial(stats)) return { kind: "hidden" };
 
   const [mineRes, placeRes, globalMean] = await Promise.all([
+    // count: exact → 내 리뷰 총 개수는 행 제한(최대 1000행)과 무관하게 정확히
     supabase
       .from("reviews")
-      .select("user_id, place_id, rating, visited_at, created_at")
+      .select("user_id, place_id, rating, visited_at, created_at", { count: "exact" })
       .eq("user_id", myId)
-      .limit(2000)
+      .order("created_at", { ascending: false })
+      .limit(1000)
       .overrideTypes<Row[], { merge: false }>(),
     withOptionalColumns(["quick_only"], (enabled) =>
       supabase
@@ -175,7 +176,7 @@ export async function fetchPrediction(
         .eq("place_id", placeId)
         .limit(1000)
         .overrideTypes<Row[], { merge: false }>(),
-    ),
+    ).catch((e: unknown) => ({ data: null, error: { message: String(e) } })),
     fetchGlobalMean(supabase),
   ]);
   // 내 리뷰 수를 모르면 판단할 수 없으니 숨김
@@ -187,7 +188,8 @@ export async function fetchPrediction(
   if (placeRes.error) console.error("[predictedRating] 매장 리뷰 조회 실패 — 공식 별점만으로 계산", placeRes.error);
 
   const myRows = mineRes.data ?? [];
-  if (myRows.length < MIN_MY_REVIEWS) return { kind: "locked", myReviewCount: myRows.length };
+  const userReviewCount = Math.max(mineRes.count ?? 0, myRows.length);
+  if (userReviewCount < MIN_MY_REVIEWS) return { kind: "locked", myReviewCount: userReviewCount };
 
   // 이미 평가한 매장이어도 예상 평점은 보여준다 — 내 성향은 이 매장을 뺀 다른 매장 기록으로,
   // 신뢰 리뷰어 그룹에서도 나는 뺀다 (내 별점이 예상에 그대로 섞이지 않게)
@@ -205,6 +207,6 @@ export async function fetchPrediction(
     quickOnly: r.quick_only,
   }));
 
-  const result = predictRating({ stats, myReviewCount: myRows.length, placeEntries, myRatings, globalMean });
-  return result ? { kind: "ready", ...result } : { kind: "hidden" };
+  const rating = predictRating({ stats, userReviewCount, placeEntries, myRatings, globalMean });
+  return rating === null ? { kind: "hidden" } : { kind: "ready", rating };
 }
