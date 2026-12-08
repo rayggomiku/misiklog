@@ -54,12 +54,14 @@ export const GLOBAL_KEYWORDS = [
  */
 const GLOBAL_EXCLUDES = [
   "이커리", "커리어", "황태", "타코야", "타코비", "치킨", "통닭", "버거", "피자", "켄터키", "터키친", "그리스도", "중동점", "중동역",
+  // 회 · 참치 전문점은 '해산물·회' (예: '지중해참치' 의 '지중해')
+  "참치", "횟집", "활어", "회센터",
   "조합", "협회", "협의회", "인베스트", "무역", "식품", "음악",
   "호프", "주점", "포차", "펍", "맥주", "비어", "술집", "노래", "당구", "pc", "피씨", "피시",
   "볼링", "코인", "마트", "마켓", "식자재", "편의점", "마사지", "사우나",
 ];
-/** 목록에서 빼는 업종 (술집 · 카페 · 치킨 · 햄버거 · 피자는 각자 탭에서) */
-const GLOBAL_EXCLUDED_CATEGORIES = ["술집", "카페", CHICKEN_CATEGORY, BURGER_CATEGORY, PIZZA_CATEGORY];
+/** 목록에서 빼는 업종 (술집 · 카페 · 치킨 · 햄버거 · 피자 · 해산물·회는 각자 탭에서) */
+const GLOBAL_EXCLUDED_CATEGORIES = ["술집", "카페", CHICKEN_CATEGORY, BURGER_CATEGORY, PIZZA_CATEGORY, SEAFOOD_CATEGORY];
 
 /** 검색어로 '글로벌·아시안' 을 가리키는 말 */
 export const GLOBAL_ALIASES = [GLOBAL_CATEGORY, LEGACY_OTHER, "글로벌", "아시안", "세계음식"];

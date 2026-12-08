@@ -12,8 +12,11 @@ import { compactName } from "./franchise-rules.mjs";
 
 export const SEAFOOD_CATEGORY = "해산물·회";
 
-/** 바꿔도 되는 현재 카테고리 (고깃집 · 카페 · 치킨 등 다른 칸으로 이미 나뉜 매장은 건드리지 않음) */
-export const SEAFOOD_SOURCE_CATEGORIES = ["한식", "일식", "기타"];
+/**
+ * 바꿔도 되는 현재 카테고리 (고깃집 · 카페 · 치킨 등 다른 칸으로 이미 나뉜 매장은 건드리지 않음).
+ * '기타' 는 화면의 '글로벌·아시안' — 그 이름으로 직접 저장된 매장도 함께 (예: '지중해참치' 처럼 지명 때문에 섞인 참치집)
+ */
+export const SEAFOOD_SOURCE_CATEGORIES = ["한식", "일식", "기타", "글로벌·아시안"];
 
 export const SEAFOOD_KEYWORDS = [
   // 회 · 횟집
