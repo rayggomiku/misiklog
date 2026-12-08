@@ -3,17 +3,18 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, ChevronRight, FileText, Info, LogIn, LogOut, MessageCircle, ShieldCheck, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Info, LogIn, LogOut, MessageCircle, ShieldCheck, UserPen, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
+import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
 
 const APP_VERSION = "v0.1 Beta";
 /** 피드백·문의 이메일 */
 const FEEDBACK_EMAIL = "rayggomiku@gmail.com";
 const FEEDBACK_URL: string | null = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent("[스푼마크] 피드백·문의")}`;
 
-/** 마이페이지 ⚙️ → 설정: 계정 · 안내 · 서비스 정보 · (하단) 회원 탈퇴 */
+/** 마이페이지 ⚙️ → 설정: 계정 · 개인 설정 · 안내 · 서비스 정보 · (하단) 회원 탈퇴 */
 export default function SettingsPage() {
   const router = useRouter();
   /** undefined = 확인 중, null = 비로그인 */
@@ -24,6 +25,18 @@ export default function SettingsPage() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  /** 개인 설정: 리뷰 방문 날짜 '월' 단위 기본 (이 기기 localStorage) — 처음 그릴 땐 꺼짐, 마운트 후 저장값으로 */
+  const [monthDefault, setMonthDefault] = useState(false);
+
+  useEffect(() => {
+    setMonthDefault(prefersMonthVisit()); // eslint-disable-line react-hooks/set-state-in-effect -- 서버 렌더와 맞추려고 마운트 후 읽음
+  }, []);
+
+  function toggleMonthDefault() {
+    const next = !monthDefault;
+    setMonthDefault(next);
+    setPrefersMonthVisit(next);
+  }
 
   useEffect(() => {
     createClient()
@@ -84,6 +97,38 @@ export default function SettingsPage() {
         ) : (
           <Row icon={<LogIn size={19} />} label="로그인" href="/login" />
         )}
+      </Group>
+
+      {/* 개인 설정 (이 기기에 저장) */}
+      <Group title="개인 설정">
+        <li>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={monthDefault}
+            onClick={toggleMonthDefault}
+            className="flex min-h-14 w-full items-center gap-3 px-5 py-3 text-left active:bg-gray-50"
+          >
+            <span className="shrink-0 text-gray-500">
+              <CalendarDays size={19} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] text-gray-900">리뷰 남길 때 &lsquo;월&rsquo; 단위로 기본 설정</span>
+              <span className="mt-0.5 block text-xs text-gray-400">새 리뷰의 방문 날짜를 연·월까지만 입력하도록 시작해요</span>
+            </span>
+            {/* 토글 스위치: 트랙 48×28, 손잡이 24 — 켜면 왼쪽 2px → 22px 로 이동 */}
+            <span
+              aria-hidden
+              className={`relative block shrink-0 rounded-full transition-colors duration-200 ${monthDefault ? "bg-orange-500" : "bg-gray-300"}`}
+              style={{ width: 48, height: 28 }}
+            >
+              <span
+                className="absolute block rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-[left] duration-200 ease-out"
+                style={{ top: 2, left: monthDefault ? 22 : 2, width: 24, height: 24 }}
+              />
+            </span>
+          </button>
+        </li>
       </Group>
 
       {/* 안내 */}

@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import { compressImage } from "@/lib/imageCompress";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
+import { prefersMonthVisit } from "@/lib/preferences";
 import {
   FIVE_STAR_DEMOTE_TO,
   RATING_GUIDE_SEEN_KEY,
@@ -287,6 +288,8 @@ export default function WriteForm() {
       setTodayStr(now);
       setVisitedAt((v) => v || now);
       setVisitedMonth((v) => v || now.slice(0, 7));
+      // 새 리뷰(수정 모드 아님): 개인 설정 '월 단위 기본'이 켜져 있으면 월까지만 입력으로 시작 (작성 중 자유롭게 변경 가능)
+      if (!editId && !editingRef.current && prefersMonthVisit()) setMonthOnly(true);
       setAuth("ready");
 
       // 처음 들어온 사람에게만 별점 기준표를 한 번 보여준다
@@ -432,7 +435,7 @@ export default function WriteForm() {
     const now = today();
     setVisitedAt(now);
     setVisitedMonth(now.slice(0, 7));
-    setMonthOnly(false);
+    setMonthOnly(prefersMonthVisit()); // 개인 설정 '월 단위 기본'이면 월까지만으로 시작
     setNoDate(false);
     setPreviousCount(null);
     setLastVisit(null);
