@@ -14,6 +14,7 @@ import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { classifyFranchise } from "./franchise-rules.mjs";
 import { classifySeafood } from "./seafood-rules.mjs";
+import { classifyMeat } from "./meat-rules.mjs";
 import { detectNonfood, isNonfoodDetail } from "./nonfood-rules.mjs";
 
 dotenv.config({ path: ".env.local" });
@@ -195,10 +196,13 @@ function processFile(filePath) {
     if (!coord) { stats.badCoord++; continue; }
 
     // 업종 분류 → 상호명 브랜드·키워드로 한 번 더 보정 (치킨 · 피자 · 햄버거 · 기타에 섞인 프랜차이즈, scripts/franchise-rules.mjs)
+    // → 한식 · 기타 중 삼겹살 · 소고기 · 갈비 · 구이 · 곱창 전문점(또는 소분류 '돼지고기 구이/찜' 등)은 '고깃집'
+    //   단 갈비탕 · 국밥 · 곰탕 · 설렁탕 · 삼계탕 · 갈비찜 · 육개장 · 추어탕 등 탕/국밥/찜 위주는 제외 (scripts/meat-rules.mjs)
     // → 한식 · 일식 · 기타 중 횟집 · 활어 · 회/해산물 전문점은 '해산물·회' (scripts/seafood-rules.mjs)
     const baseCategory = categorize(major, detail);
     const menuCategory = classifyFranchise(name, baseCategory) ?? baseCategory;
-    const category = classifySeafood(name, menuCategory) ?? menuCategory;
+    const meatCategory = classifyMeat(name, menuCategory, detail) ?? menuCategory;
+    const category = classifySeafood(name, meatCategory) ?? meatCategory;
     const sido = pick(row, header, ["시도명"]) || (road || address).split(" ")[0] || "알 수 없음";
     stats.sido[sido] = (stats.sido[sido] ?? 0) + 1;
 
