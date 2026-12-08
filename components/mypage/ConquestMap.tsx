@@ -47,6 +47,75 @@ function fitBox([x0, y0, x1, y1]: ViewBox, aspect: number): ViewBox {
 
 const ASPECT = 1; // 지도 칸은 정사각형
 
+/** 전국 지도 범위 (독도 · 라벨까지 들어가게 오른쪽을 조금 넓힌다) */
+function nationBox(sido: SidoGeo): ViewBox {
+  const dokdoX = sido.dokdo ? Math.max(sido.dokdo.east[0], sido.dokdo.west[0]) + 160 : 0;
+  return [0, 0, Math.max(sido.width, dokdoX), sido.height];
+}
+
+/**
+ * 독도 (동도 · 서도). 실제 크기로는 점보다 작아 지금 보이는 지도 폭(viewW)에 맞춰 키워 그린다.
+ * 서도(서쪽, 높고 큼) · 동도(동쪽, 낮고 작음) 두 섬 + 작은 '독도' 라벨.
+ */
+function DokdoMark({
+  dokdo,
+  viewW,
+  fill,
+  selected,
+  onClick,
+  label,
+}: {
+  dokdo: NonNullable<SidoGeo["dokdo"]>;
+  viewW: number;
+  fill: string;
+  selected: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  const r = viewW * 0.011;
+  const cx = (dokdo.east[0] + dokdo.west[0]) / 2;
+  const cy = (dokdo.east[1] + dokdo.west[1]) / 2;
+  const stroke = selected ? "#1f2937" : "#fff";
+  const strokeWidth = selected ? 2 : 1;
+  return (
+    <g className="cursor-pointer" onClick={onClick}>
+      <title>{label}</title>
+      {/* 누르기 쉽게 투명한 넓은 영역 */}
+      <circle cx={cx} cy={cy} r={r * 3} fill="transparent" />
+      {/* 서도 */}
+      <path
+        d={`M${cx - r * 2.1} ${cy + r * 0.9} Q${cx - r * 2.3} ${cy - r * 0.6} ${cx - r * 1.2} ${cy - r * 1.3} Q${cx - r * 0.2} ${cy - r * 0.7} ${cx - r * 0.3} ${cy + r * 0.9} Z`}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        vectorEffect="non-scaling-stroke"
+      />
+      {/* 동도 */}
+      <path
+        d={`M${cx + r * 0.4} ${cy + r * 1.0} Q${cx + r * 0.5} ${cy - r * 0.3} ${cx + r * 1.3} ${cy - r * 0.6} Q${cx + r * 2.2} ${cy - r * 0.1} ${cx + r * 2.0} ${cy + r * 1.0} Z`}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        vectorEffect="non-scaling-stroke"
+      />
+      <text
+        x={cx}
+        y={cy + r * 3.4}
+        textAnchor="middle"
+        fontSize={viewW * 0.026}
+        fontWeight={600}
+        fill="#4b5563"
+        stroke="#fff"
+        strokeWidth={viewW * 0.006}
+        paintOrder="stroke"
+        className="pointer-events-none select-none"
+      >
+        독도
+      </text>
+    </g>
+  );
+}
+
 /**
  * 미식 정복 지도: 내가 기록한 서로 다른 식당 수를 시/도 → 시/군/구 단위로 색칠한다.
  * 색 단계 기준은 전국(시·도)은 고난도, 시·군·구는 생활권 기준 (lib/regions.ts CONQUEST_THRESHOLDS).
@@ -67,7 +136,7 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
       .then((g) => {
         if (cancelled) return;
         setGeo(g);
-        const full = fitBox([0, 0, g.sido.width, g.sido.height], ASPECT);
+        const full = fitBox(nationBox(g.sido), ASPECT);
         viewRef.current = full;
         setView(full);
       })
@@ -125,23 +194,37 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
     [geo, selected],
   );
 
-  function openSido(code: string) {
+  function openSido(code: string, sub: string | null = null) {
     if (!geo) return;
     const subs = geo.sigungu.regions.filter((r) => r.sido === code);
-    const box = subs.reduce<ViewBox>(
+    let box = subs.reduce<ViewBox>(
       (b, r) => [Math.min(b[0], r.bbox[0]), Math.min(b[1], r.bbox[1]), Math.max(b[2], r.bbox[2]), Math.max(b[3], r.bbox[3])],
       [Infinity, Infinity, -Infinity, -Infinity],
     );
+    // 경상북도 상세 지도에는 독도까지 (라벨 자리 포함)
+    const dokdo = geo.sido.dokdo;
+    if (dokdo && dokdo.sido === code) {
+      const w = box[2] - box[0];
+      box = [box[0], box[1], Math.max(box[2], dokdo.east[0] + w * 0.04), Math.max(box[3], dokdo.east[1] + w * 0.08)];
+    }
     setSelected(code);
-    setSelectedSub(null);
+    setSelectedSub(sub);
     animateTo(fitBox(box, ASPECT));
+  }
+
+  /** 독도를 누르면 소속 시·군·구(울릉군) 정보 — 전국 지도에서는 경상북도로 확대하며 울릉군 선택 */
+  function openDokdo() {
+    const dokdo = geo?.sido.dokdo;
+    if (!dokdo) return;
+    if (selected === dokdo.sido) setSelectedSub((cur) => (cur === dokdo.sigungu ? null : dokdo.sigungu));
+    else openSido(dokdo.sido, dokdo.sigungu);
   }
 
   function backToNation() {
     if (!geo) return;
     setSelected(null);
     setSelectedSub(null);
-    animateTo(fitBox([0, 0, geo.sido.width, geo.sido.height], ASPECT));
+    animateTo(fitBox(nationBox(geo.sido), ASPECT));
   }
 
   // 상단 정복 현황 + 하단 랭킹 (전국 / 선택한 시·도)
@@ -222,6 +305,7 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                 <path
                   key={r.code}
                   d={r.d}
+                  fillRule="evenodd"
                   fill={dimmed ? "#e5e7eb" : conquestFill(count, "sido")}
                   stroke="#fff"
                   strokeWidth={1}
@@ -240,6 +324,7 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                 <path
                   key={r.code}
                   d={r.d}
+                  fillRule="evenodd"
                   fill={conquestFill(count, "sigungu")}
                   stroke={r.code === selectedSub ? "#1f2937" : "#fff"}
                   strokeWidth={r.code === selectedSub ? 2 : 1}
@@ -251,6 +336,28 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                 </path>
               );
             })}
+            {/* 독도: 울릉군 소속 — 전국 지도는 경상북도 색, 경상북도 상세는 울릉군 색과 같이 칠한다 */}
+            {geo.sido.dokdo &&
+              (() => {
+                const dokdo = geo.sido.dokdo;
+                const inSido = selected === dokdo.sido;
+                const ulleungCount = dokdo.sigungu ? tally.bySigungu.get(dokdo.sigungu) ?? 0 : 0;
+                const fill = inSido
+                  ? conquestFill(ulleungCount, "sigungu")
+                  : selected !== null
+                    ? "#e5e7eb"
+                    : conquestFill(tally.bySido.get(dokdo.sido) ?? 0, "sido");
+                return (
+                  <DokdoMark
+                    dokdo={dokdo}
+                    viewW={view[2]}
+                    fill={fill}
+                    selected={inSido && selectedSub === dokdo.sigungu}
+                    onClick={openDokdo}
+                    label={`독도 (경상북도 울릉군) ${ulleungCount}곳`}
+                  />
+                );
+              })()}
           </svg>
         )}
       </div>
