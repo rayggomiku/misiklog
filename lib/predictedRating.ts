@@ -41,7 +41,7 @@ export type PredictedRating = {
 };
 
 export type PredictionState =
-  | { kind: "hidden" } // 평가 중 · 비로그인 · 이미 내가 평가한 곳 · 불러오기 실패
+  | { kind: "hidden" } // 평가 중 · 참고 별점 · 비로그인 · 내 리뷰 조회 실패
   | { kind: "locked"; myReviewCount: number } // 공식 별점 매장이지만 내 리뷰 20개 미만
   | ({ kind: "ready" } & PredictedRating);
 
@@ -53,7 +53,7 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 export function predictRating(input: {
   stats: RatingStats;
   myReviewCount: number;
-  /** 그 매장 리뷰어별 최신 리뷰 1개 (나 제외) */
+  /** 그 매장 리뷰어별 최신 리뷰 1개 (나 제외 · 조회 실패면 빈 배열 → 공식 별점만으로 계산) */
   placeEntries: PlaceReviewEntry[];
   /** 다른 매장들에 남긴 내 최신 별점 (매장당 1개) */
   myRatings: number[];
@@ -61,7 +61,7 @@ export function predictRating(input: {
 }): PredictedRating | null {
   const { stats, myReviewCount, placeEntries, myRatings, globalMean } = input;
   if (!isOfficial(stats) || stats!.avg_rating == null) return null;
-  if (myReviewCount < MIN_MY_REVIEWS || myRatings.length === 0) return null;
+  if (myReviewCount < MIN_MY_REVIEWS) return null;
 
   const sPlace = Number(stats!.avg_rating);
 
@@ -82,9 +82,10 @@ export function predictRating(input: {
   const base = (1 - beta) * sPlace + beta * (sTrusted ?? sPlace);
 
   // 내 성향 보정
+  // (다른 매장 기록이 없으면 보정 0 — null 로 떨어뜨리지 않는다)
   const n = myRatings.length;
   const alpha = (ALPHA_MAX * n) / (n + ALPHA_HALF);
-  const shift = clamp(alpha * (mean(myRatings) - globalMean), -MAX_BIAS_SHIFT, MAX_BIAS_SHIFT);
+  const shift = n === 0 ? 0 : clamp(alpha * (mean(myRatings) - globalMean), -MAX_BIAS_SHIFT, MAX_BIAS_SHIFT);
 
   const rating = clamp(round1(base + shift), 0.5, 5.0);
 
@@ -177,18 +178,28 @@ export async function fetchPrediction(
     ),
     fetchGlobalMean(supabase),
   ]);
-  if (mineRes.error || placeRes.error) {
-    console.error("[predictedRating] 조회 실패", mineRes.error ?? placeRes.error);
+  // 내 리뷰 수를 모르면 판단할 수 없으니 숨김
+  if (mineRes.error) {
+    console.error("[predictedRating] 내 리뷰 조회 실패", mineRes.error);
     return { kind: "hidden" };
   }
+  // 매장 리뷰어 조회 실패는 숨기지 않고 신뢰 리뷰어 블렌딩만 건너뛴다 (공식 별점 + 내 성향만으로 계산)
+  if (placeRes.error) console.error("[predictedRating] 매장 리뷰 조회 실패 — 공식 별점만으로 계산", placeRes.error);
 
   const myRows = mineRes.data ?? [];
   if (myRows.length < MIN_MY_REVIEWS) return { kind: "locked", myReviewCount: myRows.length };
-  // 이미 평가한 곳은 내 별점이 있으니 예상 평점을 보여주지 않는다
-  if (myRows.some((r) => r.place_id === placeId)) return { kind: "hidden" };
 
-  const myRatings = latestBy(myRows, (r) => r.place_id ?? "").map((r) => Number(r.rating));
-  const placeEntries = latestBy(placeRes.data ?? [], (r) => r.user_id).map((r) => ({
+  // 이미 평가한 매장이어도 예상 평점은 보여준다 — 내 성향은 이 매장을 뺀 다른 매장 기록으로,
+  // 신뢰 리뷰어 그룹에서도 나는 뺀다 (내 별점이 예상에 그대로 섞이지 않게)
+  const myRatings = latestBy(
+    myRows.filter((r) => r.place_id !== placeId),
+    (r) => r.place_id ?? "",
+  ).map((r) => Number(r.rating));
+  const placeRows = placeRes.error ? [] : (placeRes.data ?? []);
+  const placeEntries = latestBy(
+    placeRows.filter((r) => r.user_id !== myId),
+    (r) => r.user_id,
+  ).map((r) => ({
     rating: Number(r.rating),
     weight: r.user?.trust_weight ?? null,
     quickOnly: r.quick_only,
