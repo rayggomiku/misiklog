@@ -34,7 +34,7 @@ type Props = {
   bookmarkBusy: boolean;
   onToggleBookmark: () => void;
   onClose: () => void;
-  /** 있으면 시트 위에 [지도 보기] — 시트를 접고 지도에서 위치 확인 (검색으로 고른 매장) */
+  /** 있으면 주소 줄 옆에 [지도 보기] — 시트를 닫고 매장 좌표로 지도 이동 · 미니 바로 고정 */
   onShowMap?: () => void;
   /** 이 시트에서 내 리뷰를 삭제했을 때 (지도 핀 갱신용) */
   onReviewDeleted?: () => void;
@@ -240,15 +240,6 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
           expanded || sheetHeight !== null ? "max-h-[90%]" : "max-h-[78%]"
         } ${dragging ? "" : "transition-[height,transform] duration-200 ease-out"}`}
       >
-        {onShowMap && (
-          <button
-            type="button"
-            onClick={onShowMap}
-            className="absolute -top-14 left-1/2 flex h-10 -translate-x-1/2 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-gray-800 shadow-lg active:bg-gray-50"
-          >
-            <MapIcon size={16} className="text-orange-500" /> 지도 보기
-          </button>
-        )}
         {/* 드래그 핸들: 끌어서 펼치기 · 접기 · 닫기, 탭하면 펼침 ↔ 기본 */}
         <div
           data-sheet-drag
@@ -328,11 +319,23 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
                 <span className="shrink-0 font-normal text-gray-400">({station.distanceLabel})</span>
               </p>
             )}
-            {address && (
-              <p className={`flex items-start gap-1.5 text-[13px] text-gray-500 ${station ? "mt-1" : "mt-3"}`}>
-                <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
-                <span>{address}</span>
-              </p>
+            {/* 주소(도로명 우선, 없으면 지번) + [지도 보기] — 주소가 없어도 좌표로 지도 이동 */}
+            {(address || onShowMap) && (
+              <div className={`flex items-start gap-2 ${station ? "mt-1" : "mt-3"}`}>
+                <p className="flex min-w-0 flex-1 items-start gap-1.5 pt-1.5 text-[13px] text-gray-500">
+                  <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
+                  <span className={address ? "" : "text-gray-400"}>{address || "주소 정보 없음"}</span>
+                </p>
+                {onShowMap && (
+                  <button
+                    type="button"
+                    onClick={onShowMap}
+                    className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-800 active:bg-gray-50"
+                  >
+                    <MapIcon size={14} className="text-orange-500" /> 지도 보기
+                  </button>
+                )}
+              </div>
             )}
             {/* 영업시간 (보기만 — 추가·수정은 가게 상세의 정보 수정에서) */}
             <div className="mt-2 flex items-start gap-1.5">
