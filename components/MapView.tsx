@@ -830,6 +830,23 @@ export default function MapView() {
     map.setCenter(new kakao.LatLng(place.lat, place.lng));
   }
 
+  /**
+   * 상세 시트의 [지도 보기]: 검색 결과 선택과 같은 방식 — 매장을 지도에 고정(미니 바)하고
+   * 매장 좌표(lat·lng)로 이동·확대한 뒤 시트를 닫는다. 주소가 없어도 좌표만으로 동작.
+   */
+  function showPlaceOnMap(place: Place) {
+    const map = mapRef.current;
+    const kakao = kakaoRef.current;
+    setPinned((prev) =>
+      prev && prev.place.id === place.id ? prev : { place, stats: statsOfScore(scores.get(place.id)) ?? null },
+    );
+    setGroup(null);
+    setSelected(null);
+    if (!map || !kakao || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) return;
+    map.setLevel(3);
+    map.setCenter(new kakao.LatLng(place.lat, place.lng));
+  }
+
   const trimmedQuery = query.trim();
   const visibleResults = trimmedQuery ? results : [];
   // 검색어가 있고 그 검색어의 결과가 도착했으면 (0건이어도) 결과 패널을 연다
@@ -1159,7 +1176,7 @@ export default function MapView() {
           bookmarkBusy={bookmarkBusy}
           onToggleBookmark={() => toggleBookmark(selected)}
           onClose={() => setSelected(null)}
-          onShowMap={pinned?.place.id === selected.id ? () => setSelected(null) : undefined}
+          onShowMap={() => showPlaceOnMap(selected)}
           // 내 리뷰 삭제 → 내 기록 매장 목록·핀 점수 다시 계산
           onReviewDeleted={() => loadBookmarks().then(refresh)}
         />
