@@ -60,6 +60,18 @@ export interface KakaoMaps {
         options: { location: KakaoLatLng; radius?: number; sort?: string },
       ): void;
     };
+    /** 좌표 → 행정구역 (장소 직접 등록 시 핀 위치 동네 이름) */
+    Geocoder: new () => {
+      coord2RegionCode(
+        lng: number,
+        lat: number,
+        /** region_type: "B" 법정동 / "H" 행정동 */
+        callback: (
+          data: { region_type: string; region_1depth_name: string; region_2depth_name: string; region_3depth_name: string }[],
+          status: string,
+        ) => void,
+      ): void;
+    };
     Status: { OK: string };
     SortBy: { DISTANCE: string };
   };

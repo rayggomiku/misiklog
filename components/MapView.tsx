@@ -142,6 +142,31 @@ export default function MapView() {
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
   /** 장소 직접 등록 모드 (null 이면 꺼짐, 문자열은 미리 채울 상호명) */
   const [addingName, setAddingName] = useState<string | null>(null);
+  /** 등록 모드에서 가운데 핀이 있는 동네 (예: "성동구 성수동2가") — 영업시간 확인 검색어용 */
+  const [pinRegion, setPinRegion] = useState<string | null>(null);
+  const addingRef = useRef(false);
+  /** 등록 패널 펼침 여부 (축소 = 지도·핀을 넓게 보기) */
+  const [addPanelExpanded, setAddPanelExpanded] = useState(true);
+
+  /** 가운데 핀 좌표 → 동네 이름 (법정동 우선). 등록 모드일 때만 */
+  const updatePinRegion = useCallback(() => {
+    const map = mapRef.current;
+    const services = kakaoRef.current?.services;
+    if (!addingRef.current || !map || !services?.Geocoder) return;
+    const c = map.getCenter();
+    new services.Geocoder().coord2RegionCode(c.getLng(), c.getLat(), (data, status) => {
+      if (!addingRef.current) return;
+      if (status !== services.Status.OK || !data?.length) return setPinRegion(null);
+      const r = data.find((d) => d.region_type === "B") ?? data[0];
+      setPinRegion([r.region_2depth_name, r.region_3depth_name].filter(Boolean).join(" ") || null);
+    });
+  }, []);
+
+  // 등록 모드를 켤 때 지금 핀 위치로 한 번 (이후엔 지도 이동이 멈출 때마다 idle 에서)
+  useEffect(() => {
+    addingRef.current = addingName !== null;
+    updatePinRegion();
+  }, [addingName, updatePinRegion]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -361,6 +386,7 @@ export default function MapView() {
       return;
     }
     setSelected(null);
+    setAddPanelExpanded(true); // 등록 패널은 펼친 상태로 시작 (지도를 끌면 자동으로 접힘)
     setAddingName(initialName);
   }, []);
 
@@ -420,6 +446,8 @@ export default function MapView() {
             is_user_created: true,
             created_by: session.user.id,
             image_url: imageUrl,
+            // 영업시간(선택): 입력했을 때만 보낸다 — 비우면 기존과 똑같은 등록
+            ...(input.businessHours ? { business_hours: input.businessHours } : {}),
           })
           .select(PLACE_COLUMNS)
           .single()
@@ -581,8 +609,13 @@ export default function MapView() {
         kakao.event.addListener(map, "idle", () => {
           if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
           idleTimerRef.current = setTimeout(refresh, 300);
+          updatePinRegion(); // 장소 직접 등록 중이면 핀 위치 동네 갱신
         });
         // 지도를 누르면 시트만 닫는다 (검색으로 고정한 매장은 미니 바로 남는다)
+        // 장소 직접 등록 중 지도를 끌기 시작하면 패널을 접어 핀이 보이게
+        kakao.event.addListener(map, "dragstart", () => {
+          if (addingRef.current) setAddPanelExpanded(false);
+        });
         kakao.event.addListener(map, "click", () => {
           setSelected(null);
           setGroup(null);
@@ -608,7 +641,7 @@ export default function MapView() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       setToast(null);
     };
-  }, [refresh, locate, loadBookmarks, applyUrlParams]);
+  }, [refresh, locate, loadBookmarks, applyUrlParams, updatePinRegion]);
 
   // 2) 핀 그리기 (선택한 매장은 목록에 없어도 항상 표시)
   useEffect(() => {
@@ -1112,7 +1145,12 @@ export default function MapView() {
       )}
 
       {adding && (
-        <AddPlacePanel initialName={addingName} onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />
+        <AddPlacePanel
+          initialName={addingName}
+          pinRegion={pinRegion}
+          expanded={addPanelExpanded}
+          onExpandedChange={setAddPanelExpanded}
+          onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />
       )}
 
       {loginPrompt && <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />}
