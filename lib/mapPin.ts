@@ -39,31 +39,51 @@ export type PinScore =
 /**
  * 핀 표시 방식
  *  - normal:   기존 (점수 알약 또는 물방울)
- *  - featured: 줌 레벨 2~4 에서 화면 전체 별점 상위 N곳 — 더 크고 선명한 점수 알약
+ *  - featured: 화면 전체 별점 상위 핀 (pinLayoutOf 의 개수·간격으로 고른 곳) — 더 크고 선명한 점수 알약
  */
 export type PinVariant = "normal" | "featured";
 
-/** 줌 레벨별 화면 전체 별점 상위 핀 개수 (없는 레벨은 상위 N 제한 없음) */
-export const TOP_PIN_COUNT: Partial<Record<number, number>> = { 2: 15, 3: 12, 4: 8 };
+/**
+ * 줌 레벨별 점수 핀 배치 규칙.
+ *  - max: 화면에 띄울 점수 핀 최대 개수
+ *  - boxW · boxH: 충돌 판정 사각형(px). 알약 핀 글자가 서로 겹쳐 읽히지 않을 만큼만 —
+ *    두 핀의 가로 거리 < boxW 이고 세로 거리 < boxH 일 때만 겹침으로 본다 (먹자골목처럼 모인 곳은 자연스럽게 모여 보이게)
+ *  - showAll: true 면 일반 매장(별점 없음)도 충돌 제한 없이 모두 표시 (골목 확대)
+ *             false 면 별점 있는 매장만 실제 위치 그대로 (넓은 줌)
+ */
+export type PinLayout = { max: number; boxW: number; boxH: number; showAll: boolean };
+const PIN_BOX = { boxW: 48, boxH: 24 };
+export function pinLayoutOf(level: number): PinLayout {
+  if (level <= 2) return { max: 18, ...PIN_BOX, showAll: true };
+  if (level === 3) return { max: 12, ...PIN_BOX, showAll: false };
+  return { max: 10, ...PIN_BOX, showAll: false };
+}
+
+/** 배치 우선순위: 공식 별점 높은 순 → 참고(·내) 별점 높은 순 → 리뷰 수 많은 순 → 점수 없음 */
+export function comparePinPriority(a: PinScore | undefined, b: PinScore | undefined) {
+  const tier = (s?: PinScore) => (s?.kind === "official" ? 2 : s ? 1 : 0);
+  const reviewers = (s?: PinScore) => (s && s.kind !== "mine" ? (s.reviewers ?? 0) : 0);
+  return tier(b) - tier(a) || (b?.rating ?? 0) - (a?.rating ?? 0) || reviewers(b) - reviewers(a);
+}
 
 /**
- * 강조할 매장 id 상위 n개 (순서 유지). placeIds 는 지금 화면 영역 안의 매장.
- * 공식 별점(3명 이상) 매장을 먼저 별점 높은 순(동점이면 리뷰어 많은 순)으로,
- * 모자랄 때만 참고 별점(1~2명) 매장으로 채운다 — 1~2명 고득점이 공식 맛집보다 앞서지 않게.
+ * 픽셀 사각형 충돌 방지 배치. items 는 이미 우선순위 순으로 정렬돼 있어야 한다.
+ * 앞에서부터 하나씩 실제 위치에 놓되, 이미 놓인 핀과 글자가 겹칠 만큼(boxW × boxH 안) 가까울 때만 건너뛴다.
+ * 위치를 옮기거나 빈 곳을 억지로 채우지 않는다.
  */
-export function pickFeaturedIds(placeIds: Iterable<string>, scores: Map<string, PinScore>, n: number) {
-  const ranked = [...placeIds].flatMap((id) => {
-    const s = scores.get(id);
-    if (s?.kind === "official") return [{ id, tier: 2, rating: s.rating, reviewers: s.reviewers ?? 0 }];
-    if (s?.kind === "reference") return [{ id, tier: 1, rating: s.rating, reviewers: s.reviewers }];
-    return [];
-  });
-  return new Set(
-    ranked
-      .sort((a, b) => b.tier - a.tier || b.rating - a.rating || b.reviewers - a.reviewers)
-      .slice(0, n)
-      .map((x) => x.id),
-  );
+export function placeWithoutOverlap<T>(
+  items: T[],
+  pointOf: (item: T) => { x: number; y: number },
+  { max, boxW, boxH }: Pick<PinLayout, "max" | "boxW" | "boxH">,
+) {
+  const placed: { item: T; x: number; y: number }[] = [];
+  for (const item of items) {
+    if (placed.length >= max) break;
+    const { x, y } = pointOf(item);
+    if (placed.some((p) => Math.abs(p.x - x) < boxW && Math.abs(p.y - y) < boxH)) continue;
+    placed.push({ item, x, y });
+  }
+  return placed.map((p) => p.item);
 }
 
 /** 공식 별점 이 점수 이상은 최상위 맛집(다크 차콜)으로 강조 */

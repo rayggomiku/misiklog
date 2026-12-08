@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PinScore } from "@/lib/mapPin";
 import { categoryOrFilter } from "@/lib/categories";
+import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import { OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
@@ -31,6 +32,8 @@ type ReviewRow = {
   quick_only?: boolean | null;
   /** 작성자 가중치 (users.trust_weight, 모르면 null → 0.60) */
   user?: { trust_weight: number | null } | null;
+  /** 영역 조회(fetchBoxScores)에서만: 리뷰가 달린 매장 정보 */
+  place?: Place | null;
 };
 
 /** a 가 b 보다 최신 리뷰인지 (방문일 → 작성 시각) */
@@ -116,20 +119,21 @@ export async function fetchPinScores(supabase: SupabaseClient, placeIds: string[
 
 export type ScoreBox = { minLat: number; maxLat: number; minLng: number; maxLng: number };
 
-/** 화면 영역 조회용: 매장 위치·카테고리로 거른다 (places!inner → 조건에 맞는 매장의 리뷰만) */
-const BOX_COLUMNS = (base: string) => `${base}, place:places!inner(lat, lng, category, name)`;
+/** 화면 영역 조회용: 매장 위치·카테고리로 거르고, 핀을 그릴 매장 정보도 함께 받는다 (places!inner → 조건에 맞는 매장의 리뷰만) */
+const BOX_COLUMNS = (base: string) => `${base}, place:places!inner(${PLACE_COLUMNS})`;
 
 /**
- * 화면 영역(box) 안 모든 매장의 핀 점수 — 줌 레벨 1~4 처럼 영역이 좁을 때 쓴다.
+ * 화면 영역(box) 안 모든 매장의 핀 점수 — 줌 레벨 1~5 처럼 영역이 좁을 때 쓴다.
  * 리뷰에 매장 좌표 조건을 걸어 '리뷰가 있는 매장'만 가져오므로, 중심 50곳 제한 없이
  * 화면 전체에서 공식 별점 상위 매장을 고를 수 있다. 실패하면 null (호출한 쪽이 기존 방식으로).
+ * places: 별점이 있는 화면 안 매장 정보 — 다시 조회하지 않고 바로 핀으로 쓴다.
  */
 export async function fetchBoxScores(
   supabase: SupabaseClient,
   box: ScoreBox,
   category: string | null,
   myId: string | null,
-): Promise<Map<string, PinScore> | null> {
+): Promise<{ scores: Map<string, PinScore>; places: Place[] } | null> {
   let opt: Optional = { quick: true, weight: true };
   const query = (from: number) => {
     let q = supabase
@@ -158,5 +162,7 @@ export async function fetchBoxScores(
     rows.push(...page);
     if (page.length < PAGE) break;
   }
-  return computePinScores(rows, myId);
+  const places = new Map<string, Place>();
+  rows.forEach((r) => r.place && places.set(r.place_id, pickPlace(r.place)));
+  return { scores: computePinScores(rows, myId), places: [...places.values()] };
 }

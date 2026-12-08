@@ -8,6 +8,13 @@ export interface KakaoLatLng {
   getLat(): number;
   getLng(): number;
 }
+/** 화면 픽셀 좌표 (SDK 버전에 따라 x·y 값 또는 getX()·getY() 로 읽는다) */
+export interface KakaoPoint {
+  x?: number;
+  y?: number;
+  getX?(): number;
+  getY?(): number;
+}
 export interface KakaoLatLngBounds {
   getSouthWest(): KakaoLatLng;
   getNorthEast(): KakaoLatLng;
@@ -20,6 +27,8 @@ export interface KakaoMap {
   getCenter(): KakaoLatLng;
   getBounds(): KakaoLatLngBounds;
   relayout(): void;
+  /** 지도 좌표 ↔ 화면 픽셀 변환 (지도 핀 충돌 방지 배치) */
+  getProjection(): { pointFromCoords(latlng: KakaoLatLng): KakaoPoint };
 }
 export interface KakaoCustomOverlay {
   setMap(map: KakaoMap | null): void;

@@ -13,10 +13,11 @@ import {
   type Category,
 } from "@/lib/categories";
 import {
-  TOP_PIN_COUNT,
+  comparePinPriority,
   createPinElement,
-  pickFeaturedIds,
+  pinLayoutOf,
   pinZIndex,
+  placeWithoutOverlap,
   type PinKind,
   type PinScore,
   type PinVariant,
@@ -41,13 +42,11 @@ type Pinned = { place: Place; stats: RatingStats };
 const SEOUL_CITY_HALL = { lat: 37.5666, lng: 126.9784 };
 const DEFAULT_LEVEL = 4;
 /** '주변 전체 매장'은 이 줌 레벨 이하(가까이 볼 때)에서만 핀을 보여준다 */
-const ALL_MODE_MAX_LEVEL = 4;
+const ALL_MODE_MAX_LEVEL = 5;
 /** 이 거리(m) 안에 있는 매장들은 핀 하나로 묶고 "+N" 배지 */
 const GROUP_RADIUS_M = 5;
-/** '주변 전체 매장'에서 지도 중심에 가까운 순으로 보여줄 핀 개수 */
-const NEAREST_COUNT = 50;
-/** 한 번 조회할 때 가져오는 최대 행 수 */
-const FETCH_CAP = 300;
+/** 골목 확대(레벨 1~2)에서 화면 안 일반 매장을 가져오는 최대 개수 (넓은 줌은 별점 있는 매장만이라 조회하지 않는다) */
+const FETCH_CAP_CLOSE = 400;
 
 /** 상호명 검색에서 "내 주변"으로 먼저 찾는 범위 (위도 ±0.05° ≈ 5.5km) */
 const SEARCH_NEAR_DEG = 0.05;
@@ -82,13 +81,6 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const inBox = (p: Place, b: Box) => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng;
 
-/** 지도 중심에서 가까운 순으로 n개 (경도는 위도에 따라 거리 보정) */
-function nearest<T extends Place>(places: T[], center: { lat: number; lng: number }, n: number): T[] {
-  const k = Math.cos((center.lat * Math.PI) / 180);
-  const dist = (p: T) => (p.lat - center.lat) ** 2 + ((p.lng - center.lng) * k) ** 2;
-  return [...places].sort((a, b) => dist(a) - dist(b)).slice(0, n);
-}
-
 export default function MapView() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KakaoMap | null>(null);
@@ -116,9 +108,9 @@ export default function MapView() {
   const [places, setPlaces] = useState<MapPlace[]>([]);
   /** 같은 위치 묶음 계산용: 이번에 불러온 화면 안 매장 전체 (상위 N 밖이라 핀을 안 그린 매장 포함) */
   const [pool, setPool] = useState<MapPlace[]>([]);
-  /** 핀 점수 (공식 별점 / 내 별점) — 줌 1~4 는 화면 전체, 그보다 멀면 중심 가까운 50곳 */
+  /** 핀 점수 (공식 별점 / 내 별점) — 줌 1~5 는 화면 전체, 그보다 멀면 목록 앞쪽 50곳 */
   const [scores, setScores] = useState<Map<string, PinScore>>(new Map());
-  /** 줌 2~4: 화면 전체 별점 상위 N곳 (크게 강조) */
+  /** 화면 전체 별점 상위 핀 (픽셀 간격을 지켜 고른 곳 — 크게 강조) */
   const [featuredIds, setFeaturedIds] = useState<Set<string> | null>(null);
   /** 검색으로 고른 매장 — 시트를 닫거나 지도를 움직여도 핀·미니 바 유지 */
   const [pinned, setPinned] = useState<Pinned | null>(null);
@@ -181,8 +173,8 @@ export default function MapView() {
     setPinned((prev) => (prev && prev.place.id === place.id ? prev : null));
   }, []);
 
-  /** 영역(box) 안의 매장 조회 */
-  const queryBox = useCallback((box: Box) => {
+  /** 영역(box) 안의 매장 조회 (최대 limit 개) */
+  const queryBox = useCallback((box: Box, limit: number) => {
     let q = createClient()
       .from("places")
       .select(PLACE_COLUMNS)
@@ -190,7 +182,7 @@ export default function MapView() {
       .lte("lat", box.maxLat)
       .gte("lng", box.minLng)
       .lte("lng", box.maxLng)
-      .limit(FETCH_CAP);
+      .limit(limit);
     if (filterRef.current !== "전체") q = q.or(categoryOrFilter(filterRef.current));
     return q.overrideTypes<Place[], { merge: false }>();
   }, []);
@@ -204,29 +196,12 @@ export default function MapView() {
     return [...byId.values()];
   }, []);
 
-  /**
-   * 전체 모드: 지도 중심에서 가까운 매장 NEAREST_COUNT 개.
-   * 영역 전체를 LIMIT 으로 자르면 DB 정렬 순서 때문에 한쪽 구석에 몰리므로,
-   * 중심 주변 작은 박스부터 조회해 충분히 모이면 거리순으로 자르고, 부족하면 박스를 넓힌다.
-   */
-  const fetchNearestAll = useCallback(
-    async (view: Box, center: { lat: number; lng: number }): Promise<MapPlace[]> => {
-      const halfLat = (view.maxLat - view.minLat) / 2;
-      const halfLng = (view.maxLng - view.minLng) / 2;
-      let rows: Place[] = [];
-      for (const f of [0.2, 0.5, 1]) {
-        const box = {
-          minLat: center.lat - halfLat * f,
-          maxLat: center.lat + halfLat * f,
-          minLng: center.lng - halfLng * f,
-          maxLng: center.lng + halfLng * f,
-        };
-        const { data, error } = await queryBox(box);
-        if (error) throw error;
-        rows = data ?? [];
-        if (rows.length >= NEAREST_COUNT) break;
-      }
-      return nearest(rows, center, NEAREST_COUNT).map((p) => ({ ...pickPlace(p), kind: "general" as const }));
+  /** 골목 확대(레벨 1~2) 일반 매장: 화면 안 매장을 실제 위치 그대로 한 번에 (영역이 좁아 대부분 다 들어온다) */
+  const fetchAllInView = useCallback(
+    async (view: Box): Promise<MapPlace[]> => {
+      const { data, error } = await queryBox(view, FETCH_CAP_CLOSE);
+      if (error) throw error;
+      return (data ?? []).map((p) => ({ ...pickPlace(p), kind: "general" as const }));
     },
     [queryBox]
   );
@@ -252,65 +227,84 @@ export default function MapView() {
       setLoaded(true);
       return;
     }
-    const center = { lat: (view.minLat + view.maxLat) / 2, lng: (view.minLng + view.maxLng) / 2 };
     const supabase = createClient();
     const category = filterRef.current === "전체" ? null : filterRef.current;
+    const layout = pinLayoutOf(level);
 
     try {
-      // 매장 목록과 '화면 전체' 핀 점수를 동시에 (줌 1~4 처럼 영역이 좁을 때만 — 넓으면 리뷰가 너무 많다)
-      const [nearby, boxScores] = await Promise.all([
-        isAll ? fetchNearestAll(view, center) : fetchRecords(view),
+      // ① 별점 우선: 화면(Bounds) 전체의 리뷰 → 핀 점수 + 별점 있는 매장 정보 (줌 1~5 처럼 영역이 좁을 때만 — 넓으면 리뷰가 너무 많다)
+      // ② 일반 매장: 골목 확대(레벨 1~2)에서만 화면 안 매장을 그대로 — 둘 다 동시에
+      const [base, box] = await Promise.all([
+        isAll ? (layout.showAll ? fetchAllInView(view) : Promise.resolve([] as MapPlace[])) : fetchRecords(view),
         level <= ALL_MODE_MAX_LEVEL ? fetchBoxScores(supabase, view, category, myIdRef.current) : Promise.resolve(null),
       ]);
       if (requestId !== requestIdRef.current) return;
+      // 넓은 줌 '주변 전체'는 별점 매장 조회가 전부라, 실패하면 안내
+      if (isAll && !layout.showAll && !box) throw new Error("영역 별점 조회 실패");
 
-      // 넓게 볼 때(또는 영역 조회 실패 시): 화면 중심에서 가까운 매장 최대 50개의 리뷰만 받아 계산
+      // 넓게 볼 때(또는 영역 조회 실패 시): 지금 목록 앞쪽 최대 50곳의 리뷰만 받아 계산
       const nextScores =
-        boxScores ??
-        (await fetchPinScores(supabase, nearest(nearby, center, SCORE_LOOKUP_LIMIT).map((p) => p.id), myIdRef.current));
+        box?.scores ?? (await fetchPinScores(supabase, base.slice(0, SCORE_LOOKUP_LIMIT).map((p) => p.id), myIdRef.current));
       if (requestId !== requestIdRef.current) return;
 
-      // 줌 2~4: 화면 전체에서 공식 별점 상위 N곳을 크게. '주변 전체'는 남는 자리만 가까운 매장 기본 핀으로 채움
-      const topN = TOP_PIN_COUNT[level];
-      let shown = nearby;
-      let featured: Set<string> | null = null;
-      if (topN) {
-        if (isAll) {
-          featured = pickFeaturedIds(nextScores.keys(), nextScores, topN);
-          const known = new Map(nearby.map((p) => [p.id, p]));
-          const missing = [...featured].filter((id) => !known.has(id));
-          if (missing.length > 0) {
-            const { data } = await supabase
-              .from("places")
-              .select(PLACE_COLUMNS)
-              .in("id", missing)
-              .overrideTypes<Place[], { merge: false }>();
-            if (requestId !== requestIdRef.current) return;
-            (data ?? []).forEach((p) => known.set(p.id, { ...pickPlace(p), kind: "general" }));
-          }
-          const top = [...featured].flatMap((id) => known.get(id) ?? []);
-          const fillers = nearest(
-            nearby.filter((p) => !featured!.has(p.id)),
-            center,
-            Math.max(0, topN - top.length),
-          );
-          shown = [...top, ...fillers];
-        } else {
-          featured = pickFeaturedIds(nearby.map((p) => p.id), nextScores, topN);
+      // 후보: '주변 전체'는 별점 있는 화면 안 매장 (+ 골목 확대면 일반 매장) / '내 기록·북마크'는 그 매장만
+      const byId = new Map<string, MapPlace>();
+      if (isAll) box?.places.forEach((p) => byId.set(p.id, { ...p, kind: "general" }));
+      base.forEach((p) => byId.set(p.id, byId.get(p.id) ?? p));
+      // 우선순위 정렬 (공식 별점 → 참고 별점 → 리뷰 수 → 점수 없음)
+      const candidates = [...byId.values()].sort((a, b) => comparePinPriority(nextScores.get(a.id), nextScores.get(b.id)));
+
+      // 화면 픽셀 좌표로 충돌 방지 — 이미 놓인 상위 핀과 글자가 겹칠 만큼(48×24px 안) 가까울 때만 건너뛴다
+      // (픽셀 변환이 안 되면 위경도를 대략 픽셀처럼 환산해 쓴다 — 배치는 계속, 에러로 멈추지 않게)
+      const kakao = kakaoRef.current;
+      const projection = map.getProjection?.();
+      const pxPerDeg = (containerRef.current?.clientWidth || 430) / Math.max(view.maxLng - view.minLng, 1e-9);
+      const pixels = new Map<string, { x: number; y: number }>();
+      const pointOf = (p: Place) => {
+        let pt = pixels.get(p.id);
+        if (!pt) {
+          let x: number | undefined;
+          let y: number | undefined;
+          try {
+            const q = kakao && projection ? projection.pointFromCoords(new kakao.LatLng(p.lat, p.lng)) : null;
+            x = q?.x ?? q?.getX?.();
+            y = q?.y ?? q?.getY?.();
+          } catch {}
+          pt =
+            Number.isFinite(x) && Number.isFinite(y)
+              ? { x: x!, y: y! }
+              : { x: (p.lng - view.minLng) * pxPerDeg, y: (view.maxLat - p.lat) * pxPerDeg * 1.25 };
+          pixels.set(p.id, pt);
         }
+        return pt;
+      };
+      const scored = candidates.filter((p) => nextScores.has(p.id));
+
+      let shown: MapPlace[];
+      let featured: Set<string>;
+      if (!isAll || layout.showAll) {
+        // 내 기록·북마크는 숨기지 않는다 / 골목 확대(레벨 1~2)는 별점 없거나 낮은 매장도 충돌 제한 없이 모두
+        // → 점수 핀 상위 max 곳만 글자가 안 겹치게 골라 크게 강조
+        shown = candidates;
+        featured = new Set(placeWithoutOverlap(scored, pointOf, layout).map((p) => p.id));
+      } else {
+        // 넓은 줌(레벨 3~5): 별점 있는 매장만 실제 위치 그대로, 글자가 겹치는 핀만 건너뛴다 (빈 곳을 억지로 채우지 않음)
+        shown = placeWithoutOverlap(scored, pointOf, layout);
+        featured = new Set(shown.map((p) => p.id));
       }
 
-      if (requestId !== requestIdRef.current) return; // 더 최신 요청이 있으면 버림
-      setTooFar(false);
+      // 넓은 줌인데 화면 안에 별점 매장이 없으면 "확대하면 매장이 보여요" 안내
+      setTooFar(isAll && !layout.showAll && shown.length === 0);
       setPlaces(shown);
-      setPool(nearby);
+      setPool(candidates);
       setScores(nextScores);
       setFeaturedIds(featured);
       setLoaded(true);
-    } catch {
+    } catch (e) {
+      console.error("[MapView] 매장 조회 실패", e);
       if (requestId === requestIdRef.current) showToast("매장을 불러오지 못했어요.");
     }
-  }, [fetchNearestAll, fetchRecords, showToast]);
+  }, [fetchAllInView, fetchRecords, showToast]);
 
   /** 로그인한 경우 내 북마크 매장 + 내가 리뷰한 매장을 한 번 불러둔다 (화면이 다시 보일 때마다 최신으로) */
   const loadBookmarks = useCallback(async () => {
