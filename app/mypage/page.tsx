@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Settings, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { isUniqueViolation, validateNickname } from "@/lib/nickname";
+import { BLOCKED_NICKNAME_MESSAGE, isBlockedNicknameError, isUniqueViolation, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
 import BadgeMedal from "@/components/BadgeMedal";
@@ -142,7 +142,13 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     const { error } = await createClient().from("users").update({ nickname: trimmed }).eq("id", profile.id);
     setSaving(false);
     if (error) {
-      setError(isUniqueViolation(error) ? "이미 사용 중인 닉네임이에요." : "저장하지 못했어요. 다시 시도해 주세요.");
+      setError(
+        isBlockedNicknameError(error)
+          ? BLOCKED_NICKNAME_MESSAGE
+          : isUniqueViolation(error)
+            ? "이미 사용 중인 닉네임이에요."
+            : "저장하지 못했어요. 다시 시도해 주세요.",
+      );
       setVerified(null);
       return;
     }

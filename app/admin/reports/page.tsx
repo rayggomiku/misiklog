@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, ShieldAlert, Star, Trash2, UserX } from "lucide-react";
+import { ArrowLeft, ChevronRight, ShieldAlert, Star, Trash2, Undo2, UserX } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { categoryLabel } from "@/lib/categories";
 
@@ -42,6 +42,36 @@ type PlaceTarget = {
   road_address: string | null;
   address: string | null;
 };
+
+/** 닉네임 초기화 이력 중 아직 되돌리지 않은 것 (supabase/nickname_reset_logs.sql) */
+type ResetLog = {
+  id: string;
+  target_user_id: string;
+  previous_nickname: string;
+  reset_nickname: string;
+  reset_at: string;
+  /** 초기화 때 함께 처리한 신고 (되돌리면 이 신고도 '미처리'로) */
+  report_id: string | null;
+};
+const RESET_LOG_COLUMNS = "id, target_user_id, previous_nickname, reset_nickname, reset_at, report_id";
+
+/** 유저별 가장 최근의 되돌리지 않은 초기화 기록. 테이블이 없는 DB 면 빈 Map */
+async function fetchActiveResetLogs(userIds: string[]): Promise<Map<string, ResetLog>> {
+  const map = new Map<string, ResetLog>();
+  if (!userIds.length) return map;
+  const { data, error } = await createClient()
+    .from("nickname_reset_logs")
+    .select(RESET_LOG_COLUMNS)
+    .in("target_user_id", userIds)
+    .is("reverted_at", null)
+    .order("reset_at", { ascending: false });
+  if (error) {
+    if (error.code !== "42P01" && error.code !== "PGRST205") console.error("[admin/reports] 초기화 이력 조회 실패", error);
+    return map;
+  }
+  for (const log of (data ?? []) as ResetLog[]) if (!map.has(log.target_user_id)) map.set(log.target_user_id, log);
+  return map;
+}
 
 const REPORT_COLUMNS =
   "id, target_type, target_id, reason, detail, created_at, status, reviewed_at, resolution_note, reporter:users!reports_reporter_id_fkey(nickname)";
@@ -84,6 +114,8 @@ export default function AdminReportsPage() {
   const [reports, setReports] = useState<Report[] | null>(null);
   const [reviews, setReviews] = useState<Map<string, ReviewTarget>>(new Map());
   const [places, setPlaces] = useState<Map<string, PlaceTarget>>(new Map());
+  /** 리뷰 작성자별 되돌릴 수 있는 닉네임 초기화 기록 */
+  const [resetLogs, setResetLogs] = useState<Map<string, ResetLog>>(new Map());
   const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<Filter>("pending");
 
@@ -120,8 +152,11 @@ export default function AdminReportsPage() {
     ]);
     if (reviewRes.error) console.error("[admin/reports] 신고 리뷰 조회 실패", reviewRes.error);
     if (placeRes.error) console.error("[admin/reports] 신고 매장 조회 실패", placeRes.error);
-    setReviews(new Map(((reviewRes.data ?? []) as unknown as ReviewTarget[]).map((r) => [r.id, r])));
+    const reviewList = (reviewRes.data ?? []) as unknown as ReviewTarget[];
+    const logs = await fetchActiveResetLogs([...new Set(reviewList.map((r) => r.user_id))]);
+    setReviews(new Map(reviewList.map((r) => [r.id, r])));
     setPlaces(new Map(((placeRes.data ?? []) as unknown as PlaceTarget[]).map((p) => [p.id, p])));
+    setResetLogs(logs);
     setReports(list);
   }, []);
 
@@ -169,11 +204,19 @@ export default function AdminReportsPage() {
     setReports((prev) => prev?.map((r) => (r.id === updated.id ? updated : r)) ?? prev);
   }
 
-  /** 닉네임 초기화 후 그 유저가 쓴 리뷰들의 작성자 이름을 바로 바꾼다 */
-  function renameUser(userId: string, nickname: string) {
+  /** 닉네임 초기화·되돌리기 후 그 유저가 쓴 리뷰들의 작성자 이름을 바로 바꾸고, 되돌리기 기록을 다시 읽는다 */
+  async function renameUser(userId: string, nickname: string) {
     setReviews((prev) => {
       const next = new Map(prev);
       for (const [id, r] of next) if (r.user_id === userId) next.set(id, { ...r, user: { nickname } });
+      return next;
+    });
+    const logs = await fetchActiveResetLogs([userId]);
+    setResetLogs((prev) => {
+      const next = new Map(prev);
+      const log = logs.get(userId);
+      if (log) next.set(userId, log);
+      else next.delete(userId);
       return next;
     });
   }
@@ -278,6 +321,7 @@ export default function AdminReportsPage() {
                   report={r}
                   review={r.target_type === "review" ? reviews.get(r.target_id) : undefined}
                   place={r.target_type === "place" ? places.get(r.target_id) : undefined}
+                  resetLog={r.target_type === "review" ? resetLogs.get(reviews.get(r.target_id)?.user_id ?? "") : undefined}
                   onUpdated={applyUpdate}
                   onReviewDeleted={forgetReview}
                   onNicknameReset={renameUser}
@@ -298,6 +342,7 @@ function ReportCard({
   report,
   review,
   place,
+  resetLog,
   onUpdated,
   onReviewDeleted,
   onNicknameReset,
@@ -305,17 +350,60 @@ function ReportCard({
   report: Report;
   review: ReviewTarget | undefined;
   place: PlaceTarget | undefined;
+  /** 리뷰 작성자의 되돌릴 수 있는 닉네임 초기화 기록 */
+  resetLog: ResetLog | undefined;
   onUpdated: (r: Report) => void;
   onReviewDeleted: (reviewId: string) => void;
-  onNicknameReset: (userId: string, nickname: string) => void;
+  onNicknameReset: (userId: string, nickname: string) => Promise<void>;
 }) {
   const [note, setNote] = useState(report.resolution_note ?? "");
+  // 다른 카드의 되돌리기 등으로 이 신고의 메모가 바깥에서 바뀌면 입력 칸도 맞춘다
+  const [seenNote, setSeenNote] = useState(report.resolution_note);
+  if (seenNote !== report.resolution_note) {
+    setSeenNote(report.resolution_note);
+    setNote(report.resolution_note ?? "");
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** 닉네임 초기화 확인 창 (null = 닫힘) */
   const [resetForm, setResetForm] = useState<{ note: string; resolve: boolean } | null>(null);
   const [resetDone, setResetDone] = useState<string | null>(null);
+  const [confirmRevert, setConfirmRevert] = useState(false);
+
+  /** 되돌리기: 원래 닉네임 복구 + 재사용 차단 해제 (운영자 전용 RPC) */
+  async function revertReset() {
+    if (!review || !resetLog) return;
+    setBusy(true);
+    setError(null);
+    const { data, error } = await createClient().rpc("revert_nickname_reset", { p_log_id: resetLog.id });
+    setBusy(false);
+    setConfirmRevert(false);
+    if (error || typeof data !== "string") {
+      console.error("[admin/reports] 닉네임 되돌리기 실패", error);
+      setError(
+        error?.code === "SM002"
+          ? `다른 회원이 이미 '${resetLog.previous_nickname}' 닉네임을 쓰고 있어 되돌릴 수 없어요.`
+          : error?.code === "42501"
+            ? "운영자만 되돌릴 수 있어요."
+            : error?.code === "PGRST202"
+              ? "DB 설정(nickname_reset_logs.sql)을 먼저 실행해 주세요."
+              : (error?.message ?? "되돌리지 못했어요. 다시 시도해 주세요."),
+      );
+      return;
+    }
+    setResetDone(null);
+    // 연결된 신고(이 카드가 아닐 수도 있음)는 DB 에서 '미처리'로 바뀌었으니 다시 읽어 목록·필터에 반영
+    if (resetLog.report_id) {
+      const { data: fresh } = await createClient()
+        .from("reports")
+        .select(REPORT_COLUMNS)
+        .eq("id", resetLog.report_id)
+        .maybeSingle();
+      if (fresh) onUpdated(fresh as unknown as Report);
+    }
+    await onNicknameReset(review.user_id, data);
+  }
 
   function openReset() {
     setError(null);
@@ -347,7 +435,7 @@ function ReportCard({
       );
       return;
     }
-    onNicknameReset(review.user_id, data);
+    await onNicknameReset(review.user_id, data);
     setResetDone(data);
     if (resetForm.resolve) {
       // 신고 상태·메모·처리 시각을 DB 값으로 다시 읽어 바로 반영
@@ -545,6 +633,68 @@ function ReportCard({
       )}
 
       {resetDone && <p className="mt-2 text-sm text-emerald-700">닉네임을 &lsquo;{resetDone}&rsquo;(으)로 바꿨어요.</p>}
+
+      {/* 되돌릴 수 있는 초기화 기록: 원래 닉네임은 되돌리기 전까지 누구도 다시 쓸 수 없음 */}
+      {review && resetLog && (
+        <div className="mt-2 flex items-center gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5">
+          <div className="min-w-0 flex-1 text-xs leading-relaxed text-amber-900">
+            <p className="truncate">
+              <span className="font-semibold">{resetLog.previous_nickname}</span> → {resetLog.reset_nickname}
+            </p>
+            <p className="text-amber-700/80">{formatDateTime(resetLog.reset_at)} 초기화 · 원래 닉네임 사용 금지 중</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setConfirmRevert(true);
+            }}
+            disabled={busy}
+            className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-amber-200 bg-white px-3 text-xs font-semibold text-amber-900 active:bg-amber-100 disabled:opacity-50"
+          >
+            <Undo2 size={14} /> 되돌리기
+          </button>
+        </div>
+      )}
+
+      {/* 되돌리기 확인 */}
+      {confirmRevert && review && resetLog && (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] items-center justify-center bg-black/40 px-6"
+          role="dialog"
+          aria-modal
+          aria-label="닉네임 되돌리기"
+        >
+          <div className="w-full max-w-[360px] rounded-2xl bg-white p-6">
+            <h2 className="text-lg font-bold">원래 닉네임으로 되돌릴까요?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-500">
+              <span className="font-semibold text-gray-900">{resetLog.reset_nickname}</span> →{" "}
+              <span className="font-semibold text-gray-900">{resetLog.previous_nickname}</span>
+              <br />
+              원래 닉네임 사용 금지도 함께 풀려요.
+              {resetLog.report_id && " 초기화 때 처리한 신고는 다시 '미처리'로 돌아가요."}
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRevert(false)}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={revertReset}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-black disabled:opacity-60"
+              >
+                {busy ? "되돌리는 중…" : "되돌리기"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
 
       {/* 닉네임 초기화 확인 */}

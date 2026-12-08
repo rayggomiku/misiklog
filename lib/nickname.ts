@@ -37,3 +37,22 @@ export const userTag = (userId: string) => `#${userId.replace(/-/g, "").slice(0,
 
 /** unique 제약 위반(닉네임 중복) 에러인지 */
 export const isUniqueViolation = (error: { code?: string } | null) => error?.code === "23505";
+
+/** 운영자가 초기화한 닉네임(되돌리기 전)이라 다시 쓸 수 없을 때 안내 */
+export const BLOCKED_NICKNAME_MESSAGE = "운영 정책으로 사용할 수 없는 닉네임이에요. 다른 닉네임을 입력해 주세요.";
+
+/** DB 트리거가 차단 닉네임 저장을 거부한 에러인지 (supabase/nickname_reset_logs.sql, SM001) */
+export const isBlockedNicknameError = (error: { code?: string } | null) => error?.code === "SM001";
+
+/**
+ * 운영자가 초기화한 닉네임(되돌리기 전)인지 미리 확인 — 저장 시 DB 트리거가 한 번 더 막는다.
+ * RPC 가 없는 DB(nickname_reset_logs.sql 미실행)면 false.
+ */
+export async function isNicknameBlocked(supabase: SupabaseClient, nickname: string) {
+  const { data, error } = await supabase.rpc("is_nickname_blocked", { p_nickname: nickname });
+  if (error) {
+    if (error.code === "PGRST202") return false;
+    throw error;
+  }
+  return data === true;
+}

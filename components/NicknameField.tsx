@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { NICKNAME_RULE, isNicknameTaken, validateNickname } from "@/lib/nickname";
+import { BLOCKED_NICKNAME_MESSAGE, NICKNAME_RULE, isNicknameBlocked, isNicknameTaken, validateNickname } from "@/lib/nickname";
 
 type Props = {
   userId: string;
@@ -33,9 +33,19 @@ export default function NicknameField({ userId, value, onChange, original, verif
     }
     setChecking(true);
     try {
-      const taken = await isNicknameTaken(createClient(), trimmed, userId);
-      setMessage(taken ? { text: "이미 사용 중인 닉네임이에요.", ok: false } : { text: "사용할 수 있는 닉네임이에요.", ok: true });
-      onVerified(taken ? null : trimmed);
+      const supabase = createClient();
+      const [taken, blocked] = await Promise.all([
+        isNicknameTaken(supabase, trimmed, userId),
+        isNicknameBlocked(supabase, trimmed),
+      ]);
+      setMessage(
+        blocked
+          ? { text: BLOCKED_NICKNAME_MESSAGE, ok: false }
+          : taken
+            ? { text: "이미 사용 중인 닉네임이에요.", ok: false }
+            : { text: "사용할 수 있는 닉네임이에요.", ok: true },
+      );
+      onVerified(taken || blocked ? null : trimmed);
     } catch {
       setMessage({ text: "확인 중 문제가 생겼어요. 다시 시도해 주세요.", ok: false });
     } finally {
