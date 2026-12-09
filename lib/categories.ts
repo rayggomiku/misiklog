@@ -16,6 +16,17 @@ export const LEGACY_OTHER = "기타";
 export const MEAT_CATEGORY = "고깃집";
 export const SEAFOOD_CATEGORY = "해산물·회";
 
+/**
+ * '카페/디저트' = 카페 · 베이커리 · 디저트 가게. '글로벌·아시안' 과 같은 방식으로 DB 에는 예전처럼 '카페' 로 저장한다
+ * (update_place_info RPC · 공공데이터 가져오기 · 분류 SQL 과 그대로 호환 — SQL 변경 없음).
+ *  - 화면 표시: categoryLabel('카페') → '카페/디저트'
+ *  - 저장:     categoryDbValue('카페/디저트') → '카페'
+ *  - 조회:     categoryOrFilter · inCategory 가 '카페/디저트' · 옛 '카페'(링크·쿼리 파라미터) 모두 '카페' 행으로 찾는다
+ */
+export const CAFE_CATEGORY = "카페/디저트";
+/** DB 에 저장되는 값 (옛 이름) */
+export const LEGACY_CAFE = "카페";
+
 /** 대표 메뉴형 업종 — supabase/menu_categories_chicken_burger_pizza.sql 로 상호명 기준 일괄 분류 (양식 · 기타 · 분식 등에서 분리) */
 export const CHICKEN_CATEGORY = "치킨";
 export const BURGER_CATEGORY = "햄버거";
@@ -32,7 +43,7 @@ export const CATEGORIES = [
   BURGER_CATEGORY,
   PIZZA_CATEGORY,
   "분식",
-  "카페",
+  CAFE_CATEGORY,
   "술집",
   GLOBAL_CATEGORY,
 ] as const;
@@ -61,15 +72,20 @@ const GLOBAL_EXCLUDES = [
   "볼링", "코인", "마트", "마켓", "식자재", "편의점", "마사지", "사우나",
 ];
 /** 목록에서 빼는 업종 (술집 · 카페 · 치킨 · 햄버거 · 피자 · 해산물·회는 각자 탭에서) */
-const GLOBAL_EXCLUDED_CATEGORIES = ["술집", "카페", CHICKEN_CATEGORY, BURGER_CATEGORY, PIZZA_CATEGORY, SEAFOOD_CATEGORY];
+const GLOBAL_EXCLUDED_CATEGORIES = ["술집", LEGACY_CAFE, CHICKEN_CATEGORY, BURGER_CATEGORY, PIZZA_CATEGORY, SEAFOOD_CATEGORY];
 
 /** 검색어로 '글로벌·아시안' 을 가리키는 말 */
 export const GLOBAL_ALIASES = [GLOBAL_CATEGORY, LEGACY_OTHER, "글로벌", "아시안", "세계음식"];
 
-/** DB 값 → 화면 이름 ('기타' → '글로벌·아시안') */
+/** 검색어로 '카페/디저트' 를 가리키는 말 */
+export const CAFE_ALIASES = [CAFE_CATEGORY, LEGACY_CAFE, "카페디저트", "카페·디저트", "디저트카페"];
+
+/** DB 값 → 화면 이름 ('기타' → '글로벌·아시안', '카페' → '카페/디저트') */
 export function categoryLabel(value: string | null | undefined): string {
   if (!value) return "";
-  return value === LEGACY_OTHER ? GLOBAL_CATEGORY : value;
+  if (value === LEGACY_OTHER) return GLOBAL_CATEGORY;
+  if (value === LEGACY_CAFE) return CAFE_CATEGORY;
+  return value;
 }
 
 /** 주소 값 등 아무 문자열 → 표준 카테고리 (옛 '기타' 도 받아 준다), 아니면 null */
@@ -78,9 +94,11 @@ export function toCategory(value: string | null | undefined): Category | null {
   return (CATEGORIES as readonly string[]).includes(label) ? (label as Category) : null;
 }
 
-/** 화면 카테고리 → DB 에 저장할 값 ('글로벌·아시안' → '기타') */
+/** 화면 카테고리 → DB 에 저장할 값 ('글로벌·아시안' → '기타', '카페/디저트' → '카페') */
 export function categoryDbValue(category: string): string {
-  return category === GLOBAL_CATEGORY ? LEGACY_OTHER : category;
+  if (category === GLOBAL_CATEGORY) return LEGACY_OTHER;
+  if (category === CAFE_CATEGORY) return LEGACY_CAFE;
+  return category;
 }
 
 function hasGlobalKeyword(name: string) {
@@ -94,7 +112,9 @@ function hasGlobalKeyword(name: string) {
  * 옛 '기타' 라는 이유만으로는 넣지 않는다 (호프 · 노래방 · 치킨 등이 섞여 있어서).
  */
 export function inCategory(place: { name: string; category: string }, category: string): boolean {
-  if (category !== GLOBAL_CATEGORY) return place.category === category;
+  // 옛 이름('카페' · '기타')으로 들어와도 화면 이름 기준으로 비교 ('카페' 행 = '카페/디저트')
+  category = categoryLabel(category);
+  if (category !== GLOBAL_CATEGORY) return categoryLabel(place.category) === category;
   if (place.category === GLOBAL_CATEGORY) return true;
   return !GLOBAL_EXCLUDED_CATEGORIES.includes(place.category) && hasGlobalKeyword(place.name);
 }
@@ -104,7 +124,9 @@ export function inCategory(place: { name: string; category: string }, category: 
  * 상호명 조건은 지도 영역 · 주소 · 상호명처럼 범위를 좁히는 다른 조건과 함께 쓴다 (전체 매장에 단독으로 쓰면 느릴 수 있음).
  */
 export function categoryOrFilter(category: string): string {
-  if (category !== GLOBAL_CATEGORY) return `category.eq.${category}`;
+  category = categoryLabel(category);
+  // '카페/디저트' → DB 값 '카페' (슬래시가 든 화면 이름을 쿼리에 그대로 넣지 않는다)
+  if (category !== GLOBAL_CATEGORY) return `category.eq.${categoryDbValue(category)}`;
   // 키워드 40여 개를 ilike 로 따로 걸면 매장마다 40번 비교해 넓은 지도 영역에서 시간 초과 → 정규식 한 번으로 (imatch = ~*)
   return [
     `category.eq.${GLOBAL_CATEGORY}`,

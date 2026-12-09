@@ -255,7 +255,7 @@ const Snack = ({ size }: { size: number }) => (
   </Svg>
 );
 
-/** 카페: 크레마 커피 잔 + 크루아상 */
+/** 카페/디저트: 크레마 커피 잔 + 크루아상 */
 const Cafe = ({ size }: { size: number }) => (
   <Svg size={size}>
     <defs>
@@ -375,7 +375,7 @@ export const CATEGORY_ICONS = {
   일식: Japanese,
   양식: Western,
   분식: Snack,
-  카페: Cafe,
+  "카페/디저트": Cafe,
   술집: Bar,
   "글로벌·아시안": Global,
 } as const;

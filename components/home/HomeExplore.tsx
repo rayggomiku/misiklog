@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Navigation } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
-import { GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
+import { CAFE_CATEGORY, GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
 import CategoryIcon, { type CategoryIconKey } from "@/components/home/CategoryIcons";
 
 /**
@@ -21,7 +21,7 @@ const TYPE_ITEMS: CategoryIconKey[] = [
   "일식",
   "양식",
   "분식",
-  "카페",
+  CAFE_CATEGORY,
   "술집",
   GLOBAL_CATEGORY,
 ];
@@ -110,7 +110,7 @@ export default function HomeExplore() {
                   className="flex w-full flex-col items-center transition-transform duration-150 active:scale-95"
                 >
                   <CategoryIcon name={label} size={46} />
-                  {/* '글로벌·아시안' 처럼 긴 이름은 한 줄에 들어가게 살짝 좁혀서 */}
+                  {/* '글로벌·아시안' · '카페/디저트' 처럼 긴 이름은 한 줄에 들어가게 살짝 좁혀서 */}
                   <span
                     className={`mt-2 whitespace-nowrap font-medium text-neutral-800 ${
                       label.length > 4 ? "text-[11px] tracking-[-0.04em]" : "text-[12px]"

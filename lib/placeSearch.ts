@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  CAFE_ALIASES,
+  CAFE_CATEGORY,
   GLOBAL_ALIASES,
   GLOBAL_CATEGORY,
   categoryOrFilter,
@@ -38,7 +40,7 @@ const FOOD_TO_CATEGORY: Record<string, Category> = {};
     ],
     ["치킨", ["치킨", "통닭", "닭강정", "후라이드", "양념치킨", "교촌", "bbq", "bhc", "굽네", "푸라닭", "처갓집", "페리카나"]],
     ["피자", ["피자", "화덕피자", "도미노", "피자헛", "파파존스", "피자알볼로", "피자스쿨"]],
-    ["카페", ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익"]],
+    [CAFE_CATEGORY, ["커피", "디저트", "베이커리", "빵", "빵집", "케이크", "케익", "마카롱", "도넛", "와플", "빙수"]],
     ["분식", ["떡볶이", "김밥", "순대", "튀김", "라면"]],
     ["술집", ["호프", "주점", "포차", "포장마차", "맥주", "막걸리", "와인바", "펍"]],
     [
@@ -78,6 +80,7 @@ export function addressOfKeyword(token: string): string | null {
 /** 검색어 한 단어가 가리키는 카테고리 (없으면 null) */
 export function categoryOfKeyword(token: string): Category | null {
   if (GLOBAL_ALIASES.includes(token)) return GLOBAL_CATEGORY;
+  if (CAFE_ALIASES.includes(token)) return CAFE_CATEGORY;
   const category = toCategory(token);
   if (category) return category;
   return FOOD_TO_CATEGORY[token] ?? null;

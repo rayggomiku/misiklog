@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, MapPin, Share2, Sparkles, Star, Utensils, X } from "lucide-react";
-import { GLOBAL_CATEGORY } from "@/lib/categories";
+import { CAFE_CATEGORY, GLOBAL_CATEGORY, categoryLabel } from "@/lib/categories";
 import { pct, type TasteAnalysis, type tasteMbti } from "@/lib/tasteAnalysis";
 import { formatVisitDate } from "@/lib/visitDate";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
@@ -21,7 +21,7 @@ const CATEGORY_COMMENT: Record<string, string> = {
   치킨: "1인 1닭을 실천하는 치킨 마니아",
   햄버거: "번과 패티의 조화를 아는 버거 러버",
   피자: "치즈 늘어나는 한 조각에 행복한 피자파",
-  카페: "커피 향 따라 다니는 카페 탐험가",
+  [CAFE_CATEGORY]: "커피 향 따라 다니는 카페·디저트 탐험가",
   분식: "떡볶이 앞에서 무장해제되는 분식러",
   술집: "좋은 안주와 한 잔을 아는 술자리 미식가",
   [GLOBAL_CATEGORY]: "국경을 넘나드는 글로벌 미식가",
@@ -113,7 +113,8 @@ function buildReport(reviews: MyReview[], topCategory: string | null) {
 
 /** DB category → 화면 이름 비교 (옛 '기타' 는 글로벌·아시안) */
 function labelMatches(dbCategory: string, label: string) {
-  return dbCategory === label || (dbCategory === "기타" && label === GLOBAL_CATEGORY);
+  // 옛 저장값('기타' → 글로벌·아시안, '카페' → 카페/디저트)도 화면 이름으로 맞춰 비교
+  return categoryLabel(dbCategory) === label;
 }
 
 /**

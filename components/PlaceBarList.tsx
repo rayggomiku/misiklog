@@ -19,7 +19,7 @@ const BADGE_COLORS: Record<string, string> = {
   치킨: "bg-[#FFF4E0] text-[#C2570C]",
   햄버거: "bg-[#FDF0E1] text-[#9A5B13]",
   피자: "bg-[#FFEEE8] text-[#D9480F]",
-  카페: "bg-[#F4EDE6] text-[#8B5E3C]",
+  "카페/디저트": "bg-[#F4EDE6] text-[#8B5E3C]",
   분식: "bg-[#FFEDF3] text-[#D6336C]",
   술집: "bg-[#F3EEFF] text-[#7048E8]",
   [GLOBAL_CATEGORY]: "bg-[#EEF7EE] text-[#2F9E44]",
