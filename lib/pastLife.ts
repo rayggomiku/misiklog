@@ -1,4 +1,4 @@
-import { GLOBAL_CATEGORY } from "@/lib/categories";
+import { CAFE_CATEGORY, GLOBAL_CATEGORY } from "@/lib/categories";
 import { pct, type TasteAnalysis } from "@/lib/tasteAnalysis";
 
 /**
@@ -94,7 +94,7 @@ const CATEGORY_WORLD: Record<string, World> = {
   일식: "japan",
   "해산물·회": "japan",
   중식: "china",
-  카페: "wander",
+  [CAFE_CATEGORY]: "wander",
   [GLOBAL_CATEGORY]: "wander",
 };
 

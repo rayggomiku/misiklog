@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   BURGER_CATEGORY,
+  CAFE_CATEGORY,
   CHICKEN_CATEGORY,
   GLOBAL_CATEGORY,
   MEAT_CATEGORY,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/categories";
 
 /** 그랜드 슬램 7개 카테고리 (처음 정한 그대로 — 술집 · 고깃집 · 해산물·회는 나중에 생긴 칸이라 제외) */
-const GRAND_SLAM_CATEGORIES = ["한식", "중식", "일식", "양식", "분식", "카페", GLOBAL_CATEGORY];
+const GRAND_SLAM_CATEGORIES = ["한식", "중식", "일식", "양식", "분식", CAFE_CATEGORY, GLOBAL_CATEGORY];
 import { regionTextOf } from "@/lib/regions";
 import { isMissingSchema } from "@/lib/placeMenus";
 

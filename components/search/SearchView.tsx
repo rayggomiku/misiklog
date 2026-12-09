@@ -7,6 +7,7 @@ import { ArrowLeft, Clock, MapPin, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   BURGER_CATEGORY,
+  CAFE_CATEGORY,
   CHICKEN_CATEGORY,
   GLOBAL_CATEGORY,
   MEAT_CATEGORY,
@@ -31,7 +32,7 @@ const QUICK_CATEGORIES: Category[] = [
   CHICKEN_CATEGORY,
   BURGER_CATEGORY,
   PIZZA_CATEGORY,
-  "카페",
+  CAFE_CATEGORY,
   "분식",
   GLOBAL_CATEGORY,
 ];
