@@ -71,48 +71,40 @@ const Korean = ({ size }: { size: number }) => (
   </Svg>
 );
 
-/** 고깃집: 불판 위 삼겹살 (선홍 살코기 + 하얀 지방 층) + 아래 숯불 */
+/** 고깃집: 숯불 비치는 네모 석쇠 위 두툼한 삼겹살 + 김 · 마늘 · 고추 */
 const Meat = ({ size }: { size: number }) => (
   <Svg size={size}>
     <defs>
-      <linearGradient id="ci-meat-pan" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#4B4F57" />
-        <stop offset="1" stopColor="#1F2227" />
-      </linearGradient>
-      <linearGradient id="ci-meat-lean" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#FF7A7A" />
-        <stop offset="1" stopColor="#D32F45" />
-      </linearGradient>
-      <radialGradient id="ci-meat-fire" cx=".5" cy=".5" r=".5">
-        <stop offset="0" stopColor="#FFB74D" />
-        <stop offset=".55" stopColor="#FF6D3A" stopOpacity=".8" />
-        <stop offset="1" stopColor="#FF6D3A" stopOpacity="0" />
+      <radialGradient id="ci-meat-coal" cx=".5" cy=".55" r=".55">
+        <stop offset="0" stopColor="#FFE3A8" />
+        <stop offset=".6" stopColor="#FFB45C" />
+        <stop offset="1" stopColor="#FF7A35" />
       </radialGradient>
-      <g id="ci-meat-slice">
-        {/* 삼겹살 한 줄: 살코기 · 지방 층이 번갈아 (위쪽 노릇하게 구운 면) */}
-        <rect x="0" y="0" width="26" height="9" rx="3" fill="url(#ci-meat-lean)" />
-        <rect x="0" y="0" width="26" height="2.2" rx="1.1" fill="#FFF3E6" />
-        <rect x="0" y="4" width="26" height="1.6" fill="#FFF3E6" />
-        <rect x="0" y="7.2" width="26" height="1.8" rx=".9" fill="#FFE4CC" />
-        <path d="M3 1.1h8" stroke="#fff" strokeWidth="1" strokeLinecap="round" opacity=".9" />
-      </g>
+      <linearGradient id="ci-meat-lean" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#FF8A6B" />
+        <stop offset="1" stopColor="#E2463A" />
+      </linearGradient>
     </defs>
-    {/* 숯불 열기 (불판 아래로 은은하게) */}
-    <ellipse cx="24" cy="38" rx="22" ry="9" fill="url(#ci-meat-fire)" />
-    {/* 불판 */}
-    <ellipse cx="24" cy="27" rx="22" ry="13" fill="url(#ci-meat-pan)" />
-    <ellipse cx="24" cy="26" rx="19" ry="10.5" fill="#2B2F36" />
-    <g stroke="#5A606B" strokeWidth="1.2" strokeLinecap="round" opacity=".8">
-      <path d="M9 22h30M6.5 26h35M8 30h32M12 34h24" />
+    {/* 김 */}
+    <g stroke="#CBD2D9" strokeWidth="1.8" strokeLinecap="round" fill="none">
+      <path d="M19 9c-1.6-2 1.6-3.4 0-6" />
+      <path d="M27 9c-1.6-2 1.6-3.4 0-6" />
     </g>
-    <path d="M7 21c3-4 9-6.5 15-7" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" fill="none" opacity=".25" />
-    {/* 삼겹살 2줄 */}
-    <use href="#ci-meat-slice" transform="translate(7 14) rotate(-10)" />
-    <use href="#ci-meat-slice" transform="translate(15 24) rotate(-10)" />
-    {/* 마늘 · 청양고추 */}
-    <ellipse cx="38" cy="18" rx="3" ry="2.3" fill="#FFF8E1" stroke="#E9D9A8" strokeWidth=".8" />
-    <circle cx="10.5" cy="30" r="2.4" fill="#43A047" />
-    <circle cx="10.5" cy="30" r="1.1" fill="#C5E1A5" />
+    {/* 네모 석쇠: 숯불 빛 + 가로 격자 + 테두리 */}
+    <rect x="4" y="14" width="40" height="28" rx="8" fill="url(#ci-meat-coal)" />
+    <path d="M4 21h40M4 28h40M4 35h40" stroke="#5B6170" strokeWidth="1.3" />
+    <rect x="4" y="14" width="40" height="28" rx="8" fill="none" stroke="#4A4F5C" strokeWidth="2.6" />
+    {/* 두툼한 삼겹살: 살코기 + 크림색 지방 층 + 구운 자국 */}
+    <g transform="rotate(-6 24 23.5)">
+      <rect x="9" y="17" width="30" height="13" rx="4" fill="url(#ci-meat-lean)" />
+      <rect x="9" y="17" width="30" height="3.2" rx="1.6" fill="#FFF1E2" />
+      <rect x="9.5" y="23.2" width="29" height="1.8" rx=".9" fill="#FFE2CC" />
+      <path d="M17 20.5v8M25 20.5v8M33 20.5v8" stroke="#A8321F" strokeWidth="1.6" strokeLinecap="round" opacity=".4" />
+    </g>
+    {/* 마늘 · 고추 */}
+    <circle cx="13" cy="36" r="2.6" fill="#FFF8E6" stroke="#E8D3A6" strokeWidth=".8" />
+    <circle cx="35" cy="36.5" r="2.4" fill="#43A047" />
+    <circle cx="35" cy="36.5" r="1.1" fill="#C5E1A5" />
   </Svg>
 );
 
