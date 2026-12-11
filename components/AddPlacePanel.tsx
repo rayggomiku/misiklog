@@ -358,11 +358,11 @@ export default function AddPlacePanel({
                 href={nameSearchUrl(trimmed)}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={`네이버에서 검색: ${trimmed}`}
+                aria-label={`새 창에서 주소 확인: ${trimmed}`}
                 className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 text-xs font-medium text-gray-700 active:bg-gray-100"
               >
                 <Search size={12} className="text-gray-500" />
-                네이버에서 검색
+                주소 확인하기
                 <ExternalLink size={11} className="text-gray-400" />
               </a>
             ) : (
@@ -372,7 +372,7 @@ export default function AddPlacePanel({
                 className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 text-xs font-medium text-gray-400 active:bg-gray-100"
               >
                 <Search size={12} />
-                네이버에서 검색
+                주소 확인하기
                 <ExternalLink size={11} />
               </button>
             )}

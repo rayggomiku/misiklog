@@ -192,7 +192,7 @@ export default function PlaceEditSheet({
             rel="noopener noreferrer"
             className="-mr-1 flex h-8 items-center gap-1 rounded-full px-2 text-xs font-medium text-gray-500 active:bg-gray-100"
           >
-            <Search size={13} /> 영업시간 검색해서 확인하기
+            <Search size={13} /> 검색으로 확인하기
           </a>
         </div>
         <textarea

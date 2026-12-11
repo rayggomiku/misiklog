@@ -3,9 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Database, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
 import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
 
@@ -20,7 +19,6 @@ export default function SettingsPage() {
   /** undefined = 확인 중, null = 비로그인 */
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const [doc, setDoc] = useState<PolicyDoc | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -168,8 +166,9 @@ export default function SettingsPage() {
       {/* 안내 */}
       <Group title="안내">
         <Row icon={<BookOpen size={19} />} label="스푼마크 가이드 다시 보기" onClick={() => setWelcomeOpen(true)} />
-        <Row icon={<FileText size={19} />} label="이용약관" onClick={() => setDoc(TERMS_OF_SERVICE)} />
-        <Row icon={<ShieldCheck size={19} />} label="개인정보처리방침" onClick={() => setDoc(PRIVACY_POLICY)} />
+        <Row icon={<FileText size={19} />} label="이용약관" href="/terms" />
+        <Row icon={<ShieldCheck size={19} />} label="개인정보처리방침" href="/privacy" />
+        <Row icon={<Database size={19} />} label="데이터 및 오픈소스 출처" href="/licenses" />
       </Group>
 
       {/* 서비스 */}
@@ -204,32 +203,6 @@ export default function SettingsPage() {
       )}
 
       {welcomeOpen && <WelcomeModal onClose={() => setWelcomeOpen(false)} />}
-
-      {/* 약관 전문 */}
-      {doc && (
-        <div className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] flex-col bg-white" role="dialog" aria-modal aria-label={doc.title}>
-          <header className="flex h-14 shrink-0 items-center justify-between border-b border-gray-100 pl-5 pr-2">
-            <h2 className="text-base font-bold">{doc.title}</h2>
-            <button
-              type="button"
-              onClick={() => setDoc(null)}
-              aria-label="닫기"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-gray-500 active:bg-gray-100"
-            >
-              <X size={22} />
-            </button>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
-            <p className="text-xs text-gray-400">시행일 {doc.updated} · 베타 기간 버전</p>
-            {doc.sections.map((s) => (
-              <section key={s.heading} className="mt-5">
-                <h3 className="text-sm font-bold text-gray-900">{s.heading}</h3>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-gray-600">{s.body}</p>
-              </section>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* 회원 탈퇴 확인 */}
       {withdrawOpen && (
