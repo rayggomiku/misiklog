@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { BLOCKED_NICKNAME_MESSAGE, NICKNAME_RULE, isBlockedNicknameError, validateNickname } from "@/lib/nickname";
+import {
+  NICKNAME_LOCKED_MESSAGE,
+  fetchUserSanctions,
+  isNicknameLockedError,
+  type ActiveSanction,
+} from "@/lib/sanctions";
+import SanctionNotice from "@/components/SanctionNotice";
 
 const TERMS = [
   {
@@ -28,14 +35,21 @@ export default function OnboardingPage() {
   const [agreed, setAgreed] = useState<Record<TermKey, boolean>>({ service: false, privacy: false });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 운영자가 건 닉네임 변경 제한 — 있으면 지금 닉네임 그대로 약관 동의만 저장 */
+  const [nicknameLock, setNicknameLock] = useState<ActiveSanction | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return router.replace("/login");
-      const { data } = await supabase.from("users").select("nickname, agreed_terms").eq("id", user.id).maybeSingle();
+      const [{ data }, sanctions] = await Promise.all([
+        supabase.from("users").select("nickname, agreed_terms").eq("id", user.id).maybeSingle(),
+        fetchUserSanctions(supabase, user.id),
+      ]);
       if (data?.agreed_terms) return router.replace("/");
+      // 닉네임이 아직 없으면 바꾸는 게 아니라 처음 정하는 것 (DB 도 허용)
+      setNicknameLock(data?.nickname ? sanctions.nickname : null);
       setUserId(user.id);
       setNickname(data?.nickname ?? "");
     })();
@@ -43,23 +57,29 @@ export default function OnboardingPage() {
 
   const allAgreed = agreed.service && agreed.privacy;
   const trimmed = nickname.trim();
-  // 닉네임은 중복 허용 → 형식(2~12자 등) + 금지어·도배만 실시간 확인
-  const nicknameError = trimmed === "" ? null : validateNickname(trimmed);
-  const nicknameOk = trimmed !== "" && nicknameError === null;
+  // 닉네임은 중복 허용 → 형식(2~12자 등) + 금지어·도배만 실시간 확인 (변경 제한 중이면 검사하지 않음)
+  const nicknameError = nicknameLock || trimmed === "" ? null : validateNickname(trimmed);
+  const nicknameOk = !!nicknameLock || (trimmed !== "" && nicknameError === null);
   const canSubmit = allAgreed && nicknameOk && !saving;
 
   async function submit() {
     if (!userId || !canSubmit) return;
-    const invalid = validateNickname(trimmed);
+    const invalid = nicknameLock ? null : validateNickname(trimmed);
     if (invalid) return setError(invalid);
     setSaving(true);
     setError(null);
     const { error } = await createClient()
       .from("users")
-      .update({ nickname: trimmed, agreed_terms: true })
+      .update(nicknameLock ? { agreed_terms: true } : { nickname: trimmed, agreed_terms: true })
       .eq("id", userId);
     if (error) {
-      setError(isBlockedNicknameError(error) ? BLOCKED_NICKNAME_MESSAGE : "저장하지 못했어요. 다시 시도해 주세요.");
+      setError(
+        isNicknameLockedError(error)
+          ? NICKNAME_LOCKED_MESSAGE
+          : isBlockedNicknameError(error)
+            ? BLOCKED_NICKNAME_MESSAGE
+            : "저장하지 못했어요. 다시 시도해 주세요.",
+      );
       setSaving(false);
       return;
     }
@@ -86,11 +106,16 @@ export default function OnboardingPage() {
           onChange={(e) => setNickname(e.target.value)}
           maxLength={12}
           placeholder="닉네임"
-          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500"
+          disabled={!!nicknameLock}
+          className="h-12 w-full rounded-xl border border-gray-300 px-4 text-base outline-none focus:border-orange-500 disabled:bg-gray-50 disabled:text-gray-500"
         />
-        <p className={`mt-2 text-xs ${nicknameError ? "text-red-500" : "text-gray-400"}`}>
-          {nicknameError ?? `자동으로 정해진 닉네임이에요. 원하면 바꿀 수 있어요. (${NICKNAME_RULE})`}
-        </p>
+        {nicknameLock ? (
+          <SanctionNotice type="nickname" sanction={nicknameLock} className="mt-2" />
+        ) : (
+          <p className={`mt-2 text-xs ${nicknameError ? "text-red-500" : "text-gray-400"}`}>
+            {nicknameError ?? `자동으로 정해진 닉네임이에요. 원하면 바꿀 수 있어요. (${NICKNAME_RULE})`}
+          </p>
+        )}
       </div>
 
       <div className="mt-8">

@@ -3,9 +3,36 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, ShieldAlert, Star, Trash2, Undo2, UserX } from "lucide-react";
+import { ArrowLeft, Ban, ChevronRight, ShieldAlert, Star, Trash2, Undo2, UserX } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { categoryLabel } from "@/lib/categories";
+import {
+  NO_SANCTIONS,
+  SANCTION_COLUMNS,
+  SANCTION_DURATIONS,
+  SANCTION_LABEL,
+  SANCTION_REASON_MAX,
+  activeSanctions,
+  sanctionEndLabel,
+  type SanctionRow,
+  type SanctionType,
+  type UserSanctions,
+} from "@/lib/sanctions";
+
+const SANCTION_TYPES: SanctionType[] = ["review", "nickname"];
+
+/** 리뷰 작성자들의 지금 유효한 이용 제한. 칸이 없는 DB(user_sanctions.sql 미실행)면 빈 Map */
+async function fetchAuthorSanctions(userIds: string[]): Promise<Map<string, UserSanctions>> {
+  const map = new Map<string, UserSanctions>();
+  if (!userIds.length) return map;
+  const { data, error } = await createClient().from("users").select(`id, ${SANCTION_COLUMNS}`).in("id", userIds);
+  if (error) {
+    if (error.code !== "42703") console.error("[admin/reports] 이용 제한 조회 실패", error);
+    return map;
+  }
+  for (const row of (data ?? []) as unknown as (SanctionRow & { id: string })[]) map.set(row.id, activeSanctions(row));
+  return map;
+}
 
 type ReportStatus = "pending" | "resolved" | "dismissed";
 type Filter = "all" | ReportStatus;
@@ -116,6 +143,8 @@ export default function AdminReportsPage() {
   const [places, setPlaces] = useState<Map<string, PlaceTarget>>(new Map());
   /** 리뷰 작성자별 되돌릴 수 있는 닉네임 초기화 기록 */
   const [resetLogs, setResetLogs] = useState<Map<string, ResetLog>>(new Map());
+  /** 리뷰 작성자별 지금 걸려 있는 이용 제한 */
+  const [sanctions, setSanctions] = useState<Map<string, UserSanctions>>(new Map());
   const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<Filter>("pending");
 
@@ -153,10 +182,12 @@ export default function AdminReportsPage() {
     if (reviewRes.error) console.error("[admin/reports] 신고 리뷰 조회 실패", reviewRes.error);
     if (placeRes.error) console.error("[admin/reports] 신고 매장 조회 실패", placeRes.error);
     const reviewList = (reviewRes.data ?? []) as unknown as ReviewTarget[];
-    const logs = await fetchActiveResetLogs([...new Set(reviewList.map((r) => r.user_id))]);
+    const authorIds = [...new Set(reviewList.map((r) => r.user_id))];
+    const [logs, authorSanctions] = await Promise.all([fetchActiveResetLogs(authorIds), fetchAuthorSanctions(authorIds)]);
     setReviews(new Map(reviewList.map((r) => [r.id, r])));
     setPlaces(new Map(((placeRes.data ?? []) as unknown as PlaceTarget[]).map((p) => [p.id, p])));
     setResetLogs(logs);
+    setSanctions(authorSanctions);
     setReports(list);
   }, []);
 
@@ -219,6 +250,12 @@ export default function AdminReportsPage() {
       else next.delete(userId);
       return next;
     });
+  }
+
+  /** 이용 제한 적용·해제 후 그 유저의 제한 상태를 다시 읽는다 (같은 작성자의 다른 신고 카드에도 반영) */
+  async function refreshSanctions(userId: string) {
+    const fresh = await fetchAuthorSanctions([userId]);
+    setSanctions((prev) => new Map(prev).set(userId, fresh.get(userId) ?? NO_SANCTIONS));
   }
 
   /** 리뷰 삭제 후 목록에서 '삭제된 리뷰' 로 보이게 */
@@ -322,9 +359,11 @@ export default function AdminReportsPage() {
                   review={r.target_type === "review" ? reviews.get(r.target_id) : undefined}
                   place={r.target_type === "place" ? places.get(r.target_id) : undefined}
                   resetLog={r.target_type === "review" ? resetLogs.get(reviews.get(r.target_id)?.user_id ?? "") : undefined}
+                  sanctions={r.target_type === "review" ? sanctions.get(reviews.get(r.target_id)?.user_id ?? "") : undefined}
                   onUpdated={applyUpdate}
                   onReviewDeleted={forgetReview}
                   onNicknameReset={renameUser}
+                  onSanctionsChanged={refreshSanctions}
                 />
               ))}
             </ul>
@@ -343,18 +382,23 @@ function ReportCard({
   review,
   place,
   resetLog,
+  sanctions,
   onUpdated,
   onReviewDeleted,
   onNicknameReset,
+  onSanctionsChanged,
 }: {
   report: Report;
   review: ReviewTarget | undefined;
   place: PlaceTarget | undefined;
   /** 리뷰 작성자의 되돌릴 수 있는 닉네임 초기화 기록 */
   resetLog: ResetLog | undefined;
+  /** 리뷰 작성자에게 지금 걸려 있는 이용 제한 */
+  sanctions: UserSanctions | undefined;
   onUpdated: (r: Report) => void;
   onReviewDeleted: (reviewId: string) => void;
   onNicknameReset: (userId: string, nickname: string) => Promise<void>;
+  onSanctionsChanged: (userId: string) => Promise<void>;
 }) {
   const [note, setNote] = useState(report.resolution_note ?? "");
   // 다른 카드의 되돌리기 등으로 이 신고의 메모가 바깥에서 바뀌면 입력 칸도 맞춘다
@@ -370,6 +414,95 @@ function ReportCard({
   const [resetForm, setResetForm] = useState<{ note: string; resolve: boolean } | null>(null);
   const [resetDone, setResetDone] = useState<string | null>(null);
   const [confirmRevert, setConfirmRevert] = useState(false);
+  /** 이용 제한 창 (null = 닫힘). days: 0 = 제재 없음, null = 영구 */
+  const [sanctionForm, setSanctionForm] = useState<{
+    types: SanctionType[];
+    days: number | null;
+    reason: string;
+    resolve: boolean;
+  } | null>(null);
+  /** 해제 확인 중인 제한 종류 */
+  const [confirmLift, setConfirmLift] = useState<SanctionType | null>(null);
+  const [sanctionDone, setSanctionDone] = useState<string | null>(null);
+
+  function openSanction() {
+    setError(null);
+    setSanctionDone(null);
+    setSanctionForm({ types: ["review"], days: 7, reason: report.reason, resolve: report.status === "pending" });
+  }
+
+  function sanctionErrorMessage(error: { code?: string; message?: string } | null, fallback: string) {
+    return error?.code === "42501"
+      ? "운영자만 이용 제한을 바꿀 수 있어요."
+      : error?.code === "PGRST202"
+        ? "DB 설정(user_sanctions.sql)을 먼저 실행해 주세요."
+        : error?.code === "22023" || error?.code === "P0002"
+          ? (error.message ?? fallback)
+          : fallback;
+  }
+
+  /** 이용 제한 적용 (운영자 전용 RPC). '제재 없음' 이면 신고 처리만 */
+  async function applySanction() {
+    if (!review || !sanctionForm) return;
+    const { types, days, reason, resolve } = sanctionForm;
+    const resolveReport = resolve && report.status === "pending";
+    if (days === 0) {
+      if (resolveReport) await setStatus("resolved");
+      setSanctionForm(null);
+      return;
+    }
+    if (!types.length) return setError("제한 종류를 골라 주세요.");
+    setBusy(true);
+    setError(null);
+    const supabase = createClient();
+    const { error } = await supabase.rpc("apply_user_sanction", {
+      p_user_id: review.user_id,
+      p_types: types,
+      p_days: days,
+      p_reason: reason.trim() || null,
+      p_report_id: resolveReport ? report.id : null,
+      p_note: resolveReport ? note.trim() || null : null,
+    });
+    if (error) {
+      console.error("[admin/reports] 이용 제한 실패", error);
+      setBusy(false);
+      setSanctionForm(null);
+      setError(sanctionErrorMessage(error, "이용 제한을 적용하지 못했어요. 다시 시도해 주세요."));
+      return;
+    }
+    if (resolveReport) {
+      const { data: fresh } = await supabase.from("reports").select(REPORT_COLUMNS).eq("id", report.id).maybeSingle();
+      if (fresh) {
+        const updated = fresh as unknown as Report;
+        setNote(updated.resolution_note ?? "");
+        onUpdated(updated);
+      }
+    }
+    await onSanctionsChanged(review.user_id);
+    setSanctionDone(
+      `${types.map((t) => SANCTION_LABEL[t]).join(" · ")}을(를) ${days === null ? "영구 적용" : `${days}일 적용`}했어요.`,
+    );
+    setBusy(false);
+    setSanctionForm(null);
+  }
+
+  /** 이용 제한 해제 (운영자 전용 RPC) */
+  async function liftSanction(type: SanctionType) {
+    if (!review) return;
+    setBusy(true);
+    setError(null);
+    const { error } = await createClient().rpc("lift_user_sanction", { p_user_id: review.user_id, p_types: [type] });
+    setConfirmLift(null);
+    if (error) {
+      console.error("[admin/reports] 이용 제한 해제 실패", error);
+      setBusy(false);
+      setError(sanctionErrorMessage(error, "제한을 해제하지 못했어요. 다시 시도해 주세요."));
+      return;
+    }
+    await onSanctionsChanged(review.user_id);
+    setSanctionDone(`${SANCTION_LABEL[type]}을(를) 해제했어요.`);
+    setBusy(false);
+  }
 
   /** 되돌리기: 원래 닉네임 복구 + 재사용 차단 해제 (운영자 전용 RPC) */
   async function revertReset() {
@@ -632,6 +765,42 @@ function ReportCard({
         </div>
       )}
 
+      {review && (
+        <button
+          type="button"
+          onClick={openSanction}
+          disabled={busy}
+          className="mt-2 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 text-sm font-medium text-red-600 active:bg-red-50 disabled:opacity-50"
+        >
+          <Ban size={16} /> 이용 제한 (리뷰 작성 · 닉네임 변경)
+        </button>
+      )}
+
+      {/* 작성자에게 지금 걸려 있는 제한: 만료 일시 또는 영구 + 해제 */}
+      {review &&
+        sanctions &&
+        SANCTION_TYPES.filter((t) => sanctions[t]).map((t) => (
+          <div key={t} className="mt-2 flex items-center gap-2 rounded-xl bg-red-50 px-3.5 py-2.5">
+            <div className="min-w-0 flex-1 text-xs leading-relaxed">
+              <p className="font-semibold text-red-700">{SANCTION_LABEL[t]} 중</p>
+              <p className="text-red-600/80">{sanctionEndLabel(sanctions[t]!)}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setConfirmLift(t);
+              }}
+              disabled={busy}
+              className="flex h-9 shrink-0 items-center rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 active:bg-red-100 disabled:opacity-50"
+            >
+              해제
+            </button>
+          </div>
+        ))}
+
+      {sanctionDone && <p className="mt-2 text-sm text-emerald-700">{sanctionDone}</p>}
+
       {resetDone && <p className="mt-2 text-sm text-emerald-700">닉네임을 &lsquo;{resetDone}&rsquo;(으)로 바꿨어요.</p>}
 
       {/* 되돌릴 수 있는 초기화 기록: 원래 닉네임은 되돌리기 전까지 누구도 다시 쓸 수 없음 */}
@@ -746,6 +915,148 @@ function ReportCard({
                 className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-black disabled:opacity-60"
               >
                 {busy ? "바꾸는 중…" : "초기화하기"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 이용 제한 적용 */}
+      {sanctionForm && review && (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] items-center justify-center bg-black/40 px-6"
+          role="dialog"
+          aria-modal
+          aria-label="이용 제한"
+        >
+          <div className="max-h-[90dvh] w-full max-w-[360px] overflow-y-auto rounded-2xl bg-white p-6">
+            <h2 className="text-lg font-bold">이용 제한</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              대상 <span className="font-semibold text-gray-900">{review.user?.nickname ?? "탈퇴한 회원"}</span>
+            </p>
+
+            <p className="mt-4 text-sm font-semibold text-gray-700">기간</p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {SANCTION_DURATIONS.map((d) => (
+                <button
+                  key={d.label}
+                  type="button"
+                  onClick={() => setSanctionForm({ ...sanctionForm, days: d.days })}
+                  aria-pressed={sanctionForm.days === d.days}
+                  className={`h-11 rounded-xl border text-sm ${
+                    sanctionForm.days === d.days
+                      ? d.days === 0
+                        ? "border-gray-900 bg-gray-900 font-semibold text-white"
+                        : "border-red-500 bg-red-500 font-semibold text-white"
+                      : "border-gray-200 text-gray-700 active:bg-gray-50"
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+
+            {sanctionForm.days !== 0 && (
+              <>
+                <p className="mt-4 text-sm font-semibold text-gray-700">제한 종류</p>
+                {SANCTION_TYPES.map((t) => (
+                  <label key={t} className="mt-1 flex min-h-11 items-center gap-2 text-sm text-gray-800">
+                    <input
+                      type="checkbox"
+                      checked={sanctionForm.types.includes(t)}
+                      onChange={(e) =>
+                        setSanctionForm({
+                          ...sanctionForm,
+                          types: e.target.checked
+                            ? [...sanctionForm.types, t]
+                            : sanctionForm.types.filter((x) => x !== t),
+                        })
+                      }
+                      className="h-5 w-5 accent-red-500"
+                    />
+                    {SANCTION_LABEL[t]}
+                    {sanctions?.[t] && <span className="text-xs text-gray-400">(지금 제한 중 · 새 기간으로 바뀌어요)</span>}
+                  </label>
+                ))}
+                <textarea
+                  value={sanctionForm.reason}
+                  onChange={(e) => setSanctionForm({ ...sanctionForm, reason: e.target.value })}
+                  maxLength={SANCTION_REASON_MAX}
+                  rows={2}
+                  placeholder="제한 사유 (선택 · 제한된 회원에게 보여요)"
+                  className="mt-2 w-full resize-none rounded-xl border border-gray-200 px-3.5 py-2.5 text-base leading-snug outline-none focus:border-orange-500"
+                />
+              </>
+            )}
+
+            {report.status === "pending" && (
+              <label className="mt-2 flex min-h-11 items-center gap-2 text-sm text-gray-800">
+                <input
+                  type="checkbox"
+                  checked={sanctionForm.resolve}
+                  onChange={(e) => setSanctionForm({ ...sanctionForm, resolve: e.target.checked })}
+                  className="h-5 w-5 accent-orange-500"
+                />
+                이 신고를 &lsquo;처리 완료&rsquo;로 표시 (처리 메모 함께 저장)
+              </label>
+            )}
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSanctionForm(null)}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={applySanction}
+                disabled={
+                  busy ||
+                  (sanctionForm.days !== 0 && !sanctionForm.types.length) ||
+                  (sanctionForm.days === 0 && !(sanctionForm.resolve && report.status === "pending"))
+                }
+                className="h-12 flex-1 rounded-xl bg-red-500 text-sm font-semibold text-white active:bg-red-600 disabled:bg-gray-200 disabled:text-gray-400"
+              >
+                {busy ? "적용 중…" : sanctionForm.days === 0 ? "제한 없이 처리" : "제한 적용"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 이용 제한 해제 확인 */}
+      {confirmLift && review && (
+        <div
+          className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] items-center justify-center bg-black/40 px-6"
+          role="dialog"
+          aria-modal
+          aria-label="이용 제한 해제"
+        >
+          <div className="w-full max-w-[360px] rounded-2xl bg-white p-6">
+            <h2 className="text-lg font-bold">{SANCTION_LABEL[confirmLift]}을(를) 해제할까요?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-500">
+              {review.user?.nickname ?? "탈퇴한 회원"} 님이 바로 다시{" "}
+              {confirmLift === "review" ? "리뷰를 작성할" : "닉네임을 바꿀"} 수 있어요.
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmLift(null)}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl border border-gray-300 text-sm font-medium active:bg-gray-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => liftSanction(confirmLift)}
+                disabled={busy}
+                className="h-12 flex-1 rounded-xl bg-gray-900 text-sm font-semibold text-white active:bg-black disabled:opacity-60"
+              >
+                {busy ? "해제 중…" : "해제하기"}
               </button>
             </div>
           </div>

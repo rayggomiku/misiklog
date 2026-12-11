@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`)
 
 ## 테이블
 
@@ -18,7 +18,14 @@
 | reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 — 활동 전반 점수(리뷰 활동 + 메뉴 등록 + 메뉴판 사진 제보) 기준 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **리뷰 활동 점수만**(방문 식당 수·사진·30자 이상 리뷰·받은 좋아요, 복붙 제외)으로 스푼 단계표를 적용한 기본 가중치 − 복붙(20자 이상 3회+)·편향(리뷰 5개+ 표준편차 0.2 미만) 패널티 각 0.30. 메뉴 등록·메뉴판 사진은 반영 안 함 (`beta_rating.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | role | text | not null, 기본 `'user'`. `'user'` / `'supervisor'`(운영자) (`supervisor_reports.sql`). **앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_role`)가 원래 값으로 되돌림. 지정·해제는 SQL Editor 에서 `update public.users set role = 'supervisor' where id = '…'` |
+| review_suspended_until | timestamptz | 리뷰 작성 제한 만료 시각 (`user_sanctions.sql`). 이 시각이 지나면 자동으로 풀림 (now() 와 비교) |
+| review_suspended_permanently | boolean | not null, 기본 false. true 면 영구 리뷰 작성 제한 |
+| nickname_lock_until | timestamptz | 닉네임 변경 제한 만료 시각. 지나면 자동으로 풀림 |
+| nickname_lock_permanently | boolean | not null, 기본 false. true 면 영구 닉네임 변경 제한 |
 | created_at | timestamptz | 기본 now() |
+
+> **이용 제한 칸 4개는 앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_sanctions`)가 원래 값으로 되돌림. 운영자는 `apply_user_sanction` / `lift_user_sanction` RPC 로만 바꾼다. 사유는 users 가 아니라 `user_sanction_logs` 에 (users 는 누구나 조회 가능).
+> 판정 함수 `sanction_active(permanent, until)` = 영구이거나 until > now(). 화면 판정·안내는 `lib/sanctions.ts` (`fetchUserSanctions`, `activeSanctions`), 안내 박스 `components/SanctionNotice.tsx`.
 
 > **운영자 확인**: DB 함수 `is_supervisor()` (security definer, 지금 로그인한 유저가 supervisor 인지) — RLS 정책에서 사용. 화면에서는 `users.role` 을 읽어 설정 > 운영 > [신고 관리](`/admin/reports`) 노출.
 
@@ -173,6 +180,28 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 - **신고 처리 결과 자동 알림**: reports.status 가 `resolved`/`dismissed` 로 바뀌면 트리거(`reports_notify_result`)가 신고자에게 `report_result` 알림(이동 경로 `/settings/reports`)을 만든다 (`reset_user_nickname` 으로 처리된 신고 포함).
 - 화면: 홈 상단 🔔(안 읽은 수 배지) → `app/notifications/page.tsx` (열면 모두 읽음 처리) / 운영자 발송 `app/admin/notifications/page.tsx` (설정 > 운영 > 알림 발송, 알림함 [알림 발송]). 유틸 `lib/notifications.ts`.
 
+### user_sanction_logs — 이용 제한 이력·사유 (`user_sanctions.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| target_user_id | uuid | not null, 제한 대상, `users.id` 참조 (cascade) |
+| sanction_type | text | not null, `'review'` 리뷰 작성 제한 / `'nickname'` 닉네임 변경 제한 |
+| action | text | not null, `'apply'` 적용 / `'lift'` 해제 |
+| duration_days | integer | 3·7·14·30 또는 null (영구·해제) |
+| permanent | boolean | not null, 기본 false |
+| ends_at | timestamptz | 만료 시각 (영구·해제면 null) |
+| reason | text | 제한 사유 (최대 200자, **제한된 본인에게 보여줌**) |
+| report_id | uuid | 근거 신고, `reports.id` 참조, 신고 삭제 시 null |
+| created_by | uuid | 처리한 운영자, `users.id` 참조, 유저 삭제 시 null |
+| created_at | timestamptz | not null, 기본 now() |
+
+- **본인 + 운영자만 조회**, 쓰기 정책 없음 — 아래 RPC 만 기록. 화면의 사유는 해당 종류의 가장 최근 `apply` 기록.
+- **리뷰 작성 제한 중**: reviews INSERT 를 트리거(`reviews_guard_suspension`)가 에러 **SM003** 로 거부. 기존 리뷰 수정·삭제는 가능. 판정 RPC `is_review_suspended(p_user_id uuid)` → boolean (`authenticated` 만).
+- **닉네임 변경 제한 중**: 로그인 유저 요청의 nickname 변경을 트리거(`users_guard_nickname_lock`)가 에러 **SM004** 로 거부. 처음 닉네임을 채우는 경우(이전 값 null)와 운영자 RPC(`reset_user_nickname` · `revert_nickname_reset`)는 통과.
+- **RPC `apply_user_sanction(p_user_id uuid, p_types text[], p_days int default null, p_reason text default null, p_report_id uuid default null, p_note text default null)` → void** (security definer, `authenticated` 만, **운영자만** — 아니면 42501): p_types = `{review}` / `{nickname}` / 둘 다, p_days = 3·7·14·30 또는 null(영구). 이미 제한 중이면 새 기간으로 덮어씀. 본인·운영자 계정은 제한 불가 22023, 회원 없음 P0002. p_report_id 를 주면 그 신고를 `resolved` + resolution_note = p_note (비우면 기본 문구).
+- **RPC `lift_user_sanction(p_user_id uuid, p_types text[])` → void** (운영자만): 해당 제한 칸을 비우고 `lift` 기록.
+- 화면: 신고 관리 리뷰 신고 카드 [이용 제한] (기간 제재 없음/3/7/14/30일/영구 + 종류 + 사유) · 제한 중 표시와 [해제]. 제한된 유저: 기록하기 화면 차단 안내 (`components/WriteForm.tsx`), 마이페이지 프로필 수정·온보딩의 닉네임 입력 잠금.
+
 ### place_edit_logs — 가게 정보 수정 기록 (`place_edits.sql`)
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -257,10 +286,10 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
-| users | 누구나 | (트리거만) | 본인 (role·스푼 등급 칸은 불가, 초기화된 닉네임으로는 변경 불가) | 불가 |
+| users | 누구나 | (트리거만) | 본인 (role·스푼 등급·이용 제한 칸은 불가, 초기화된 닉네임으로는 변경 불가, 닉네임 변경 제한 중이면 nickname 불가) | 불가 |
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
-| reviews | 누구나 | 본인(user_id = 로그인 유저) | 본인 | 본인 + 운영자(신고 처리) |
+| reviews | 누구나 | 본인(user_id = 로그인 유저, 리뷰 작성 제한 중이면 불가) | 본인 | 본인 + 운영자(신고 처리) |
 | bookmarks | 본인 | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
@@ -268,6 +297,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
 | nickname_reset_logs | 운영자만 | (RPC 만) | (RPC 만) | 불가 |
+| user_sanction_logs | 본인 + 운영자 | (운영자 RPC 만) | 불가 | 불가 |
 | notifications | 본인 | (운영자 RPC `send_notification` · 신고 처리 트리거만) | 본인 (읽음 여부만) | 불가 |
 | reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가) | 운영자만 (처리 상태·메모) | 불가 |
 
