@@ -45,10 +45,24 @@ export function formatDistance(m: number) {
 export const kakaoMapUrl = (p: Place) =>
   `https://map.kakao.com/link/to/${encodeURIComponent(p.name)},${p.lat},${p.lng}`;
 
-/** 네이버 지도: 상호명 검색 (지도 중심을 매장 좌표에 맞춰 근처 결과가 먼저 나오게) */
+/** 네이버 지도 검색어: 도로명주소 → 지번주소 → 상호명 순 (모두 없으면 null) */
+export function naverMapQuery(p: Pick<Place, "name" | "road_address" | "address">) {
+  return p.road_address?.trim() || p.address?.trim() || p.name?.trim() || null;
+}
+
+/** 네이버 지도: 주소 기준 검색 (지도 중심은 매장 좌표). 검색어가 없으면 좌표 위치만 연다 */
 export function naverMapUrl(p: Place) {
   // 네이버 지도 URL 의 c 파라미터는 Web 메르카토르(EPSG:3857) 좌표
-  const x = (p.lng * 20037508.34) / 180;
-  const y = ((Math.log(Math.tan(((90 + p.lat) * Math.PI) / 360)) / (Math.PI / 180)) * 20037508.34) / 180;
-  return `https://map.naver.com/p/search/${encodeURIComponent(p.name)}?c=${x.toFixed(2)},${y.toFixed(2)},17,0,0,0,dh`;
+  const center =
+    Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      ? (() => {
+          const x = (p.lng * 20037508.34) / 180;
+          const y = ((Math.log(Math.tan(((90 + p.lat) * Math.PI) / 360)) / (Math.PI / 180)) * 20037508.34) / 180;
+          return `?c=${x.toFixed(2)},${y.toFixed(2)},17,0,0,0,dh`;
+        })()
+      : "";
+  const query = naverMapQuery(p);
+  return query
+    ? `https://map.naver.com/p/search/${encodeURIComponent(query)}${center}`
+    : `https://map.naver.com/p${center}`;
 }
