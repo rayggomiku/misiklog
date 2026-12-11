@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, Pencil, Plus, Trash2, UtensilsCrossed } from "lucide-react";
+import { Pencil, Plus, Trash2, UtensilsCrossed } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import type { Place } from "@/lib/places";
 import { formatPrice, normalizeMenuName, type PlaceMenu } from "@/lib/placeMenus";
 import MenuFormSheet from "@/components/place/MenuFormSheet";
 import MenuPhotoStrip from "@/components/place/MenuPhotoStrip";
@@ -122,6 +122,9 @@ export default function PlaceMenuTab({
             아직 등록된 메뉴가 없어요.
             <br />첫 메뉴와 가격을 알려주세요!
           </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-gray-400">
+            직접 먹어 본 메뉴나 매장 메뉴판으로 확인한 내용을 자유롭게 입력해 주세요.
+          </p>
           <button
             type="button"
             onClick={openAdd}
@@ -129,10 +132,6 @@ export default function PlaceMenuTab({
           >
             <Plus size={16} /> 메뉴 추가하기
           </button>
-          <div className="mt-4 flex justify-center gap-2">
-            <ExternalMenuLink href={naverMapUrl(place)} label="네이버에서 메뉴 보기" />
-            <ExternalMenuLink href={kakaoMapUrl(place)} label="카카오에서 보기" />
-          </div>
         </div>
       ) : (
         <ul className="mt-2 divide-y divide-gray-100">
@@ -204,18 +203,5 @@ export default function PlaceMenuTab({
         />
       )}
     </div>
-  );
-}
-
-export function ExternalMenuLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex h-9 items-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 active:bg-gray-100"
-    >
-      {label} <ExternalLink size={12} />
-    </a>
   );
 }

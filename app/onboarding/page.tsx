@@ -12,21 +12,30 @@ import {
   type ActiveSanction,
 } from "@/lib/sanctions";
 import SanctionNotice from "@/components/SanctionNotice";
+import { PolicySheet } from "@/components/PolicyDocument";
+import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 
-const TERMS = [
+/** 필수 동의 항목 — 요약 한 줄 + [전문 보기] (전문은 lib/terms.ts, /terms · /privacy 와 같은 내용) */
+const TERMS: { key: "service" | "privacy"; label: string; summary: string; doc: PolicyDoc }[] = [
   {
     key: "service",
     label: "[필수] 이용약관 동의",
-    body: "스푼마크 서비스 이용에 관한 기본 약관입니다. 회원은 타인의 권리를 침해하거나 허위 리뷰를 작성해서는 안 되며, 위반 시 이용이 제한될 수 있습니다.",
+    summary: "직접 경험한 내용만 기록하고, 허위·어뷰징·권리 침해 게시물은 제한될 수 있어요.",
+    doc: TERMS_OF_SERVICE,
   },
   {
     key: "privacy",
-    label: "[필수] 개인정보처리방침 동의",
-    body: "소셜 로그인 식별자, 프로필 이미지, 닉네임, 작성한 리뷰를 서비스 제공 목적으로 수집·이용하며, 회원탈퇴 시 즉시 파기합니다.",
+    label: "[필수] 개인정보 수집·이용 동의",
+    summary: "로그인 정보·닉네임·기록을 서비스 제공에 쓰고, 탈퇴하면 바로 파기해요. 현재 위치는 저장하지 않아요.",
+    doc: PRIVACY_POLICY,
   },
-] as const;
+];
 
 type TermKey = (typeof TERMS)[number]["key"];
+
+/** 동의 기록 칸이 아직 없는 DB (terms_consent.sql 미실행) */
+const isMissingConsentColumns = (error: { code?: string } | null) =>
+  !!error && (error.code === "42703" || error.code === "PGRST204");
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -37,6 +46,8 @@ export default function OnboardingPage() {
   const [error, setError] = useState<string | null>(null);
   /** 운영자가 건 닉네임 변경 제한 — 있으면 지금 닉네임 그대로 약관 동의만 저장 */
   const [nicknameLock, setNicknameLock] = useState<ActiveSanction | null>(null);
+  /** [전문 보기] 로 연 문서 */
+  const [viewing, setViewing] = useState<PolicyDoc | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -68,10 +79,16 @@ export default function OnboardingPage() {
     if (invalid) return setError(invalid);
     setSaving(true);
     setError(null);
-    const { error } = await createClient()
-      .from("users")
-      .update(nicknameLock ? { agreed_terms: true } : { nickname: trimmed, agreed_terms: true })
-      .eq("id", userId);
+    const supabase = createClient();
+    const base = nicknameLock ? { agreed_terms: true } : { nickname: trimmed, agreed_terms: true };
+    // 동의한 문서 버전도 함께 저장 — 동의 시각은 DB 트리거가 now() 로 기록 (supabase/terms_consent.sql)
+    const consent = { terms_version: TERMS_OF_SERVICE.version, privacy_version: PRIVACY_POLICY.version };
+    let { error } = await supabase.from("users").update({ ...base, ...consent }).eq("id", userId);
+    // 동의 기록 칸이 아직 없는 DB 면 가입은 막지 않고 기존처럼 저장
+    if (isMissingConsentColumns(error)) {
+      console.warn("[onboarding] 동의 기록 칸 없음 — terms_consent.sql 실행 필요", error);
+      ({ error } = await supabase.from("users").update(base).eq("id", userId));
+    }
     if (error) {
       setError(
         isNicknameLockedError(error)
@@ -130,29 +147,36 @@ export default function OnboardingPage() {
         </button>
         <ul className="mt-2">
           {TERMS.map((t) => (
-            <li key={t.key}>
-              <details className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
-                  <span
-                    role="checkbox"
-                    aria-checked={agreed[t.key]}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setAgreed((a) => ({ ...a, [t.key]: !a[t.key] }));
-                    }}
-                    className="flex flex-1 items-center gap-3 text-sm"
-                  >
-                    <CheckIcon on={agreed[t.key]} />
-                    {t.label}
-                  </span>
-                  <span className="text-xs text-gray-400 underline">보기</span>
-                </summary>
-                <p className="mx-4 mb-3 rounded-lg bg-gray-50 p-3 text-xs leading-relaxed text-gray-500">{t.body}</p>
-              </details>
+            <li key={t.key} className="flex items-start gap-1 py-1">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={agreed[t.key]}
+                onClick={() => setAgreed((a) => ({ ...a, [t.key]: !a[t.key] }))}
+                className="flex min-h-12 min-w-0 flex-1 items-start gap-3 rounded-xl px-4 py-2.5 text-left active:bg-gray-50"
+              >
+                <CheckIcon on={agreed[t.key]} />
+                <span className="min-w-0">
+                  <span className="block text-sm text-gray-900">{t.label}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-gray-400">{t.summary}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewing(t.doc)}
+                aria-label={`${t.doc.title} 전문 보기`}
+                className="mt-1 h-10 shrink-0 rounded-lg px-2 text-xs text-gray-500 underline underline-offset-2 active:bg-gray-100"
+              >
+                전문 보기
+              </button>
             </li>
           ))}
         </ul>
+        <p className="mt-2 px-4 text-[11px] leading-relaxed text-gray-400">
+          만 14세 이상만 가입할 수 있어요. 동의한 버전과 시각이 기록되며, 약관은 설정 &gt; 안내에서 언제든 다시 볼 수 있어요.
+        </p>
       </div>
+      {viewing && <PolicySheet doc={viewing} onClose={() => setViewing(null)} />}
 
       <div className="mt-auto pt-8">
         {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
