@@ -40,25 +40,36 @@ async function removePersonalPhotos(userId: string) {
  * (작성자 칸 외래키 인덱스: supabase/withdraw_perf.sql — 없으면 cascade 때 큰 테이블을 통째로 훑어 느려진다)
  */
 export async function POST() {
+  // 단계별 소요 시간 — 응답 헤더 Server-Timing (브라우저 개발자 도구 Network > Timing) · 서버 로그로 확인
+  const t0 = performance.now();
   try {
     const supabase = await createClient();
-    // 로그인 확인: getClaims 는 서명 키로 토큰을 서버 안에서 검증 (인증 서버 왕복 없이 — 비대칭 키가 아니면 자동으로 getUser 와 같게 동작)
+    // 로그인 확인: 이 프로젝트는 ES256 서명 키라 getClaims 가 토큰을 서버 안에서 검증 (공개키는 처음 한 번만 받아 캐시)
     const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
     const userId = claimsData?.claims?.sub;
     if (claimsError || !userId) {
       return NextResponse.json({ error: "로그인이 필요해요." }, { status: 401 });
     }
+    const t1 = performance.now();
 
     const { error } = await createAdminClient().auth.admin.deleteUser(userId);
     if (error) throw error;
+    const t2 = performance.now();
 
     // 사진 파일 정리는 응답을 막지 않게 뒤로 (best-effort — 실패는 서버 로그로 확인)
     after(() => removePersonalPhotos(userId).catch((e) => console.error("[withdraw storage error]", e)));
 
-    // 로그인 쿠키 삭제 (scope local = 네트워크 호출 없음, 실패해도 탈퇴는 끝난 상태)
+    // 로그인 쿠키 삭제 (scope local = 네트워크 호출 없음, 실패해도 탈퇴는 끝난 상태) — 응답에 쿠키 삭제가 실려 간다
     await supabase.auth.signOut({ scope: "local" }).catch(() => {});
 
-    return NextResponse.json({ ok: true });
+    const auth = (t1 - t0).toFixed(0);
+    const del = (t2 - t1).toFixed(0);
+    const total = (performance.now() - t0).toFixed(0);
+    console.info(`[withdraw] auth ${auth}ms · deleteUser ${del}ms · total ${total}ms`);
+    return NextResponse.json(
+      { ok: true },
+      { headers: { "Server-Timing": `auth;dur=${auth}, delete;dur=${del}, total;dur=${total}` } },
+    );
   } catch (error) {
     console.error("[withdraw error]", error);
     const detail = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
