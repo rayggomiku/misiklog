@@ -39,8 +39,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  // 안드로이드 상단 상태바 · 작업 전환 화면 색 (스푼마크 메인 오렌지)
-  themeColor: "#f97316",
+  // 안드로이드 상단 상태바 · 하단 시스템 바 · 작업 전환 화면 색.
+  // 오렌지로 두면 갤럭시(Chrome·삼성 인터넷·홈 화면 앱)에서 상·하단 바가 주황색으로 칠해지므로 앱 배경과 같은 흰색
+  // (iPhone 은 이 값을 상태바에 쓰지 않음 — appleWebApp.statusBarStyle 'default' = 흰 바탕)
+  themeColor: "#ffffff",
   // 하단 탭바가 쓰는 env(safe-area-inset-bottom) 이 iPhone 홈 바 영역에서 실제 값을 갖도록
   viewportFit: "cover",
 };
