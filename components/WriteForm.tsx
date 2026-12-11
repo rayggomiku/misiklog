@@ -46,6 +46,13 @@ import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { REVIEW_PHOTO_BUCKET as PHOTO_BUCKET, removeReviewPhotoIfUnused } from "@/lib/reviews";
 import { categoryLabel } from "@/lib/categories";
+import {
+  REVIEW_SUSPENDED_MESSAGE,
+  fetchUserSanctions,
+  isReviewSuspendedError,
+  type ActiveSanction,
+} from "@/lib/sanctions";
+import SanctionNotice from "@/components/SanctionNotice";
 
 /** "12000" → 12000, 비었거나 0이면 null (place_menus.price) */
 const parseMenuPrice = (s: string) => {
@@ -104,6 +111,8 @@ export default function WriteForm() {
   const [userId, setUserId] = useState<string | null>(null);
   /** 빠른 별점 온보딩 화면을 보여줄지 (처음 들어온 유저 / [빠른 별점 매기기] / ?quick=1) */
   const [quickRate, setQuickRate] = useState(false);
+  /** 운영자가 건 리뷰 작성 제한 (새 리뷰만 막음 — 기존 기록 수정은 가능, supabase/user_sanctions.sql) */
+  const [reviewBan, setReviewBan] = useState<ActiveSanction | null>(null);
 
   const [place, setPlace] = useState<Place | null>(null);
   const [placeQuery, setPlaceQuery] = useState("");
@@ -266,6 +275,8 @@ export default function WriteForm() {
       const { data: profile } = await supabase.from("users").select("agreed_terms").eq("id", user.id).maybeSingle();
       if (profile && !profile.agreed_terms) return router.replace("/onboarding");
       setUserId(user.id);
+      // 이용 제한은 다른 조회와 함께 미리 불러 둔다 (기간이 지났으면 제한 없음으로 나온다)
+      const sanctionsPromise = fetchUserSanctions(supabase, user.id);
 
       // 빠른 별점 온보딩: ?quick=1 이면 항상, 아니면 (?placeId 없이 + 리뷰 10개 미만 + 완료/건너뛰기 전) 처음에 보여준다
       const params = new URLSearchParams(window.location.search);
@@ -290,6 +301,12 @@ export default function WriteForm() {
       setVisitedMonth((v) => v || now.slice(0, 7));
       // 새 리뷰(수정 모드 아님): 개인 설정 '월 단위 기본'이 켜져 있으면 월까지만 입력으로 시작 (작성 중 자유롭게 변경 가능)
       if (!editId && !editingRef.current && prefersMonthVisit()) setMonthOnly(true);
+      // 수정 모드가 아니면 화면을 열기 전에 제한 여부를 반영 (작성 화면이 잠깐 보였다 막히지 않도록)
+      if (!editId) {
+        const sanctions = await sanctionsPromise;
+        if (cancelled) return;
+        setReviewBan(sanctions.review);
+      }
       setAuth("ready");
 
       // 처음 들어온 사람에게만 별점 기준표를 한 번 보여준다
@@ -307,6 +324,9 @@ export default function WriteForm() {
         // 다시 보여질 때 수정 중인 내용을 덮어쓰지 않도록 주소에서 지운다
         window.history.replaceState(null, "", "/write");
         if (!cancelled) await loadForEdit(editId, user.id);
+        // 수정을 마치고 새 기록으로 돌아갈 때를 위해 제한 여부도 반영
+        const sanctions = await sanctionsPromise;
+        if (!cancelled) setReviewBan(sanctions.review);
         return;
       }
 
@@ -628,6 +648,13 @@ export default function WriteForm() {
       await removeUploads(); // 올린 사진 정리
       await undoSwap();
       const message = insertError.message ?? "";
+      if (isReviewSuspendedError(insertError)) {
+        // 작성 중에 제한이 걸린 경우 — 안내 화면으로 바꾼다
+        setError(REVIEW_SUSPENDED_MESSAGE);
+        fetchUserSanctions(supabase, userId).then((s) => setReviewBan(s.review));
+        setSaving(false);
+        return;
+      }
       setError(
         !isMissingSchema(insertError)
           ? "기록을 저장하지 못했어요. 다시 시도해 주세요."
@@ -686,6 +713,25 @@ export default function WriteForm() {
   const isNewMenu =
     !!menuInput.trim() && !placeMenus.some((m) => normalizeMenuName(m.name) === normalizeMenuName(menuInput));
   const menuFull = pickedMenus.length >= RECOMMENDED_MENU_MAX;
+
+  // 리뷰 작성 제한 중: 새 기록(빠른 별점 포함)은 막고 사유·해제 일시를 안내 (기존 기록 수정은 그대로)
+  if (reviewBan && !editing) {
+    return (
+      <section className="flex min-h-[calc(100dvh-var(--nav-space))] flex-col px-5 pt-5">
+        <h1 className="text-xl font-bold">기록하기</h1>
+        <SanctionNotice type="review" sanction={reviewBan} className="mt-5" />
+        <p className="mt-3 px-1 text-xs leading-relaxed text-gray-500">
+          이미 남긴 기록은 마이페이지에서 수정할 수 있어요. 제한 기간이 지나면 자동으로 다시 작성할 수 있어요.
+        </p>
+        <Link
+          href="/mypage"
+          className="mt-6 flex h-12 w-full items-center justify-center rounded-xl border border-gray-300 text-sm font-medium text-gray-700 active:bg-gray-50"
+        >
+          마이페이지로 가기
+        </Link>
+      </section>
+    );
+  }
 
   if (quickRate && userId) {
     return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;

@@ -14,6 +14,13 @@ import { withOptionalColumns } from "@/lib/optionalColumns";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import { UserAvatar } from "@/components/UserListItem";
 import AvatarEditor from "@/components/mypage/AvatarEditor";
+import SanctionNotice from "@/components/SanctionNotice";
+import {
+  NICKNAME_LOCKED_MESSAGE,
+  fetchUserSanctions,
+  isNicknameLockedError,
+  type ActiveSanction,
+} from "@/lib/sanctions";
 
 type Profile = {
   id: string;
@@ -111,12 +118,15 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
   const [error, setError] = useState<string | null>(null);
   /** 대표 뱃지 메달 → [뱃지] 탭 열기 요청 */
   const [tabRequest, setTabRequest] = useState<{ tab: "badges"; n: number } | undefined>(undefined);
+  /** 운영자가 건 닉네임 변경 제한 (supabase/user_sanctions.sql) — 수정 화면을 열 때마다 새로 확인 */
+  const [nicknameLock, setNicknameLock] = useState<ActiveSanction | null>(null);
 
   function startEdit() {
     setNickname(profile.nickname);
     setVerified(null);
     setError(null);
     setEditing(true);
+    fetchUserSanctions(createClient(), profile.id).then((s) => setNicknameLock(s.nickname));
   }
 
   // 설정 > [프로필 수정] (/mypage?edit=1) 로 들어오면 바로 수정 화면
@@ -130,7 +140,7 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
   }, []);
 
   const trimmed = nickname.trim();
-  const canSave = !saving && trimmed !== profile.nickname && trimmed === verified && !validateNickname(trimmed);
+  const canSave = !saving && !nicknameLock && trimmed !== profile.nickname && trimmed === verified && !validateNickname(trimmed);
 
   async function saveNickname() {
     if (!canSave) return;
@@ -142,8 +152,13 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     const { error } = await createClient().from("users").update({ nickname: trimmed }).eq("id", profile.id);
     setSaving(false);
     if (error) {
+      if (isNicknameLockedError(error)) {
+        fetchUserSanctions(createClient(), profile.id).then((s) => setNicknameLock(s.nickname));
+      }
       setError(
-        isBlockedNicknameError(error)
+        isNicknameLockedError(error)
+          ? NICKNAME_LOCKED_MESSAGE
+          : isBlockedNicknameError(error)
           ? BLOCKED_NICKNAME_MESSAGE
           : isUniqueViolation(error)
             ? "이미 사용 중인 닉네임이에요."
@@ -231,14 +246,25 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
 
         {editing && (
           <div className="mt-4">
-            <NicknameField
-              userId={profile.id}
-              value={nickname}
-              onChange={setNickname}
-              original={profile.nickname}
-              verified={verified}
-              onVerified={setVerified}
-            />
+            {nicknameLock ? (
+              // 닉네임 변경 제한 중: 입력 대신 현재 닉네임 + 사유·해제 일시 (프로필 사진은 위에서 그대로 바꿀 수 있음)
+              <>
+                <p className="mb-2 text-sm font-semibold text-gray-700">닉네임</p>
+                <p className="flex h-12 items-center rounded-xl border border-gray-200 bg-gray-50 px-4 text-base text-gray-500">
+                  {profile.nickname}
+                </p>
+                <SanctionNotice type="nickname" sanction={nicknameLock} className="mt-2" />
+              </>
+            ) : (
+              <NicknameField
+                userId={profile.id}
+                value={nickname}
+                onChange={setNickname}
+                original={profile.nickname}
+                verified={verified}
+                onVerified={setVerified}
+              />
+            )}
             {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
             <div className="mt-3 flex gap-2">
               <button
