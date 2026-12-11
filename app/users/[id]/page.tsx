@@ -8,9 +8,13 @@ import UserProfile from "@/components/profile/UserProfile";
 export default function UserProfilePage({ params }: PageProps<"/users/[id]">) {
   return (
     <Suspense fallback={<div className="h-14 border-b border-gray-100" aria-hidden />}>
-      {params.then(({ id }) => (
-        <UserProfile key={id} id={id} />
-      ))}
+      <UserProfileById params={params} />
     </Suspense>
   );
+}
+
+/** Promise 를 자식으로 바로 넘기지 않고 async 컴포넌트에서 await (React use() 경고 방지) */
+async function UserProfileById({ params }: Pick<PageProps<"/users/[id]">, "params">) {
+  const { id } = await params;
+  return <UserProfile key={id} id={id} />;
 }
