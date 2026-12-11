@@ -11,8 +11,8 @@ import TasteDetail from "@/components/mypage/TasteDetail";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 
 /**
- * [입맛 분석] 탭 — 핵심 요약만: 내 미식 MBTI → 별점 분포(+ 평균 별점 칭호) → [더보기].
- * 나머지 분석은 [더보기] 의 "{닉네임}님의 입맛 리포트" (TasteDetail, 챕터별 풀페이지 스냅).
+ * [입맛 분석] 탭 — 핵심 요약만: 내 미식 MBTI → 별점 분포(+ 평균 별점 칭호) → [내 미식 스토리 펼치기 ›].
+ * 나머지 분석은 [내 미식 스토리 펼치기] 의 "{닉네임}님의 입맛 리포트" (TasteDetail, 챕터별 풀페이지 스냅).
  * 기간 한정이 아니라 지금까지의 모든 기록으로 늘 새로 계산한다.
  */
 export default function TasteTab({ userId, reviews }: { userId: string; reviews: MyReview[] }) {
@@ -85,19 +85,22 @@ export default function TasteTab({ userId, reviews }: { userId: string; reviews:
         )}
       </RatingChart>
 
-      {/* 나머지 분석 → 입맛 리포트 (풀페이지) */}
+      {/* 나머지 분석 → 입맛 리포트 (풀페이지) — 별점 분포와 간격을 두고, 진한 오렌지 카드로 한눈에 보이게 */}
       <button
         type="button"
         onClick={() => setDetailOpen(true)}
-        className="flex min-h-14 items-center gap-3 rounded-2xl bg-gray-50 px-5 py-3.5 text-left active:bg-gray-100"
+        className="mt-3 flex min-h-[72px] items-center gap-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-4 text-left text-white shadow-[0_6px_18px_rgba(234,88,12,0.25)] transition-transform active:scale-[0.98] active:from-orange-600 active:to-amber-600"
       >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20 text-xl" aria-hidden>
+          📖
+        </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-bold text-gray-900">더보기</span>
-          <span className="mt-0.5 block truncate text-xs text-gray-500">
+          <span className="block text-base font-extrabold tracking-tight">내 미식 스토리 펼치기</span>
+          <span className="mt-0.5 block truncate text-xs text-white/85">
             {nickname ? `${nickname}님의 입맛 리포트` : "나의 입맛 리포트"} · 최애 장르 · 인생 맛집 · 미식 흐름
           </span>
         </span>
-        <ChevronRight size={20} className="shrink-0 text-gray-300" />
+        <ChevronRight size={22} strokeWidth={2.5} className="shrink-0 text-white" />
       </button>
 
       {detailOpen && (

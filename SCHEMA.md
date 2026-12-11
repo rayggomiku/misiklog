@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`)
 
 ## 테이블
 
@@ -154,6 +154,25 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 일반 유저는 본인 신고만 조회 가능 → 화면에서 '신고함' 표시용. **운영자(supervisor)는 모든 신고 조회 + status·resolution_note 수정** (수정 가능 칸은 status·reviewed_by·reviewed_at·resolution_note 만 GRANT). 화면: `app/admin/reports/page.tsx`.
 신고자 닉네임을 붙일 때는 외래키 지정: `reporter:users!reports_reporter_id_fkey(nickname)` (reviewed_by 때문에 users 와 두 갈래).
 
+### notifications — 알림함 (`notifications.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| user_id | uuid | not null, 받는 사람, `users.id` 참조 (cascade) |
+| kind | text | not null, 기본 `'announcement'`. `'announcement'` 운영자 발송 / `'report_result'` 신고 처리 결과 |
+| title | text | not null, 1~50자 |
+| body | text | not null, 1~500자 |
+| link | text | 누르면 이동할 앱 안 경로 (선택, `/` 로 시작 · `//` 금지 · 최대 200자) |
+| is_read | boolean | not null, 기본 false |
+| read_at | timestamptz | 읽은 시각 |
+| created_by | uuid | 보낸 운영자(신고 결과는 처리한 운영자), `users.id` 참조, 유저 삭제 시 null |
+| created_at | timestamptz | not null, 기본 now() |
+
+- **본인 알림만 조회**, 앱에서 바꿀 수 있는 칸은 `is_read`·`read_at` 뿐(본인 것만). **insert·delete 정책 없음** — 일반 유저는 알림을 만들 수 없다.
+- **RPC `send_notification(p_title text, p_body text, p_link text default null, p_user_ids uuid[] default null)` → int** (security definer, `authenticated` 만 · anon 불가): **운영자만** (아니면 42501). `p_user_ids` 가 null·빈 배열이면 전체 사용자, 아니면 그 유저들에게. 보낸 알림 수 반환. 값 검사 실패 22023.
+- **신고 처리 결과 자동 알림**: reports.status 가 `resolved`/`dismissed` 로 바뀌면 트리거(`reports_notify_result`)가 신고자에게 `report_result` 알림(이동 경로 `/settings/reports`)을 만든다 (`reset_user_nickname` 으로 처리된 신고 포함).
+- 화면: 홈 상단 🔔(안 읽은 수 배지) → `app/notifications/page.tsx` (열면 모두 읽음 처리) / 운영자 발송 `app/admin/notifications/page.tsx` (설정 > 운영 > 알림 발송, 알림함 [알림 발송]). 유틸 `lib/notifications.ts`.
+
 ### place_edit_logs — 가게 정보 수정 기록 (`place_edits.sql`)
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -249,6 +268,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
 | nickname_reset_logs | 운영자만 | (RPC 만) | (RPC 만) | 불가 |
+| notifications | 본인 | (운영자 RPC `send_notification` · 신고 처리 트리거만) | 본인 (읽음 여부만) | 불가 |
 | reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가) | 운영자만 (처리 상태·메모) | 불가 |
 
 ## 환경변수

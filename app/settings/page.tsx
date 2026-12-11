@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, ShieldCheck, Siren, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
@@ -38,7 +38,7 @@ export default function SettingsPage() {
     setPrefersMonthVisit(next);
   }
 
-  /** 운영자(users.role = 'supervisor')면 [운영 > 신고 관리] 를 보여준다 */
+  /** 운영자(users.role = 'supervisor')면 [운영 > 신고 관리 · 알림 발송] 을 보여준다 */
   const [isSupervisor, setIsSupervisor] = useState(false);
 
   useEffect(() => {
@@ -145,6 +145,7 @@ export default function SettingsPage() {
       {userId && isSupervisor && (
         <Group title="운영">
           <Row icon={<Flag size={19} />} label="신고 관리" href="/admin/reports" />
+          <Row icon={<Send size={19} />} label="알림 발송" href="/admin/notifications" />
         </Group>
       )}
 

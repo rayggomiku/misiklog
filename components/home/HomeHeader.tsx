@@ -2,17 +2,34 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, CircleHelp, Search } from "lucide-react";
+import { Bell, ChevronRight, CircleHelp, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
+import { fetchUnreadCount } from "@/lib/notifications";
 
 /**
- * 홈 상단(파스텔 오렌지 그라데이션): 맨 위 검색바(→ /search) + 가이드(?) · 서브 카피 + "지금까지 N개의 미식 기록" · [기록하기 >]
+ * 홈 상단(파스텔 오렌지 그라데이션): 맨 위 검색바(→ /search) + 알림(🔔 → /notifications, 안 읽은 알림이 있으면 빨간 배지) + 가이드(?) · 서브 카피 + "지금까지 N개의 미식 기록" · [기록하기 >]
  * initialReviewCount: 서버가 1분 캐시로 미리 넣어 준 전체 기록 수 (없으면 브라우저에서 조회)
  */
 export default function HomeHeader({ initialReviewCount = null }: { initialReviewCount?: number | null }) {
   const [reviewCount, setReviewCount] = useState<number | null>(initialReviewCount);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
+  /** 읽지 않은 알림 수 (비로그인·조회 전이면 0) */
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const supabase = createClient();
+    supabase.auth.getSession().then(async ({ data }) => {
+      const id = data.session?.user.id;
+      if (!id) return;
+      const n = await fetchUnreadCount(supabase, id);
+      if (!cancelled) setUnread(n);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 첫 방문(비로그인 포함)이면 홈이 그려진 뒤 웰컴 팝업을 한 번 띄운다
   useEffect(() => {
@@ -39,7 +56,7 @@ export default function HomeHeader({ initialReviewCount = null }: { initialRevie
 
   return (
     <header className="bg-gradient-to-b from-[#FFF7F0] via-[#FFE6D2] to-[#FFD2B0] px-5 pb-7 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-      {/* 맨 위: 검색바(→ /search) · 가이드(?) */}
+      {/* 맨 위: 검색바(→ /search) · 알림(🔔) · 가이드(?) */}
       <div className="flex items-center gap-1">
         <Link
           href="/search"
@@ -47,6 +64,21 @@ export default function HomeHeader({ initialReviewCount = null }: { initialRevie
         >
           <span className="min-w-0 flex-1 truncate">지역, 음식 종류, 가게 이름 검색</span>
           <Search size={19} className="shrink-0 text-orange-500" />
+        </Link>
+        <Link
+          href="/notifications"
+          aria-label={unread > 0 ? `알림 (읽지 않은 알림 ${unread}개)` : "알림"}
+          className="relative ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-600 active:bg-white/60 active:text-gray-800"
+        >
+          <Bell size={22} strokeWidth={1.8} />
+          {unread > 0 && (
+            <span
+              aria-hidden
+              className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#FFF7F0]"
+            >
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
         </Link>
         <button
           type="button"
