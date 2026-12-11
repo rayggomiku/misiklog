@@ -932,7 +932,8 @@ function ReportCard({
           <div className="max-h-[90dvh] w-full max-w-[360px] overflow-y-auto rounded-2xl bg-white p-6">
             <h2 className="text-lg font-bold">이용 제한</h2>
             <p className="mt-1 text-sm text-gray-500">
-              대상 <span className="font-semibold text-gray-900">{review.user?.nickname ?? "탈퇴한 회원"}</span>
+              대상 <span className="font-semibold text-gray-900">{review.user?.nickname ?? "탈퇴한 회원"}</span> · 적용하면
+              알림함으로 안내가 가요
             </p>
 
             <p className="mt-4 text-sm font-semibold text-gray-700">기간</p>
@@ -1039,7 +1040,7 @@ function ReportCard({
             <h2 className="text-lg font-bold">{SANCTION_LABEL[confirmLift]}을(를) 해제할까요?</h2>
             <p className="mt-2 text-sm leading-relaxed text-gray-500">
               {review.user?.nickname ?? "탈퇴한 회원"} 님이 바로 다시{" "}
-              {confirmLift === "review" ? "리뷰를 작성할" : "닉네임을 바꿀"} 수 있어요.
+              {confirmLift === "review" ? "리뷰를 작성할" : "닉네임을 바꿀"} 수 있어요. 해제 안내 알림도 함께 가요.
             </p>
             <div className="mt-5 flex gap-2">
               <button
