@@ -41,17 +41,16 @@ body {
 }
 
 /*
- * 은은한 대리석(알라바스터) 배경 — 마이페이지 명예의 전당 · 미식 정복 지도.
- * 밝은 아이보리 바탕 + 아주 옅은 회백색 구름 무늬 + 가느다란 사선 결. 글자 대비를 해치지 않도록 모두 저채도·저불투명.
+ * 은은한 대리석(알라바스터) 배경 — 마이페이지 홈 탭(명예의 전당 · 미식 정복 지도) · 명예의 전당 전체 보기.
+ * 결 무늬 없이 대리석 색감만: 아이보리 → 알라바스터로 흐르는 바탕 위에 흰 광택과 따뜻한 회백색 빛 번짐을 좌우로 번갈아 얹었다.
+ * 모두 저채도 · 저불투명이라 글자 · 지도 경계선 대비를 해치지 않는다.
  */
 .bg-marble {
   background-color: #faf8f5;
   background-image:
-    linear-gradient(118deg, transparent 0 38%, rgba(168, 162, 158, 0.07) 38.6%, transparent 39.4% 100%),
-    linear-gradient(152deg, transparent 0 63%, rgba(168, 162, 158, 0.05) 63.4%, transparent 64.2% 100%),
-    linear-gradient(97deg, transparent 0 81%, rgba(120, 113, 108, 0.04) 81.3%, transparent 81.9% 100%),
-    radial-gradient(ellipse 70% 45% at 12% 8%, rgba(255, 255, 255, 0.95), transparent 70%),
-    radial-gradient(ellipse 60% 50% at 88% 30%, rgba(231, 225, 216, 0.55), transparent 70%),
-    radial-gradient(ellipse 80% 55% at 30% 85%, rgba(236, 232, 226, 0.7), transparent 72%),
-    linear-gradient(180deg, #fbfaf8 0%, #f5f2ed 100%);
+    radial-gradient(ellipse 95% 28% at 0% 0%, rgba(255, 255, 255, 0.95), transparent 70%),
+    radial-gradient(ellipse 70% 24% at 100% 20%, rgba(236, 228, 216, 0.6), transparent 70%),
+    radial-gradient(ellipse 85% 26% at 8% 52%, rgba(255, 254, 251, 0.9), transparent 70%),
+    radial-gradient(ellipse 75% 26% at 96% 78%, rgba(234, 228, 219, 0.65), transparent 72%),
+    linear-gradient(172deg, #fdfcfa 0%, #f9f6f1 42%, #f4f0ea 100%);
 }
