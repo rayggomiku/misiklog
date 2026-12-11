@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen, X } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PRIVACY_POLICY, TERMS_OF_SERVICE, type PolicyDoc } from "@/lib/terms";
 import WelcomeModal from "@/components/WelcomeModal";
@@ -25,6 +25,8 @@ export default function SettingsPage() {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  /** 탈퇴 요청 중복 방지 (state 가 반영되기 전 빠른 연타까지 막는다) */
+  const withdrawingRef = useRef(false);
   /** 개인 설정: 리뷰 방문 날짜 '월' 단위 기본 (이 기기 localStorage) — 처음 그릴 땐 꺼짐, 마운트 후 저장값으로 */
   const [monthDefault, setMonthDefault] = useState(false);
 
@@ -66,18 +68,32 @@ export default function SettingsPage() {
   }
 
   async function withdraw() {
+    if (withdrawingRef.current) return;
+    withdrawingRef.current = true;
     setWithdrawing(true);
     setWithdrawError(null);
-    const res = await fetch("/api/auth/withdraw", { method: "POST" });
+    const fail = (message: string) => {
+      setWithdrawError(message);
+      setWithdrawing(false);
+      withdrawingRef.current = false;
+    };
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/withdraw", { method: "POST" });
+    } catch {
+      return fail("네트워크 연결을 확인하고 다시 시도해 주세요.");
+    }
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      setWithdrawError(body?.error ?? "탈퇴 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.");
-      setWithdrawing(false);
-      return;
+      return fail(body?.error ?? "탈퇴 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.");
     }
-    await createClient().auth.signOut({ scope: "local" });
-    router.replace("/");
-    router.refresh();
+    // 이 기기의 로그인 정보만 지운다 (scope local = 인증 서버 호출 없음 — 계정은 이미 삭제됨)
+    await createClient()
+      .auth.signOut({ scope: "local" })
+      .catch(() => {});
+    // 화면 상태(캐시된 화면·use() 대기 중인 Promise 등)를 남기지 않도록 새로 불러오며 홈으로
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 탈퇴 직후엔 router 이동 대신 전체 새로고침이 의도
+    window.location.href = "/";
   }
 
   return (
@@ -245,9 +261,16 @@ export default function SettingsPage() {
                 type="button"
                 onClick={withdraw}
                 disabled={withdrawing}
-                className="h-12 flex-1 rounded-xl bg-red-500 text-sm font-semibold text-white active:bg-red-600 disabled:opacity-60"
+                aria-busy={withdrawing}
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-500 text-sm font-semibold text-white active:bg-red-600 disabled:opacity-60"
               >
-                {withdrawing ? "처리 중…" : "탈퇴하기"}
+                {withdrawing ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" aria-hidden /> 탈퇴 처리 중...
+                  </>
+                ) : (
+                  "탈퇴하기"
+                )}
               </button>
             </div>
           </div>
