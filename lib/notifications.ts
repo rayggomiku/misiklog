@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /** 알림함 한 줄 (supabase/notifications.sql) */
 export type AppNotification = {
   id: string;
-  kind: "announcement" | "report_result";
+  /** announcement 운영자 공지 / report_result 신고 처리 결과 / sanction 이용 제한 적용·해제 (sanction_notifications.sql) */
+  kind: "announcement" | "report_result" | "sanction";
   title: string;
   body: string;
   /** 누르면 이동할 앱 안 경로 ('/...'), 없으면 null */

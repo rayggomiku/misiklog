@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bell, ChevronRight, Megaphone, Send, Siren } from "lucide-react";
+import { ArrowLeft, Ban, Bell, ChevronRight, Megaphone, Send, Siren } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   NOTIFICATION_COLUMNS,
@@ -155,12 +155,16 @@ export default function NotificationsPage() {
 }
 
 function NotificationItem({ n, isNew }: { n: AppNotification; isNew: boolean }) {
-  const Icon = n.kind === "report_result" ? Siren : Megaphone;
+  const Icon = n.kind === "report_result" ? Siren : n.kind === "sanction" ? Ban : Megaphone;
   const content = (
     <>
       <span
         className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-          n.kind === "report_result" ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-500"
+          n.kind === "report_result"
+            ? "bg-emerald-50 text-emerald-600"
+            : n.kind === "sanction"
+              ? "bg-red-50 text-red-500"
+              : "bg-orange-50 text-orange-500"
         }`}
       >
         <Icon size={18} />
