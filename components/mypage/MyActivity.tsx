@@ -223,9 +223,12 @@ export default function MyActivity({
 
       <div className="mt-4" role="tabpanel">
         {tab === "home" && (
-          <div className="flex flex-col gap-4">
+          // 홈 탭 전체를 하나의 대리석 배경으로: 탭 바로 아래(-mt-4)부터 화면 좌우 끝(-mx-5),
+          // 아래로는 section p-5 · 하단 탭바 자리(--nav-space)까지 덮어 흰 바탕이 드러나지 않게 한다
+          <div className="bg-marble -mx-5 -mt-4 mb-[calc(-1.25rem-var(--nav-space))] flex min-h-[calc(100dvh-3rem)] flex-col pb-[calc(1.25rem+var(--nav-space))]">
             {/* 명예의 전당: 5.0점 인생 맛집 5칸 */}
             <HallOfFame userId={userId} reviews={reviews} onUpdated={onUpdated} />
+            <hr className="mx-6 border-stone-300/50" />
             <ConquestMap visits={visits} />
           </div>
         )}

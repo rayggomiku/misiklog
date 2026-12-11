@@ -37,7 +37,7 @@ function loadGeo() {
 
 /** bbox 에 여백을 주고 지도 칸 비율(가로:세로)에 맞춘 viewBox */
 function fitBox([x0, y0, x1, y1]: ViewBox, aspect: number): ViewBox {
-  const pad = Math.max(x1 - x0, y1 - y0) * 0.06;
+  const pad = Math.max(x1 - x0, y1 - y0) * 0.035;
   let w = x1 - x0 + pad * 2;
   let h = y1 - y0 + pad * 2;
   if (w / h > aspect) h = w / aspect;
@@ -46,6 +46,11 @@ function fitBox([x0, y0, x1, y1]: ViewBox, aspect: number): ViewBox {
 }
 
 const ASPECT = 1; // 지도 칸은 정사각형
+
+/** 지역 경계선 — 밝은 대리석 배경에서도 보이는 웜그레이(샌드) 톤 */
+const MAP_STROKE = "#CFC7BD";
+/** 시·군·구 상세에서 흐리게 깔리는 다른 시·도 */
+const DIMMED_FILL = "#e7e5e4";
 
 /** 전국 지도 범위 (독도 · 라벨까지 들어가게 오른쪽을 조금 넓힌다) */
 function nationBox(sido: SidoGeo): ViewBox {
@@ -75,7 +80,7 @@ function DokdoMark({
   const r = viewW * 0.011;
   const cx = (dokdo.east[0] + dokdo.west[0]) / 2;
   const cy = (dokdo.east[1] + dokdo.west[1]) / 2;
-  const stroke = selected ? "#1f2937" : "#fff";
+  const stroke = selected ? "#1f2937" : MAP_STROKE;
   const strokeWidth = selected ? 2 : 1;
   return (
     <g className="cursor-pointer" onClick={onClick}>
@@ -104,8 +109,8 @@ function DokdoMark({
         textAnchor="middle"
         fontSize={viewW * 0.026}
         fontWeight={600}
-        fill="#4b5563"
-        stroke="#fff"
+        fill="#57534e"
+        stroke="#faf8f5"
         strokeWidth={viewW * 0.006}
         paintOrder="stroke"
         className="pointer-events-none select-none"
@@ -255,46 +260,36 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
     : 0;
 
   return (
-    <div className="rounded-2xl border border-gray-200 p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-base font-bold">{selectedSido ? `${selectedSido.name} 정복 지도` : "미식 정복 지도"}</h2>
-          <p className="mt-0.5 text-sm text-gray-500">
-            <span className="text-lg font-bold text-orange-500">{conquered}</span> / {total}{" "}
-            {selected ? "시·군·구" : "지역"} 정복
+    // 테두리 없이 화면 좌우 끝까지 (대리석 배경은 마이페이지 홈 탭 컨테이너가 깔고, 이 섹션은 투명)
+    <section className="pb-7 pt-8">
+      <div className="flex items-end justify-between gap-3 px-6">
+        <div className="min-w-0">
+          <h2 className="text-[13px] font-medium tracking-wide text-stone-500">
+            {selectedSido ? `${selectedSido.name} 정복 지도` : "미식 정복 지도"}
+          </h2>
+          <p className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-[34px] font-semibold leading-none tracking-tight tabular-nums text-stone-900">{conquered}</span>
+            <span className="text-base font-medium tabular-nums text-stone-400">/ {total}</span>
+            <span className="ml-1 text-sm text-stone-500">{selected ? "시·군·구" : "지역"} 정복</span>
           </p>
         </div>
         {selected && (
           <button
             type="button"
             onClick={backToNation}
-            className="flex h-10 shrink-0 items-center gap-1 rounded-full border border-gray-300 px-3 text-sm font-medium text-gray-700 active:bg-gray-50"
+            className="-mr-2 flex h-10 shrink-0 items-center gap-1 rounded-full px-3 text-[13px] font-medium text-stone-600 active:bg-white/70"
           >
-            <ArrowLeft size={16} /> 전국 지도
+            <ArrowLeft size={15} /> 전국
           </button>
         )}
       </div>
 
-      {/* 범례 */}
-      <ul
-        className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-gray-500"
-        aria-label={selected ? "시·군·구 방문 식당 수 범례" : "시·도 방문 식당 수 범례"}
-      >
-        {legend.map((b) => (
-          <li key={b.label} className="flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm border border-black/5" style={{ background: b.fill }} />
-            {b.label}
-          </li>
-        ))}
-        <li className="text-gray-400">(곳)</li>
-      </ul>
-
-      {/* 지도 */}
-      <div className="mt-3 aspect-square w-full overflow-hidden rounded-xl bg-sky-50/60">
+      {/* 지도 — 박스·배경 없이 대리석 위에 바로 */}
+      <div className="mt-2 aspect-square w-full">
         {geoError ? (
-          <p className="flex h-full items-center justify-center text-sm text-gray-400">지도를 불러오지 못했어요.</p>
+          <p className="flex h-full items-center justify-center text-sm text-stone-400">지도를 불러오지 못했어요.</p>
         ) : !geo || !view ? (
-          <p className="flex h-full items-center justify-center text-sm text-gray-400">지도를 불러오는 중…</p>
+          <p className="flex h-full items-center justify-center text-sm text-stone-400">지도를 불러오는 중…</p>
         ) : (
           <svg viewBox={view.join(" ")} className="h-full w-full touch-manipulation" role="img" aria-label="방문 지역 지도">
             {/* 전국 시/도 — 드릴다운 중에는 회색 배경으로만 */}
@@ -306,8 +301,8 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                   key={r.code}
                   d={r.d}
                   fillRule="evenodd"
-                  fill={dimmed ? "#e5e7eb" : conquestFill(count, "sido")}
-                  stroke="#fff"
+                  fill={dimmed ? DIMMED_FILL : conquestFill(count, "sido")}
+                  stroke={MAP_STROKE}
                   strokeWidth={1}
                   vectorEffect="non-scaling-stroke"
                   className={dimmed ? "transition-colors" : "cursor-pointer transition-colors hover:brightness-95"}
@@ -326,7 +321,7 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                   d={r.d}
                   fillRule="evenodd"
                   fill={conquestFill(count, "sigungu")}
-                  stroke={r.code === selectedSub ? "#1f2937" : "#fff"}
+                  stroke={r.code === selectedSub ? "#1f2937" : MAP_STROKE}
                   strokeWidth={r.code === selectedSub ? 2 : 1}
                   vectorEffect="non-scaling-stroke"
                   className="cursor-pointer animate-[fade-in_0.3s_ease-out]"
@@ -345,7 +340,7 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
                 const fill = inSido
                   ? conquestFill(ulleungCount, "sigungu")
                   : selected !== null
-                    ? "#e5e7eb"
+                    ? DIMMED_FILL
                     : conquestFill(tally.bySido.get(dokdo.sido) ?? 0, "sido");
                 return (
                   <DokdoMark
@@ -362,66 +357,84 @@ export default function ConquestMap({ visits }: { visits: PlaceLocation[] }) {
         )}
       </div>
 
-      {/* 탭한 지역 정보: 방문 식당 수 + 다음 단계 안내 */}
-      {info && (
-        <div className="mt-3 flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5" aria-live="polite">
-          <span
-            className="h-8 w-8 shrink-0 rounded-lg border border-black/5"
-            style={{ background: conquestFill(info.count, info.scale) }}
-            aria-hidden
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-gray-800">
-              {info.name} <span className="font-bold text-orange-500">{info.count}곳</span>
-              <span className="ml-1.5 text-xs font-medium text-gray-400">{infoLevel}단계</span>
-            </p>
-            <p className="mt-0.5 text-xs text-gray-500">
-              {infoRemaining === null ? (
-                <span className="font-semibold text-orange-600">완전 정복 달성!</span>
-              ) : (
-                <>
-                  다음 단계까지 <span className="font-semibold text-gray-700">{infoRemaining}곳</span> 남음
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-      )}
-      <p className="mt-2 text-center text-xs text-gray-400">
-        {selected ? "시·군·구를 누르면 정복 단계를 볼 수 있어요" : "지역을 누르면 시·군·구까지 볼 수 있어요"}
-      </p>
-
-      {/* 랭킹 */}
-      <h3 className="mt-4 text-sm font-semibold text-gray-700">{selected ? "많이 간 시·군·구" : "많이 간 지역"}</h3>
-      {ranking.length === 0 ? (
-        <p className="mt-2 text-sm text-gray-400">
-          {selected ? "이 지역에는 아직 기록이 없어요." : "기록을 남기면 지도가 채워져요."}
-        </p>
-      ) : (
-        <ol className="mt-1 divide-y divide-gray-100">
-          {ranking.slice(0, 5).map(([code, count], i) => (
-            <li key={code}>
-              <button
-                type="button"
-                disabled={selected !== null}
-                onClick={() => openSido(code)}
-                className="flex h-11 w-full items-center gap-3 text-left text-sm active:bg-gray-50 disabled:active:bg-transparent"
-              >
-                <span className={`w-7 shrink-0 font-bold ${i === 0 ? "text-orange-500" : "text-gray-400"}`}>{i + 1}위</span>
-                <span className="flex-1 truncate font-medium">{nameOf(code)}</span>
-                <span className="shrink-0 rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-600">
-                  {count}곳
-                </span>
-              </button>
+      <div className="px-6">
+        {/* 범례 — 테두리 없는 작은 색 칩 */}
+        <ul
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-stone-500"
+          aria-label={selected ? "시·군·구 방문 식당 수 범례" : "시·도 방문 식당 수 범례"}
+        >
+          {legend.map((b) => (
+            <li key={b.label} className="flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-[3px] ring-1 ring-inset ring-stone-300/80" style={{ background: b.fill }} />
+              {b.label}
             </li>
           ))}
-        </ol>
-      )}
-      {(selected ? unassignedInSido : tally.unknown) > 0 && (
-        <p className="mt-2 text-xs text-gray-400">
-          주소로 지역을 확인하지 못한 식당 {selected ? unassignedInSido : tally.unknown}곳은 지도에서 빠졌어요.
-        </p>
-      )}
-    </div>
+          <li className="text-stone-400">(곳)</li>
+        </ul>
+
+        {/* 탭한 지역 정보: 방문 식당 수 + 다음 단계 안내 (박스 없이 위아래 얇은 선) */}
+        {info ? (
+          <div className="mt-5 flex items-center gap-3 border-y border-stone-300/50 py-3.5" aria-live="polite">
+            <span
+              className="h-9 w-1 shrink-0 rounded-full"
+              style={{ background: conquestFill(info.count, info.scale) }}
+              aria-hidden
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-semibold text-stone-900">{info.name}</p>
+              <p className="mt-0.5 text-xs text-stone-500">
+                {infoLevel}단계 ·{" "}
+                {infoRemaining === null ? "완전 정복" : `다음 단계까지 ${infoRemaining}곳`}
+              </p>
+            </div>
+            <p className="shrink-0 text-right">
+              <span className="text-2xl font-semibold tabular-nums text-stone-900">{info.count}</span>
+              <span className="ml-0.5 text-sm text-stone-500">곳</span>
+            </p>
+          </div>
+        ) : (
+          <p className="mt-4 text-center text-xs text-stone-400">지역을 누르면 시·군·구까지 볼 수 있어요</p>
+        )}
+
+        {/* 랭킹 */}
+        <h3 className="mt-7 text-[13px] font-medium tracking-wide text-stone-500">
+          {selected ? "많이 간 시·군·구" : "많이 간 지역"}
+        </h3>
+        {ranking.length === 0 ? (
+          <p className="mt-3 text-sm text-stone-400">
+            {selected ? "이 지역에는 아직 기록이 없어요." : "기록을 남기면 지도가 채워져요."}
+          </p>
+        ) : (
+          <ol className="mt-2 divide-y divide-stone-300/40">
+            {ranking.slice(0, 5).map(([code, count], i) => (
+              <li key={code}>
+                <button
+                  type="button"
+                  disabled={selected !== null}
+                  onClick={() => openSido(code)}
+                  className="flex h-12 w-full items-center gap-4 text-left active:bg-white/60 disabled:active:bg-transparent"
+                >
+                  <span
+                    className={`w-5 shrink-0 text-sm tabular-nums ${i === 0 ? "font-semibold text-orange-600" : "text-stone-400"}`}
+                  >
+                    {i + 1}
+                  </span>
+                  <span className="flex-1 truncate text-[15px] text-stone-800">{nameOf(code)}</span>
+                  <span className="shrink-0 text-[15px] font-semibold tabular-nums text-stone-900">
+                    {count}
+                    <span className="ml-0.5 text-xs font-normal text-stone-500">곳</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        {(selected ? unassignedInSido : tally.unknown) > 0 && (
+          <p className="mt-3 text-[11px] text-stone-400">
+            주소로 지역을 확인하지 못한 식당 {selected ? unassignedInSido : tally.unknown}곳은 지도에서 빠졌어요.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }

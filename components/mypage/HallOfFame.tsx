@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Check, ChevronRight, Crown, ImagePlus, Plus, Trophy, UtensilsCrossed, X } from "lucide-react";
+import { Camera, Check, ChevronRight, ImagePlus, Plus, UtensilsCrossed, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/imageCompress";
 import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
@@ -100,47 +100,54 @@ export default function HallOfFame({
   const [open, setOpen] = useState(false);
   const slots = Array.from({ length: FIVE_STAR_LIMIT }, (_, i) => entries[i] ?? null);
 
+  const filled = Math.min(entries.length, FIVE_STAR_LIMIT);
+
   return (
-    <section className="rounded-2xl border border-gray-200 p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-1.5 text-base font-bold">
-          <Crown size={18} className="text-orange-500" />
-          명예의 전당
-          <span className="text-sm font-medium text-gray-400">
-            {Math.min(entries.length, FIVE_STAR_LIMIT)}/{FIVE_STAR_LIMIT}
-          </span>
-        </h2>
+    // 테두리 없이 (대리석 배경은 마이페이지 홈 탭 컨테이너가 깐다) — 제목(작게) · 채운 수(크게) · 5칸
+    <section className="px-6 pb-7 pt-8">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h2 className="text-[13px] font-medium tracking-wide text-stone-500">명예의 전당</h2>
+          <p className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-[34px] font-semibold leading-none tracking-tight tabular-nums text-stone-900">{filled}</span>
+            <span className="text-base font-medium tabular-nums text-stone-400">/ {FIVE_STAR_LIMIT}</span>
+            <span className="ml-1 text-sm text-stone-500">인생 맛집</span>
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="-mr-2 flex h-9 items-center gap-0.5 rounded-full px-2 text-sm text-gray-500 active:bg-gray-100"
+          className="-mr-2 flex h-10 items-center gap-0.5 rounded-full px-2.5 text-[13px] font-medium text-stone-600 active:bg-white/70"
         >
-          더보기 <ChevronRight size={16} />
+          전체 보기 <ChevronRight size={15} />
         </button>
       </div>
 
-      {/* 5칸 한눈에 보기 */}
-      <ul className="mt-3 grid grid-cols-5 gap-2">
+      {/* 5칸 한눈에 보기 — 순위 숫자 · 사진 · 이름, 빈 칸은 옅은 숫자만 */}
+      <ol className="mt-6 grid grid-cols-5 gap-2.5">
         {slots.map((e, i) => (
           <li key={e?.placeId ?? `empty-${i}`} className="min-w-0">
             {e ? (
               <Link href={`/places/${e.placeId}`} className="block active:opacity-70">
-                <Thumb photo={e.photo} className="aspect-square w-full rounded-xl ring-2 ring-orange-400 ring-offset-1" />
-                <p className="mt-1.5 truncate text-center text-[11px] font-medium text-gray-800">{e.name}</p>
+                <Thumb photo={e.photo} className="aspect-[3/4] w-full rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
+                <p className="mt-2 text-[10px] font-semibold tabular-nums text-orange-600">{String(i + 1).padStart(2, "0")}</p>
+                <p className="mt-0.5 truncate text-[12px] font-semibold leading-tight text-stone-900">{e.name}</p>
+                {e.category && <p className="mt-0.5 truncate text-[10px] text-stone-500">{e.category}</p>}
               </Link>
             ) : (
               <div aria-label={`빈 슬롯 ${i + 1}`}>
-                <div className="flex aspect-square w-full items-center justify-center rounded-xl border-2 border-dashed border-gray-200 text-sm font-semibold text-gray-300">
+                <div className="flex aspect-[3/4] w-full items-center justify-center rounded-lg bg-white/60 text-lg font-light tabular-nums text-stone-400 ring-1 ring-inset ring-stone-300/60">
                   {i + 1}
                 </div>
-                <p className="mt-1.5 text-center text-[11px] text-gray-300">빈 슬롯</p>
+                <p className="mt-2 text-[10px] tabular-nums text-stone-400">{String(i + 1).padStart(2, "0")}</p>
+                <p className="mt-0.5 text-[12px] leading-tight text-stone-400">비어 있음</p>
               </div>
             )}
           </li>
         ))}
-      </ul>
+      </ol>
       {entries.length === 0 && (
-        <p className="mt-2 text-center text-xs text-gray-400">5.0점을 준 인생 맛집이 이곳에 모여요</p>
+        <p className="mt-5 text-center text-xs text-stone-400">5.0점을 준 인생 맛집이 이곳에 모여요</p>
       )}
 
       {open && <HallOfFameSheet userId={userId} entries={entries} onUpdated={onUpdated} onClose={() => setOpen(false)} />}
@@ -153,8 +160,8 @@ function Thumb({ photo, className }: { photo: string | null; className: string }
     // eslint-disable-next-line @next/next/no-img-element
     <img src={photo} alt="" className={`${className} object-cover`} />
   ) : (
-    <span className={`${className} flex items-center justify-center bg-orange-50 text-orange-300`}>
-      <UtensilsCrossed size={20} />
+    <span className={`${className} flex items-center justify-center bg-stone-100 text-stone-300`}>
+      <UtensilsCrossed size={18} strokeWidth={1.6} />
     </span>
   );
 }
@@ -187,26 +194,23 @@ function HallOfFameSheet({
         >
           <X size={22} />
         </button>
-        <h2 className="flex flex-1 items-center gap-1.5 text-base font-bold">
-          <Crown size={18} className="text-orange-500" /> 명예의 전당
-        </h2>
-        <span className="pr-4 text-sm font-medium text-gray-400">
-          {Math.min(entries.length, FIVE_STAR_LIMIT)}/{FIVE_STAR_LIMIT}
+        <h2 className="flex-1 text-base font-bold text-stone-900">명예의 전당</h2>
+        <span className="pr-4 text-sm tabular-nums text-stone-400">
+          {Math.min(entries.length, FIVE_STAR_LIMIT)} / {FIVE_STAR_LIMIT}
         </span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4">
-        <p className="mb-4 text-xs leading-relaxed text-gray-500">
+      <div className="bg-marble min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
+        <p className="text-xs leading-relaxed text-stone-500">
           5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요.
         </p>
         {entries.length === 0 ? (
-          <div className="flex flex-col items-center rounded-2xl bg-gray-50 px-4 py-12 text-center">
-            <Trophy size={32} className="text-gray-300" />
-            <p className="mt-3 text-sm font-medium text-gray-600">아직 명예의 전당이 비어 있어요</p>
-            <p className="mt-1 text-xs text-gray-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>
+          <div className="px-4 py-16 text-center">
+            <p className="text-sm font-medium text-stone-600">아직 명예의 전당이 비어 있어요</p>
+            <p className="mt-1 text-xs text-stone-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>
           </div>
         ) : (
-          <ol className="flex flex-col gap-3">
+          <ol className="mt-4 divide-y divide-stone-300/50">
             {entries.map((e, i) => (
               <EntryBar key={e.placeId} rank={i + 1} entry={e} userId={userId} onUpdated={onUpdated} />
             ))}
@@ -266,11 +270,9 @@ function EntryBar({
   const meta = [entry.category, entry.region].filter(Boolean).join(" · ");
 
   return (
-    <li className="overflow-hidden rounded-2xl border border-orange-100 bg-gradient-to-br from-orange-50/80 to-white p-3">
-      <div className="flex items-center gap-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-500 text-sm font-bold text-white">
-          {rank}
-        </span>
+    <li className="py-5">
+      <div className="flex items-center gap-4">
+        <span className="w-6 shrink-0 text-sm font-semibold tabular-nums text-orange-600">{String(rank).padStart(2, "0")}</span>
         {/* 사진: 누르면 사진 바꾸기 */}
         <button
           type="button"
@@ -278,22 +280,22 @@ function EntryBar({
           aria-label={`${entry.name} 사진 바꾸기`}
           className="relative shrink-0 active:opacity-80"
         >
-          <Thumb photo={entry.photo} className="h-14 w-14 rounded-xl" />
-          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-gray-900 text-white">
-            <Camera size={12} />
+          <Thumb photo={entry.photo} className="h-16 w-16 rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
+          <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 text-white">
+            <Camera size={11} />
           </span>
         </button>
         <Link href={`/places/${entry.placeId}`} className="flex min-w-0 flex-1 items-center gap-2 active:opacity-70">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-bold text-gray-900">{entry.name}</p>
-            {meta && <p className="mt-0.5 truncate text-xs text-gray-500">{meta}</p>}
+            <p className="truncate text-base font-semibold text-stone-900">{entry.name}</p>
+            {meta && <p className="mt-1 truncate text-xs text-stone-500">{meta}</p>}
           </div>
-          <ChevronRight size={18} className="shrink-0 text-gray-300" />
+          <ChevronRight size={18} className="shrink-0 text-stone-300" />
         </Link>
       </div>
 
       {/* 전용 한 줄 평 */}
-      <div className="mt-3">
+      <div className="mt-3 pl-10">
         {editing ? (
           <div>
             <input
@@ -335,18 +337,18 @@ function EntryBar({
             type="button"
             onClick={startEdit}
             aria-label="한 줄 평 수정"
-            className="block w-full border-l-4 border-orange-500 bg-white/70 py-2 pl-3 pr-2 text-left active:bg-white"
+            className="block w-full rounded-lg py-1 text-left active:bg-white/60"
           >
-            <p className="text-[15px] font-extrabold leading-snug text-gray-900">&ldquo;{entry.note}&rdquo;</p>
-            <p className="mt-1 text-[11px] text-gray-400">눌러서 수정</p>
+            <p className="text-[15px] font-medium leading-relaxed text-stone-800">&ldquo;{entry.note}&rdquo;</p>
+            <p className="mt-1 text-[11px] text-stone-400">눌러서 수정</p>
           </button>
         ) : (
           <button
             type="button"
             onClick={startEdit}
-            className="flex h-11 w-full items-center justify-center gap-1 rounded-xl border border-dashed border-orange-300 bg-white/60 text-sm font-medium text-orange-600 active:bg-white"
+            className="-ml-1 flex h-10 items-center gap-1 rounded-full px-1 text-[13px] font-medium text-stone-500 active:bg-white/60 active:text-stone-700"
           >
-            <Plus size={16} /> 나만의 한 줄 평 남기기
+            <Plus size={15} /> 나만의 한 줄 평 남기기
           </button>
         )}
       </div>
