@@ -8,8 +8,10 @@ import { categoryOrFilter, inCategory } from "@/lib/categories";
 export const FALLBACK = { lat: 37.5666, lng: 126.9784, label: "서울시청" };
 /** 가까운 매장을 모을 때 넓혀 가는 반경 (위도 ±도 ≈ 170m → 0.45km → 1.1km → 2.8km → 6.7km) */
 const STEPS_DEG = [0.0015, 0.004, 0.01, 0.025, 0.06];
-/** 별점·리뷰 순 정렬용으로 함께 모으는 '리뷰가 있는 매장' 반경 (≈ 5.5km) */
+/** 별점·리뷰 순 정렬용으로 함께 모으는 '리뷰가 있는 매장' 기본 반경 (≈ 5.5km) */
 const REVIEWED_DEG = 0.05;
+/** 위도 1도 ≈ 111km */
+const KM_PER_DEG = 111;
 /** 가까운 순으로 모으는 매장 수 */
 const POOL = 40;
 /** 카드 미리보기 사진 최대 장수 */
@@ -32,10 +34,14 @@ function matches(p: Place, f: FeedFilter) {
  * 기준 좌표 주변 매장 목록.
  *  ① 가까운 매장 POOL 개 (작은 반경부터 넓혀 가며) + ② 반경 안 리뷰 있는 매장 (별점·리뷰 순이 의미 있게)
  *  + 별점(place_stats) · 리뷰 수 · 리뷰 사진
+ * reviewedKm: ② 리뷰 있는 매장을 모을 반경(km). 생략하면 ≈5.5km, null 이면 반경 제한 없음 (내 주변 '전체')
  */
-export async function fetchFeed(center: Point, f: FeedFilter): Promise<FeedItem[]> {
+export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: number | null): Promise<FeedItem[]> {
   const supabase = createClient();
   const lngOf = (deg: number) => deg / Math.cos((center.lat * Math.PI) / 180);
+  // 네모 범위가 원(반경)을 다 덮도록 살짝 여유를 둔다
+  const reviewedDeg =
+    reviewedKm === undefined ? REVIEWED_DEG : reviewedKm === null ? null : (reviewedKm / KM_PER_DEG) * 1.05;
 
   const nearest = async () => {
     let rows: Place[] = [];
@@ -65,15 +71,15 @@ export async function fetchFeed(center: Point, f: FeedFilter): Promise<FeedItem[
     return rows;
   };
   const reviewed = async () => {
-    const { data, error } = await supabase
-      .from("reviews")
-      .select(`place:places!inner(${PLACE_COLUMNS})`)
-      .gte("place.lat", center.lat - REVIEWED_DEG)
-      .lte("place.lat", center.lat + REVIEWED_DEG)
-      .gte("place.lng", center.lng - lngOf(REVIEWED_DEG))
-      .lte("place.lng", center.lng + lngOf(REVIEWED_DEG))
-      .limit(1000)
-      .overrideTypes<{ place: Place }[], { merge: false }>();
+    let q = supabase.from("reviews").select(`place:places!inner(${PLACE_COLUMNS})`);
+    if (reviewedDeg !== null) {
+      q = q
+        .gte("place.lat", center.lat - reviewedDeg)
+        .lte("place.lat", center.lat + reviewedDeg)
+        .gte("place.lng", center.lng - lngOf(reviewedDeg))
+        .lte("place.lng", center.lng + lngOf(reviewedDeg));
+    }
+    const { data, error } = await q.limit(1000).overrideTypes<{ place: Place }[], { merge: false }>();
     if (error) {
       console.error("[exploreFeed] 리뷰 매장 조회 실패", error);
       return [];
