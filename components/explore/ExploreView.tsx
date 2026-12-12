@@ -10,7 +10,16 @@ import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { compareRating, ratingTier } from "@/lib/ratingTier";
 import { distanceMeters, formatDistance } from "@/lib/places";
 import { shortAddress } from "@/lib/placeSearch";
-import { FALLBACK, fetchFeed, filterKey, type FeedFilter, type FeedItem, type Point } from "@/lib/exploreFeed";
+import {
+  FALLBACK,
+  fetchFeed,
+  fetchNearbyCount,
+  fetchNearbyPage,
+  filterKey,
+  type FeedFilter,
+  type FeedItem,
+  type Point,
+} from "@/lib/exploreFeed";
 import RatingBadge from "@/components/RatingBadge";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 
@@ -38,6 +47,31 @@ const RADIUS_DEBOUNCE_MS = 250;
 const WIDEN_STEPS = [1, 3, 5, MAX_RADIUS_KM];
 /** 반경 안 매장이 이보다 적으면 '반경 넓히기' 안내 */
 const FEW_RESULTS = 5;
+/** 반경 안 매장 거리순 페이지 누적 상태 */
+type NearbyState = {
+  key: string;
+  items: FeedItem[];
+  /** DB 에서 받은 행 수 (다음 페이지 시작 위치) */
+  offset: number;
+  /** 여기까지의 거리(m)는 빠짐없이 받음 */
+  frontier: number;
+  done: boolean;
+  /** nearby_places.sql 미실행 → 예전 방식 */
+  unsupported: boolean;
+  /** 반경 안 전체 매장 수 (모르면 null) */
+  total: number | null;
+  loading: boolean;
+};
+const emptyNearby = (key: string): NearbyState => ({
+  key,
+  items: [],
+  offset: 0,
+  frontier: 0,
+  done: false,
+  unsupported: false,
+  total: null,
+  loading: false,
+});
 const radiusLabel = (km: number | null) => (km === null ? "전체" : `${km.toFixed(1)}km`);
 
 /**
@@ -118,6 +152,9 @@ export default function ExploreView({
   const [visible, setVisible] = useState(PAGE);
   const [result, setResult] = useState<{ key: string; items: FeedItem[] | null } | null>(null);
   const cache = useRef(new Map<string, FeedItem[]>());
+  /** '내 주변' 반경 안 매장을 가까운 순으로 나눠 받은 결과 (리뷰 없는 매장까지 빠짐없이) */
+  const [nearby, setNearby] = useState<NearbyState | null>(null);
+  const nearbyCache = useRef(new Map<string, NearbyState>());
   const activeTabRef = useRef<HTMLButtonElement>(null);
 
   const locate = useCallback(() => {
@@ -197,6 +234,55 @@ export default function ExploreView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchKey]);
 
+  // '내 주변' + 반경: 반경 안 매장을 가까운 순으로 100곳씩 (리뷰 없는 매장 포함) — 반경이 바뀌면 처음부터
+  const nearbyKey = nearbyTab && radius !== null && fetchKey ? `${fetchKey}|${radius}` : null;
+  const nearbyCur = nearby?.key === nearbyKey ? nearby : null;
+
+  const loadNearby = useCallback(
+    async (key: string, base: NearbyState | null) => {
+      if (!center || radius === null) return;
+      const offset = base?.offset ?? 0;
+      setNearby({ ...(base ?? emptyNearby(key)), loading: true });
+      try {
+        const [page, total] = await Promise.all([
+          fetchNearbyPage(center, filter, radius, offset),
+          base ? Promise.resolve(base.total) : fetchNearbyCount(center, filter, radius),
+        ]);
+        const prev = base?.items ?? [];
+        const seen = new Set(prev.map((p) => p.id));
+        const next: NearbyState = {
+          key,
+          items: [...prev, ...page.items.filter((p) => !seen.has(p.id))],
+          offset: offset + page.raw,
+          frontier: page.done ? Infinity : page.lastDistance,
+          done: page.done,
+          unsupported: page.unsupported,
+          total,
+          loading: false,
+        };
+        nearbyCache.current.set(key, next);
+        setNearby((cur) => (cur?.key === key ? next : cur));
+      } catch (e) {
+        // 시간 초과 등: 받은 데까지로 마무리 (리뷰 있는 매장은 따로 모아 두었으므로 그대로 보인다)
+        console.warn("[ExploreView] 반경 매장 조회 실패", e);
+        setNearby((cur) => (cur?.key === key ? { ...cur, loading: false, done: true, frontier: Infinity } : cur));
+      }
+    },
+    // center·filter 는 nearbyKey 에 담겨 있다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nearbyKey],
+  );
+
+  useEffect(() => {
+    if (!nearbyKey) return;
+    const cached = nearbyCache.current.get(nearbyKey);
+    if (cached) {
+      Promise.resolve().then(() => setNearby(cached));
+      return;
+    }
+    loadNearby(nearbyKey, null);
+  }, [nearbyKey, loadNearby]);
+
   // 목록이 바뀌면 처음부터 (이전 값과 비교해 렌더 중에 맞춘다)
   const [seenKey, setSeenKey] = useState(fetchKey);
   if (seenKey !== fetchKey) {
@@ -250,9 +336,22 @@ export default function ExploreView({
   const radiusM = nearbyTab && radius !== null && distanceFrom ? radius * 1000 : null;
   // 다음 단계 반경 (10km 면 undefined → '전체' 만 제안)
   const nextRadius = nearbyTab && radius !== null ? WIDEN_STEPS.find((km) => km > radius) : undefined;
-  const withDistance = items
+  // 거리순 페이지를 쓸 수 있으면: 리뷰 있는 매장(별점·사진 포함, 반경 안 전부) + 가까운 순으로 받은 나머지 매장.
+  // 아직 안 받은 먼 곳(frontier 너머)은 거리 순일 때만 가린다 — 가까운 매장이 나중에 끼어드는 일이 없도록
+  const paged = radiusM !== null && nearbyCur && !nearbyCur.unsupported ? nearbyCur : null;
+  const merged: FeedItem[] | null =
+    items && paged
+      ? (() => {
+          const rated = items.filter((p) => p.reviewer_count > 0 || p.review_count > 0);
+          const ids = new Set(rated.map((p) => p.id));
+          return [...rated, ...paged.items.filter((p) => !ids.has(p.id))];
+        })()
+      : items;
+  const frontier = paged && sort === "distance" ? paged.frontier : Infinity;
+  const withDistance = merged
     ?.map((p) => ({ ...p, distance: distanceFrom ? distanceMeters(distanceFrom, p) : undefined }))
-    .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM);
+    .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM)
+    .filter((p) => (p.distance ?? 0) <= frontier);
   const byDistance = (a: FeedItem, b: FeedItem) => (a.distance ?? 0) - (b.distance ?? 0);
   const sorted = withDistance
     ? [...withDistance].sort((a, b) =>
@@ -264,6 +363,15 @@ export default function ExploreView({
       )
     : null;
   const valueLabel = tabs.find((t) => t.key === value)?.label ?? value;
+  // 반경 안 매장 수: 다 받았으면 목록 수, 아직이면 DB 가 센 수 (업종 상호명 검사로 몇 곳 차이 날 수 있음)
+  const canLoadMore = !!paged && !paged.done;
+  const shownCount = sorted ? (canLoadMore && paged.total !== null ? Math.max(paged.total, sorted.length) : sorted.length) : 0;
+
+  function showMore() {
+    setVisible((v) => v + PAGE);
+    // 받아 둔 매장이 곧 바닥나면 다음 100곳을 미리
+    if (paged && canLoadMore && !paged.loading && sorted && visible + PAGE * 2 > sorted.length) loadNearby(paged.key, paged);
+  }
 
   function goBack() {
     if (window.history.length > 1) router.back();
@@ -322,7 +430,7 @@ export default function ExploreView({
         {/* 한 줄 도구 막대: 왼쪽 매장 수 · 오른쪽 [반경 ▾](내 주변) · [정렬 ▾] */}
         <div className="flex h-11 items-center gap-1.5 border-b border-gray-100 px-4">
           <p className="min-w-0 flex-1 truncate text-[13px] text-gray-400" aria-live="polite">
-            {sorted ? `${sorted.length.toLocaleString("ko-KR")}곳` : ""}
+            {sorted ? `${shownCount.toLocaleString("ko-KR")}곳` : ""}
           </p>
 
           {/* 반경 · 정렬 버튼은 다른 사람 기록 화면(UserReviewsPage)의 '최신순 ▾' 와 같은 글자 버튼 */}
@@ -481,10 +589,10 @@ export default function ExploreView({
       ) : (
         <>
           {/* 반경 안 매장이 적을 때: 다음 반경으로 넓히거나 전체로 */}
-          {radiusM !== null && sorted.length < FEW_RESULTS && (
+          {radiusM !== null && shownCount < FEW_RESULTS && (
             <div className="mx-4 mt-2 rounded-2xl bg-gray-50 px-4 py-3">
               <p className="text-xs leading-relaxed text-gray-600">
-                {radiusLabel(radius)} 안에 {sorted.length}곳뿐이에요. 반경을 넓혀 더 찾아볼까요?
+                {radiusLabel(radius)} 안에 {shownCount}곳뿐이에요. 반경을 넓혀 더 찾아볼까요?
               </p>
               <WidenRadiusButtons next={nextRadius} onChoose={chooseRadius} className="mt-2" />
             </div>
@@ -496,14 +604,17 @@ export default function ExploreView({
               </li>
             ))}
           </ul>
-          {visible < sorted.length && (
+          {(visible < sorted.length || canLoadMore) && (
             <div className="px-4 pt-2">
               <button
                 type="button"
-                onClick={() => setVisible((v) => v + PAGE)}
-                className="h-11 w-full rounded-xl border border-gray-200 text-sm font-medium text-gray-600 active:bg-gray-50"
+                onClick={showMore}
+                disabled={visible >= sorted.length && !!paged?.loading}
+                className="h-11 w-full rounded-xl border border-gray-200 text-sm font-medium text-gray-600 active:bg-gray-50 disabled:text-gray-400"
               >
-                더 보기 ({sorted.length - visible}곳)
+                {visible >= sorted.length && paged?.loading
+                  ? "불러오는 중..."
+                  : `더 보기 (${Math.max(shownCount - visible, 0).toLocaleString("ko-KR")}곳)`}
               </button>
             </div>
           )}
