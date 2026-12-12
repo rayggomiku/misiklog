@@ -346,10 +346,26 @@ export default function ExploreView({
     setVisible(PAGE);
   }
 
-  // 거리: 내 위치를 알면 내 위치에서, '내 주변'인데 모르면 서울시청에서, '우리 동네'인데 모르면 동 중심에서
-  const distanceFrom: Point | null = userPos ?? (nearbyTab ? FALLBACK : townTab ? center : null);
+  // 거리 기준
+  //  - 내 주변 · 전국: 내 위치 (모르면 '내 주변'은 서울시청)
+  //  - 우리동네: 내가 그 범위 안에 있으면 내 위치, 아니면 동 중심 (멀리서 보면 "241km" 처럼 모두 같은 거리가 되므로)
+  //  - 다른 지역: 내가 그 지역 안에 있을 때만 내 위치, 아니면 거리 표시 없음
+  const userInTown = !!userPos && !!center && townKm !== null && distanceMeters(center, userPos) <= townKm * 1000;
+  const userInOther = !!userPos && !!otherMatch && otherMatch(userPos);
+  const distanceFrom: Point | null = townTab
+    ? userInTown
+      ? userPos
+      : center
+    : otherTab
+      ? userInOther
+        ? userPos
+        : null
+      : (userPos ?? (nearbyTab ? FALLBACK : null));
+  // 기본 정렬: 내 주변 · 전국은 내 위치를 알면 거리 순, 우리동네 · 다른 지역은 별점 순 (지역 맛집 보기)
   const sort: Sort =
-    sortChoice === "distance" && !distanceFrom ? "rating" : (sortChoice ?? (userPos ? "distance" : "rating"));
+    sortChoice === "distance" && !distanceFrom
+      ? "rating"
+      : (sortChoice ?? (userPos && !townTab && !otherTab ? "distance" : "rating"));
 
   /** 내 위치가 필요한 선택(거리 순 · 반경)인데 모르면: 이미 거부했으면 켜는 방법 안내, 아니면 위치 요청 */
   function askLocationIfNeeded() {
@@ -386,8 +402,10 @@ export default function ExploreView({
     radiusTimer.current = window.setTimeout(() => chooseRadius(km), RADIUS_DEBOUNCE_MS);
   }
 
+  // '내 주변' 거리순 첫 페이지를 받는 중이면 아직 로딩 — 받기 전엔 frontier 가 0 이라 목록이 비어 "매장이 없어요"로 보이던 문제
+  const firstNearbyLoading = !!nearbyCur && !nearbyCur.unsupported && nearbyCur.loading && nearbyCur.offset === 0;
   // 다른 지역(시·도 · 시·군·구)은 동 데이터가 와야 지역 판정을 할 수 있다
-  const loading = !fetchKey || result?.key !== fetchKey || (!!other && !otherMatch);
+  const loading = !fetchKey || result?.key !== fetchKey || (!!other && !otherMatch) || firstNearbyLoading;
   const items = loading ? null : (result?.items ?? null);
   // '내 주변' 반경: 기준 좌표(내 위치, 모르면 서울시청)에서 직선거리로 자른다 — 정렬은 반경 안 매장끼리만
   const radiusM = nearbyTab && radius !== null && distanceFrom ? radius * 1000 : null;
