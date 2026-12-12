@@ -340,32 +340,41 @@ export default function AdminNotificationsPage() {
 
           {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{error}</p>}
 
-          <button
-            type="button"
-            disabled={!canSend}
-            onClick={() => setConfirmOpen(true)}
-            className="flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 text-[15px] font-semibold text-white active:bg-orange-600 disabled:bg-gray-300"
-          >
-            <Send size={17} /> {recipientLabel}에게 보내기
-          </button>
+          {/* 보내기: 폼이 길어져도 하단 탭바 바로 위에 붙어 항상 보이게 (탭바 높이 = --nav-space, 홈 바 영역 포함) */}
+          <div className="sticky bottom-[var(--nav-space)] z-20 -mx-4 bg-gradient-to-t from-gray-50 from-70% to-transparent px-4 pb-2 pt-4">
+            <button
+              type="button"
+              disabled={!canSend}
+              onClick={() => setConfirmOpen(true)}
+              className="flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(249,115,22,0.25)] active:bg-orange-600 disabled:bg-gray-300 disabled:shadow-none"
+            >
+              <Send size={17} /> {recipientLabel}에게 보내기
+            </button>
+          </div>
         </div>
       )}
 
-      {/* 발송 확인 */}
+      {/* 발송 확인 — 하단 탭바(z-50)보다 위 레이어. 내용이 길면 미리보기만 스크롤되고 버튼은 아래에 고정 */}
       {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => !sending && setConfirmOpen(false)}>
+        <div
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40"
+          role="dialog"
+          aria-modal
+          aria-label="알림 발송 확인"
+          onClick={() => !sending && setConfirmOpen(false)}
+        >
           <div
-            className="w-full max-w-[430px] rounded-t-3xl bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6"
+            className="flex max-h-[85dvh] w-full max-w-[430px] flex-col rounded-t-3xl bg-white px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="text-base font-bold text-gray-900">{recipientLabel}에게 알림을 보낼까요?</p>
-            <p className="mt-1 text-sm text-gray-500">보낸 알림은 되돌릴 수 없어요.</p>
-            <div className="mt-4 rounded-xl bg-gray-50 px-4 py-3">
-              <p className="text-[15px] font-bold text-gray-900">{title.trim()}</p>
+            <p className="shrink-0 text-base font-bold text-gray-900">{recipientLabel}에게 알림을 보낼까요?</p>
+            <p className="mt-1 shrink-0 text-sm text-gray-500">보낸 알림은 되돌릴 수 없어요.</p>
+            <div className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-xl bg-gray-50 px-4 py-3">
+              <p className="break-words text-[15px] font-bold text-gray-900">{title.trim()}</p>
               <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-600">{body.trim()}</p>
-              {linkTrim && <p className="mt-1.5 text-xs text-gray-400">→ {linkTrim}</p>}
+              {linkTrim && <p className="mt-1.5 break-all text-xs text-gray-400">→ {linkTrim}</p>}
             </div>
-            <div className="mt-5 grid grid-cols-2 gap-2">
+            <div className="mt-5 grid shrink-0 grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={sending}
