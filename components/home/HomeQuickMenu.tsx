@@ -223,8 +223,8 @@ export default function HomeQuickMenu() {
   );
 }
 
-/** 준비중 기능 안내 (바텀시트) */
-function SoonDialog({ title, message, onClose }: { title: string; message: string; onClose: () => void }) {
+/** 준비중 기능 안내 (바텀시트) — 홈 상단 [5.0] 탭에서도 쓴다 */
+export function SoonDialog({ title, message, onClose }: { title: string; message: string; onClose: () => void }) {
   return (
     <div
       className="fixed inset-0 z-[60] mx-auto flex max-w-[430px] items-end bg-black/40"

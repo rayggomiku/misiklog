@@ -4,13 +4,14 @@
  * 크기(className)는 바깥에서 정한다 — 예: "aspect-[3/4] w-full".
  */
 
+/** 금박 테두리 · 매트는 사진이 또렷하게 보이도록 얇게 (한 단계 슬림화: sm 3→2px · md 4→3px · lg 10→7px, 매트도 한 단계씩) */
 const SIZES = {
   /** 5칸 그리드 썸네일 */
-  sm: { frame: "p-[3px] rounded-[3px]", mat: "p-[2px]", fallback: "text-[10px] leading-tight", star: "text-[8px]" },
+  sm: { frame: "p-[2px] rounded-[3px]", mat: "p-[1.5px]", fallback: "text-[10px] leading-tight", star: "text-[8px]" },
   /** 목록 한 줄 썸네일 (64px 안팎) */
-  md: { frame: "p-1 rounded-[4px]", mat: "p-[3px]", fallback: "text-[11px] leading-tight", star: "text-[9px]" },
+  md: { frame: "p-[3px] rounded-[4px]", mat: "p-[2px]", fallback: "text-[11px] leading-tight", star: "text-[9px]" },
   /** 시상식 스포트라이트 */
-  lg: { frame: "p-2.5 rounded-[6px]", mat: "p-2", fallback: "text-[26px] leading-[1.15]", star: "text-xs" },
+  lg: { frame: "p-[7px] rounded-[5px]", mat: "p-[5px]", fallback: "text-[26px] leading-[1.15]", star: "text-xs" },
 } as const;
 
 /** 금속 결: 밝은 샴페인 → 골드 → 딥 브론즈를 사선으로 몇 번 반사시켜 광택처럼 */
@@ -32,7 +33,7 @@ export default function GoldFrame({
   const s = SIZES[size];
   return (
     <div
-      className={`${METAL} ${s.frame} shadow-[inset_0_1px_0_rgba(255,248,225,0.7),inset_0_-1px_0_rgba(70,45,10,0.45),0_8px_18px_-6px_rgba(30,20,5,0.45),0_2px_4px_rgba(30,20,5,0.25)] ${className}`}
+      className={`${METAL} ${s.frame} shadow-[inset_0_1px_0_rgba(255,248,225,0.7),inset_0_-1px_0_rgba(70,45,10,0.45),0_6px_14px_-6px_rgba(30,20,5,0.4),0_1px_3px_rgba(30,20,5,0.22)] ${className}`}
     >
       {/* 안쪽 매트: 아이보리 + 금박과 맞닿는 얇은 선 */}
       <div className={`h-full w-full bg-[#f7f1e3] ${s.mat} shadow-[inset_0_0_0_1px_rgba(110,76,28,0.45)]`}>

@@ -156,7 +156,7 @@ export default function HallOfFameGala({
               </div>
 
               <div className="my-6 flex min-h-0 flex-1 items-center justify-center">
-                <GoldFrame photo={e.photo} name={e.name} size="lg" className="aspect-[4/5] h-full max-h-[44dvh]" />
+                <GoldFrame photo={e.photo} name={e.name} size="lg" className="aspect-[4/5] h-full max-h-[41dvh]" />
               </div>
 
               <div className="shrink-0 text-center">

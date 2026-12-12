@@ -137,7 +137,7 @@ export default function HallOfFame({
       </div>
 
       {/* 5칸 한눈에 보기 — 순위 숫자 · 사진 · 이름, 빈 칸은 옅은 숫자만 */}
-      <ol className="mt-6 grid grid-cols-5 gap-2.5">
+      <ol className="mt-6 grid grid-cols-5 gap-3 px-0.5">
         {slots.map((e, i) => (
           <li key={e?.placeId ?? `empty-${i}`} className="min-w-0">
             {e ? (
@@ -295,7 +295,7 @@ function EntryBar({
           aria-label={`${entry.name} 사진 바꾸기`}
           className="relative shrink-0 active:opacity-80"
         >
-          <GoldFrame photo={entry.photo} name={entry.name} size="md" className="h-16 w-16" />
+          <GoldFrame photo={entry.photo} name={entry.name} size="md" className="h-[60px] w-[60px]" />
           <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 text-white">
             <Camera size={11} />
           </span>

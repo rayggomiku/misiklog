@@ -28,13 +28,15 @@ import {
   type FeedItem,
   type Point,
 } from "@/lib/exploreFeed";
+import { fetchBookmarkCounts } from "@/lib/placeRankings";
+import { createClient } from "@/lib/supabase/client";
 import RatingBadge from "@/components/RatingBadge";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 import MyTownSheet from "@/components/home/MyTownSheet";
 import OtherRegionSheet from "@/components/home/OtherRegionSheet";
 
 type Mode = "category" | "menu";
-type Sort = "rating" | "distance" | "reviews";
+type Sort = "rating" | "distance" | "reviews" | "bookmarks";
 /** checking: 권한 확인 중 · prompt: 아직 안 물어봄 · denied: 거부 · locating: 찾는 중 · ok · error · unsupported */
 type GeoState = "checking" | "prompt" | "denied" | "locating" | "ok" | "error" | "unsupported";
 
@@ -44,6 +46,7 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: "rating", label: "별점 순" },
   { key: "distance", label: "거리 순" },
   { key: "reviews", label: "리뷰 개수 순" },
+  { key: "bookmarks", label: "찜 많은 순" },
 ];
 /** '내 주변' 반경 슬라이더 (km) — 0.5km 단위, 기본 3.0km. 반경 null = 전체 (제한 없음) */
 const RADIUS_MIN = 0.5;
@@ -176,6 +179,9 @@ export default function ExploreView({
   const radiusTimer = useRef<number | undefined>(undefined);
   /** 반경 슬라이더 패널 — 기본은 접힘, [반경 ▾] 로 열고 닫는다 */
   const [radiusOpen, setRadiusOpen] = useState(false);
+  /** 매장별 전체 찜 수 (찜 많은 순을 고르면 지금 목록 매장만 받아 둔다, supabase/hot_bookmarks.sql) */
+  const [bookmarkCounts, setBookmarkCounts] = useState<Map<string, number>>(() => new Map());
+  const bookmarkAsked = useRef(new Set<string>());
   /** 정렬 선택 메뉴 */
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const sortMenuRef = useRef<HTMLDivElement>(null);
@@ -423,6 +429,17 @@ export default function ExploreView({
         })()
       : items;
   const frontier = paged && sort === "distance" ? paged.frontier : Infinity;
+  // 찜 많은 순: 목록에 새로 들어온 매장의 찜 수만 받아 온다 (이미 물어본 매장은 건너뜀)
+  const mergedIds = useMemo(() => merged?.map((p) => p.id) ?? [], [merged]);
+  useEffect(() => {
+    if (sort !== "bookmarks") return;
+    const ids = mergedIds.filter((id) => !bookmarkAsked.current.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => bookmarkAsked.current.add(id));
+    fetchBookmarkCounts(createClient(), ids).then(({ counts }) => {
+      if (counts.size > 0) setBookmarkCounts((prev) => new Map([...prev, ...counts]));
+    });
+  }, [sort, mergedIds]);
   const withDistance = merged
     ?.map((p) => ({ ...p, distance: distanceFrom ? distanceMeters(distanceFrom, p) : undefined }))
     .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM)
@@ -432,13 +449,17 @@ export default function ExploreView({
     .filter((p) => !otherMatch || otherMatch(p))
     .filter((p) => (p.distance ?? 0) <= frontier);
   const byDistance = (a: FeedItem, b: FeedItem) => (a.distance ?? 0) - (b.distance ?? 0);
+  const bookmarksOf = (p: FeedItem) => bookmarkCounts.get(p.id) ?? 0;
   const sorted = withDistance
     ? [...withDistance].sort((a, b) =>
         sort === "distance"
           ? byDistance(a, b)
           : sort === "reviews"
             ? b.review_count - a.review_count || compareRating(a, b) || byDistance(a, b)
-            : compareRating(a, b) || byDistance(a, b),
+            : sort === "bookmarks"
+              ? // 찜 수 → 동점이면 공식 별점 높은 순
+                bookmarksOf(b) - bookmarksOf(a) || compareRating(a, b) || byDistance(a, b)
+              : compareRating(a, b) || byDistance(a, b),
       )
     : null;
   const valueLabel = tabs.find((t) => t.key === value)?.label ?? value;
@@ -786,7 +807,7 @@ export default function ExploreView({
           <ul className="divide-y divide-gray-100 px-4">
             {sorted.slice(0, visible).map((p) => (
               <li key={p.id}>
-                <ExploreCard item={p} />
+                <ExploreCard item={p} bookmarks={bookmarkCounts.get(p.id) ?? 0} />
               </li>
             ))}
           </ul>
@@ -883,7 +904,7 @@ function WidenRadiusButtons({
 }
 
 /** 카드: (사진 1~2장) · 상호명 · 별점 + 리뷰어 수 · 거리 · 카테고리 · 동네 */
-function ExploreCard({ item: p }: { item: FeedItem }) {
+function ExploreCard({ item: p, bookmarks }: { item: FeedItem; bookmarks: number }) {
   const tier = ratingTier(p);
   const area = shortAddress(p);
   return (
@@ -912,6 +933,7 @@ function ExploreCard({ item: p }: { item: FeedItem }) {
           </span>
         )}
         {p.review_count > 0 && <span className="text-gray-400">· 리뷰 {p.review_count}</span>}
+        {bookmarks > 0 && <span className="text-gray-400">· 찜 {bookmarks}</span>}
       </div>
       <p className="mt-1 truncate text-[13px] text-gray-500">
         {p.distance !== undefined && <span className="font-semibold text-gray-700">{formatDistance(p.distance)} · </span>}

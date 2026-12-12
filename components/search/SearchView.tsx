@@ -18,6 +18,7 @@ import {
 import { resultsCenter, searchPlaces, type PlaceBarItem } from "@/lib/placeSearch";
 import { distanceMeters } from "@/lib/places";
 import { compareRating } from "@/lib/ratingTier";
+import { fetchBookmarkCounts } from "@/lib/placeRankings";
 import { matchRegionFromQuery, regionMapHref, type RegionMatch } from "@/lib/koreaRegions";
 import PlaceBarList from "@/components/PlaceBarList";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
@@ -39,32 +40,38 @@ const QUICK_CATEGORIES: Category[] = [
 const QUICK_REGIONS = ["성수", "을지로", "연남", "강남", "해운대", "제주"];
 const FILTERS: (Category | null)[] = [null, ...QUICK_CATEGORIES];
 
-type Sort = "relevance" | "rating" | "reviews" | "distance";
+type Sort = "relevance" | "rating" | "reviews" | "bookmarks" | "distance";
 const SORTS: { key: Sort; label: string }[] = [
   { key: "relevance", label: "관련도 순" },
   { key: "rating", label: "별점 순" },
   { key: "reviews", label: "리뷰 개수 순" },
+  { key: "bookmarks", label: "찜 많은 순" },
   { key: "distance", label: "거리 순" },
 ];
 /** prompt: 아직 안 물어봄 · denied: 거부 · locating: 찾는 중 · ok · error · unsupported */
 type GeoState = "prompt" | "denied" | "locating" | "ok" | "error" | "unsupported";
 type Point = { lat: number; lng: number };
 const NO_ITEMS: PlaceBarItem[] = [];
+const NO_COUNTS = new Map<string, number>();
 
 /**
  * 결과 정렬 (sort 는 안정 정렬이라 동점이면 관련도 순서가 유지된다)
  *  - 별점 순: 공식(3명+) → 참고(1~2명) → 평가 중, 같은 단계는 가중 평균 높은 순 → 리뷰어 많은 순 (/explore 와 동일)
  *  - 리뷰 개수 순: 리뷰 많은 순 → 별점 순
+ *  - 찜 많은 순: 전체 찜 수 많은 순 → 별점 순 (place_bookmark_counts RPC, supabase/hot_bookmarks.sql)
  *  - 거리 순: 가까운 순
  */
-function sortItems(items: PlaceBarItem[], sort: Sort) {
+function sortItems(items: PlaceBarItem[], sort: Sort, bookmarks: Map<string, number>) {
   if (sort === "relevance") return items;
+  const bm = (p: PlaceBarItem) => bookmarks.get(p.id) ?? 0;
   return [...items].sort((a, b) =>
     sort === "distance"
       ? (a.distance ?? Infinity) - (b.distance ?? Infinity)
       : sort === "reviews"
         ? (b.review_count ?? 0) - (a.review_count ?? 0) || compareRating(a, b)
-        : compareRating(a, b),
+        : sort === "bookmarks"
+          ? bm(b) - bm(a) || compareRating(a, b)
+          : compareRating(a, b),
   );
 }
 
@@ -227,7 +234,23 @@ export default function SearchView() {
   );
   // 위치를 찾는 중에는 관련도 순으로 보여주다가 위치가 오면 거리 순으로
   const effectiveSort: Sort = sort === "distance" && !userPos ? "relevance" : sort;
-  const sortedItems = useMemo(() => sortItems(withDistance, effectiveSort), [withDistance, effectiveSort]);
+  // 찜 많은 순을 고르면 지금 결과 매장들의 찜 수를 받아 온다
+  const [bookmarks, setBookmarks] = useState<{ key: string; counts: Map<string, number> } | null>(null);
+  useEffect(() => {
+    if (sort !== "bookmarks" || !ready || bookmarks?.key === searchKey) return;
+    let cancelled = false;
+    fetchBookmarkCounts(createClient(), items.map((p) => p.id)).then(({ counts }) => {
+      if (!cancelled) setBookmarks({ key: searchKey, counts });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sort, ready, searchKey, items, bookmarks?.key]);
+  const bookmarkMap = bookmarks?.key === searchKey ? bookmarks.counts : NO_COUNTS;
+  const sortedItems = useMemo(
+    () => sortItems(withDistance, effectiveSort, bookmarkMap),
+    [withDistance, effectiveSort, bookmarkMap],
+  );
   const mapHref = center
     ? `/map?lat=${center.lat}&lng=${center.lng}&level=4${category ? `&category=${encodeURIComponent(category)}` : ""}`
     : null;

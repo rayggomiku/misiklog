@@ -11,6 +11,7 @@ import MenuIcon, { MENU_ICONS } from "@/components/home/MenuIcons";
 import MyTownSheet from "@/components/home/MyTownSheet";
 import OtherRegionSheet from "@/components/home/OtherRegionSheet";
 import { useHomeRegion } from "@/components/home/HomeRegionContext";
+import { SoonDialog } from "@/components/home/HomeQuickMenu";
 
 /**
  * [업종별] places.category 표준 + 전체. 아이콘은 테두리 · 배경 없는 컬러 그래픽 (components/home/CategoryIcons.tsx)
@@ -32,8 +33,15 @@ const TYPE_ITEMS: CategoryIconKey[] = [
 
 type Mode = "type" | "menu";
 
+/** [5.0] 준비중 안내 (인생 맛집 모아보기 /five-star 는 아직 홈에서 열지 않는다) */
+const FIVE_STAR_SOON = {
+  title: "5.0 인생 맛집은 준비 중이에요",
+  message: "5.0 인생 맛집 모아보기는 곧 오픈 예정이에요!",
+};
+
 /**
- * 홈 본문: 지역 탭 [내 주변 | 전국 | 우리동네 | 다른 지역] → [업종별]/[메뉴별] 카테고리 아이콘.
+ * 홈 본문: 상단 탭 [내 주변 | 전국 | 우리동네 | 다른 지역 | 요즘 핫 | 5.0] → [업종별]/[메뉴별] 카테고리 아이콘.
+ * 앞 4개는 홈 지역 필터, [요즘 핫]은 /hot 전용 화면, [5.0]은 준비중 안내.
  * 아이콘을 누르면 선택한 지역 기준 전용 리스트(/explore)로 넘어간다. 첫 화면은 '내 주변'.
  *  - 우리동네: 미설정 "우리동네 +", 설정 후 "고산1동 ▾" — 처음 누르거나 선택된 상태에서 다시 누르면 동네 설정 시트 (저장됨)
  *  - 다른 지역: 미선택 "다른 지역 ▾", 선택 후 "해운대구 ▾" — 같은 방식으로 지역 선택 시트 (이 탭 세션에만, 우리동네와 별개)
@@ -44,6 +52,7 @@ export default function HomeExplore() {
   const [mode, setMode] = useState<Mode>("type");
   const [townSheetOpen, setTownSheetOpen] = useState(false);
   const [otherSheetOpen, setOtherSheetOpen] = useState(false);
+  const [fiveSoonOpen, setFiveSoonOpen] = useState(false);
   /** '내 주변'인데 위치 권한이 거절돼 있으면 우리동네 설정으로 이어 주는 안내 */
   const [geoDenied, setGeoDenied] = useState(false);
 
@@ -77,12 +86,12 @@ export default function HomeExplore() {
       return town ? (
         <>
           <span className="min-w-0 truncate">{town.dong}</span>
-          <ChevronDown size={15} className="shrink-0" />
+          <ChevronDown size={13} className="shrink-0" />
         </>
       ) : (
         <>
           <span className="truncate">우리동네</span>
-          <Plus size={15} className="shrink-0 text-orange-500" />
+          <Plus size={13} className="shrink-0 text-orange-500" />
         </>
       );
     }
@@ -90,13 +99,13 @@ export default function HomeExplore() {
       return (
         <>
           <span className="min-w-0 truncate">{other ? other.name : "다른 지역"}</span>
-          <ChevronDown size={15} className="shrink-0" />
+          <ChevronDown size={13} className="shrink-0" />
         </>
       );
     }
     return (
       <>
-        {tab === NEARBY_TAB && <Navigation size={13} className="shrink-0 text-orange-400" />}
+        {tab === NEARBY_TAB && <Navigation size={12} className="shrink-0 text-orange-400" />}
         <span className="truncate">{tab}</span>
       </>
     );
@@ -115,9 +124,11 @@ export default function HomeExplore() {
 
   return (
     <>
-      {/* 지역 탭 4개 — 가로 폭을 4등분해 꽉 채운다 (긴 이름은 말줄임) */}
+      {/* 상단 탭 6개: 지역 필터 4개 | 전용 페이지 2개([5.0] → /five-star, [요즘 핫] → /hot).
+          한 줄 유지 — 남는 폭은 탭이 나눠 채우고, 좁으면 스크롤바 없이 가로로 민다 (긴 지역 이름은 말줄임) */}
       <div className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
-        <div className="grid grid-cols-4 px-2" role="tablist" aria-label="지역">
+        <div className="flex items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex flex-auto" role="tablist" aria-label="지역">
           {HOME_TABS.map((tab) => {
             const active = tab === regionKey;
             const picker = tab === TOWN_TAB || tab === OTHER_TAB;
@@ -130,7 +141,7 @@ export default function HomeExplore() {
                 aria-haspopup={picker ? "dialog" : undefined}
                 aria-label={ariaLabel(tab)}
                 onClick={() => pickTab(tab)}
-                className={`relative flex h-11 min-w-0 items-center justify-center gap-0.5 px-1 text-[15px] tracking-[-0.02em] transition-colors ${
+                className={`relative flex h-11 max-w-[6em] flex-auto shrink-0 items-center justify-center gap-0.5 px-[7px] text-[14.5px] tracking-[-0.04em] whitespace-nowrap transition-colors ${
                   active ? "font-bold text-gray-900" : "text-gray-400"
                 }`}
               >
@@ -143,6 +154,26 @@ export default function HomeExplore() {
               </button>
             );
           })}
+          </div>
+          {/* 뒤쪽 2개는 홈 필터가 아니라 전용 화면: [요즘 핫] → /hot, [5.0] → 준비중 안내 (구분선 없이 이어서) */}
+          <nav className="flex shrink-0" aria-label="랭킹">
+            <Link
+              href="/hot"
+              className="flex h-11 shrink-0 items-center whitespace-nowrap px-[7px] text-[14.5px] tracking-[-0.04em] text-gray-400 active:text-gray-900"
+            >
+              요즘 핫
+            </Link>
+            <button
+              type="button"
+              onClick={() => setFiveSoonOpen(true)}
+              aria-label="5.0 (준비중)"
+              className="flex h-11 shrink-0 flex-col items-center justify-center whitespace-nowrap px-[7px] text-gray-400 active:text-gray-900"
+            >
+              {/* 탭 폭을 늘리지 않게 '준비중'은 숫자 아래 아주 작게 */}
+              <span className="text-[14.5px] leading-[17px] tracking-[-0.04em]">5.0</span>
+              <span className="text-[8.5px] font-semibold leading-[10px] text-orange-400">준비중</span>
+            </button>
+          </nav>
         </div>
       </div>
 
@@ -256,6 +287,7 @@ export default function HomeExplore() {
           }}
         />
       )}
+      {fiveSoonOpen && <SoonDialog {...FIVE_STAR_SOON} onClose={() => setFiveSoonOpen(false)} />}
       {otherSheetOpen && (
         <OtherRegionSheet
           current={other}
