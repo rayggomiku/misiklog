@@ -78,15 +78,30 @@ export default function SettingsPage() {
       withdrawingRef.current = false;
     };
     const started = performance.now();
+    // 서버가 응답하지 않아도 20초 뒤에는 멈추고 안내 (서버 쪽 계정 삭제 제한 15초 + 여유)
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 20_000);
     let res: Response;
     try {
-      res = await fetch("/api/auth/withdraw", { method: "POST" });
+      res = await fetch("/api/auth/withdraw", { method: "POST", signal: controller.signal });
     } catch {
-      return fail("네트워크 연결을 확인하고 다시 시도해 주세요.");
+      window.clearTimeout(timer);
+      return fail(
+        controller.signal.aborted
+          ? "응답이 너무 늦어요. 잠시 후 다시 시도해 주세요. (탈퇴가 이미 됐다면 다시 로그인되지 않아요)"
+          : "네트워크 연결을 확인하고 다시 시도해 주세요.",
+      );
     }
+    window.clearTimeout(timer);
     if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      return fail(body?.error ?? "탈퇴 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.");
+      const body = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+      if (body?.detail) console.error("[withdraw] 실패:", body.detail);
+      return fail(
+        body?.error ??
+          (res.status === 401
+            ? "로그인이 풀렸어요. 다시 로그인한 뒤 탈퇴해 주세요."
+            : `탈퇴 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요. (오류 ${res.status})`),
+      );
     }
     console.info(
       `[withdraw] 요청 ${(performance.now() - started).toFixed(0)}ms (서버: ${res.headers.get("Server-Timing") ?? "-"})`,

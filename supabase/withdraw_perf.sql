@@ -10,7 +10,8 @@
 --   user_sanction_logs.target_user_id
 
 -- 작성자 칸 (탈퇴 시 null 로 바뀜)
-create index if not exists places_created_by_idx on public.places (created_by) where created_by is not null;
+-- places 는 80만 행이라 부분 인덱스가 만들어지지 않거나 쓰이지 않으면 탈퇴 1번에 수십 초 → 일반 인덱스로 (withdraw_report_fix.sql 아래 참고)
+create index if not exists places_created_by_idx on public.places (created_by);
 create index if not exists place_menus_created_by_idx on public.place_menus (created_by) where created_by is not null;
 create index if not exists place_edit_logs_user_idx on public.place_edit_logs (user_id) where user_id is not null;
 
