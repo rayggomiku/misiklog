@@ -12,6 +12,8 @@ const STEPS_DEG = [0.0015, 0.004, 0.01, 0.025, 0.06];
 const REVIEWED_DEG = 0.05;
 /** 위도 1도 ≈ 111km */
 const KM_PER_DEG = 111;
+/** 리뷰 있는 매장을 모을 때 읽는 리뷰 행 최대 수 */
+const REVIEWED_MAX_ROWS = 20000;
 /** 가까운 순으로 모으는 매장 수 */
 const POOL = 40;
 /** 카드 미리보기 사진 최대 장수 */
@@ -24,6 +26,93 @@ export type Point = { lat: number; lng: number };
 export type FeedItem = PlaceBarItem & { review_count: number; photos: string[] };
 
 export const filterKey = (f: FeedFilter) => (f.kind === "type" ? `t:${f.category}` : `m:${f.menu.key}`);
+
+/** '내 주변' 거리순 페이지 크기 (DB 한 번 요청 최대 1000 행보다 작게) */
+export const NEARBY_PAGE = 100;
+
+/** 업종·메뉴 조건을 PostgREST or 필터 문자열로 ('전체' 면 null) */
+const orFilterOf = (f: FeedFilter) =>
+  f.kind === "menu" ? menuOrFilter(f.menu) : f.category !== "전체" ? categoryOrFilter(f.category) : null;
+
+/** nearby_places RPC 가 없는 DB (nearby_places.sql 미실행) */
+const isNearbyMissing = (error: { code?: string } | null) => error?.code === "PGRST202" || error?.code === "42883";
+
+export type NearbyPage = {
+  /** 이번 페이지 매장 (업종 조건까지 거른 뒤, 별점·리뷰 정보 없음 = 평가 전으로 표시) */
+  items: (FeedItem & { distance: number })[];
+  /** DB 에서 받은 행 수 (다음 페이지 시작 위치 계산용 — 앱 쪽 업종 검사로 빠진 행 포함) */
+  raw: number;
+  /** 더 받을 매장이 없음 */
+  done: boolean;
+  /** nearby_places.sql 미실행 → 예전 방식(가까운 40곳)만 */
+  unsupported: boolean;
+  /** 이번 페이지 마지막 행의 거리(m) — 여기까지는 빠짐없이 받았다 */
+  lastDistance: number;
+};
+
+/**
+ * 반경 안 매장을 가까운 순으로 한 페이지 (supabase/nearby_places.sql).
+ * 리뷰 있는 매장은 fetchFeed 가 별점·사진과 함께 따로 모으므로, 여기서는 '그 밖의 매장'을 채우는 용도.
+ */
+export async function fetchNearbyPage(
+  center: Point,
+  f: FeedFilter,
+  radiusKm: number,
+  offset: number,
+  limit = NEARBY_PAGE,
+): Promise<NearbyPage> {
+  let q = createClient()
+    .rpc("nearby_places", { p_lat: center.lat, p_lng: center.lng, p_radius_km: radiusKm })
+    .select(`${PLACE_COLUMNS}, distance_m`)
+    .lte("distance_m", radiusKm * 1000);
+  const or = orFilterOf(f);
+  if (or) q = q.or(or);
+  const { data, error } = await q
+    .order("distance_m", { ascending: true })
+    .order("id", { ascending: true })
+    .range(offset, offset + limit - 1);
+  if (error) {
+    if (isNearbyMissing(error)) return { items: [], raw: 0, done: true, unsupported: true, lastDistance: 0 };
+    throw error;
+  }
+  // 타입 정의가 없는 RPC 라 결과 모양을 직접 알려 준다 (select 한 칸 그대로)
+  const rows = (data ?? []) as unknown as (Place & { distance_m: number })[];
+  return {
+    items: rows
+      .filter((p) => matches(p, f))
+      .map((p) => ({
+        ...pickPlace(p),
+        avg_rating: null,
+        reviewer_count: 0,
+        review_count: 0,
+        photos: p.image_url ? [p.image_url] : [],
+        distance: p.distance_m,
+      })),
+    raw: rows.length,
+    done: rows.length < limit,
+    unsupported: false,
+    lastDistance: rows.at(-1)?.distance_m ?? radiusKm * 1000,
+  };
+}
+
+/** 반경 안 매장 수 (업종·메뉴 조건 포함). RPC 가 없거나 실패하면 null */
+export async function fetchNearbyCount(center: Point, f: FeedFilter, radiusKm: number): Promise<number | null> {
+  let q = createClient()
+    .rpc(
+      "nearby_places",
+      { p_lat: center.lat, p_lng: center.lng, p_radius_km: radiusKm },
+      { head: true, count: "exact" },
+    )
+    .lte("distance_m", radiusKm * 1000);
+  const or = orFilterOf(f);
+  if (or) q = q.or(or);
+  const { count, error } = await q;
+  if (error) {
+    if (!isNearbyMissing(error)) console.warn("[exploreFeed] 반경 매장 수 조회 실패", error.message);
+    return null;
+  }
+  return count;
+}
 
 function matches(p: Place, f: FeedFilter) {
   if (f.kind === "menu") return matchesMenu(p, f.menu);
@@ -70,21 +159,31 @@ export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: numbe
     if (rows.length === 0 && lastError) throw lastError;
     return rows;
   };
+  // 리뷰 행으로 매장을 모은다 — 리뷰가 1000개를 넘어도 빠지지 않게 1000개씩 나눠 받는다
   const reviewed = async () => {
-    let q = supabase.from("reviews").select(`place:places!inner(${PLACE_COLUMNS})`);
-    if (reviewedDeg !== null) {
-      q = q
-        .gte("place.lat", center.lat - reviewedDeg)
-        .lte("place.lat", center.lat + reviewedDeg)
-        .gte("place.lng", center.lng - lngOf(reviewedDeg))
-        .lte("place.lng", center.lng + lngOf(reviewedDeg));
+    const out: Place[] = [];
+    for (let from = 0; from < REVIEWED_MAX_ROWS; from += 1000) {
+      let q = supabase.from("reviews").select(`place:places!inner(${PLACE_COLUMNS})`);
+      if (reviewedDeg !== null) {
+        q = q
+          .gte("place.lat", center.lat - reviewedDeg)
+          .lte("place.lat", center.lat + reviewedDeg)
+          .gte("place.lng", center.lng - lngOf(reviewedDeg))
+          .lte("place.lng", center.lng + lngOf(reviewedDeg));
+      }
+      const { data, error } = await q
+        .order("id", { ascending: true })
+        .range(from, from + 999)
+        .overrideTypes<{ place: Place }[], { merge: false }>();
+      if (error) {
+        console.error("[exploreFeed] 리뷰 매장 조회 실패", error);
+        break;
+      }
+      const rows = data ?? [];
+      rows.forEach((r) => out.push(r.place));
+      if (rows.length < 1000) break;
     }
-    const { data, error } = await q.limit(1000).overrideTypes<{ place: Place }[], { merge: false }>();
-    if (error) {
-      console.error("[exploreFeed] 리뷰 매장 조회 실패", error);
-      return [];
-    }
-    return (data ?? []).map((r) => r.place);
+    return out;
   };
 
   const [near, rated] = await Promise.all([nearest(), reviewed()]);
