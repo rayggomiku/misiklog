@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LocateFixed, MapPin, Search } from "lucide-react";
+import { ArrowLeft, Expand, LocateFixed, MapPin, Search } from "lucide-react";
 import { HOME_REGIONS, HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
@@ -26,6 +26,19 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: "distance", label: "거리 순" },
   { key: "reviews", label: "리뷰 개수 순" },
 ];
+/** '내 주변' 반경 슬라이더 (km) — 0.5km 단위, 기본 3.0km. 반경 null = 전체 (제한 없음) */
+const RADIUS_MIN = 0.5;
+const RADIUS_STEP = 0.5;
+const DEFAULT_RADIUS = 3;
+/** 슬라이더 최댓값 = 미리 불러오는 범위 — 0.5~10km 는 한 번만 불러와 드래그 중 다시 조회하지 않는다 */
+const MAX_RADIUS_KM = 10;
+/** 드래그를 멈춘 뒤 리스트에 반영하기까지 (손을 떼면 바로) */
+const RADIUS_DEBOUNCE_MS = 250;
+/** 반경 넓히기 버튼이 제안하는 다음 단계 */
+const WIDEN_STEPS = [1, 3, 5, MAX_RADIUS_KM];
+/** 반경 안 매장이 이보다 적으면 '반경 넓히기' 안내 */
+const FEW_RESULTS = 5;
+const radiusLabel = (km: number | null) => (km === null ? "전체" : `${km.toFixed(1)}km`);
 
 /**
  * 배민 스타일 카테고리 식당 리스트.
@@ -76,6 +89,12 @@ export default function ExploreView({
   const [guideOpen, setGuideOpen] = useState(false);
   /** null = 기본 (내 위치를 알면 거리 순, 아니면 별점 순) */
   const [sortChoice, setSortChoice] = useState<Sort | null>(null);
+  /** '내 주변' 탭 리스트에 적용된 반경(km), null = 전체 */
+  const [radius, setRadius] = useState<number | null>(DEFAULT_RADIUS);
+  /** 슬라이더에 보이는 값 — 드래그 중에는 이것만 바뀌고, 멈추거나 손을 떼면 radius 로 반영 */
+  const [draftRadius, setDraftRadius] = useState(DEFAULT_RADIUS);
+  const radiusTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(radiusTimer.current), []);
   const [visible, setVisible] = useState(PAGE);
   const [result, setResult] = useState<{ key: string; items: FeedItem[] | null } | null>(null);
   const cache = useRef(new Map<string, FeedItem[]>());
@@ -128,7 +147,11 @@ export default function ExploreView({
   // 목록 기준 좌표: 내 주변·전국 = 내 위치(없으면 서울시청) / 지역 = 지역 대표 좌표
   const waitingGps = gpsMode && (geo === "checking" || geo === "locating") && !userPos;
   const center: Point | null = waitingGps ? null : gpsMode ? (userPos ?? FALLBACK) : regionCenter;
-  const fetchKey = center ? `${center.lat.toFixed(4)},${center.lng.toFixed(4)}|${filterKey(filter)}` : null;
+  // '내 주변': 리뷰 있는 매장을 반경 10km 까지 (전체면 제한 없이) 모은다 — 다른 탭은 기본 반경
+  const reviewedKm: number | null | undefined = nearbyTab ? (radius === null ? null : MAX_RADIUS_KM) : undefined;
+  const fetchKey = center
+    ? `${center.lat.toFixed(4)},${center.lng.toFixed(4)}|${filterKey(filter)}|r:${reviewedKm === undefined ? "-" : (reviewedKm ?? "all")}`
+    : null;
 
   useEffect(() => {
     if (!center || !fetchKey) return;
@@ -138,7 +161,7 @@ export default function ExploreView({
       return;
     }
     let cancelled = false;
-    fetchFeed(center, filter)
+    fetchFeed(center, filter, reviewedKm)
       .then((items) => {
         cache.current.set(fetchKey, items);
         if (!cancelled) setResult({ key: fetchKey, items });
@@ -166,19 +189,50 @@ export default function ExploreView({
   const sort: Sort =
     sortChoice === "distance" && !distanceFrom ? "rating" : (sortChoice ?? (userPos ? "distance" : "rating"));
 
+  /** 내 위치가 필요한 선택(거리 순 · 반경)인데 모르면: 이미 거부했으면 켜는 방법 안내, 아니면 위치 요청 */
+  function askLocationIfNeeded() {
+    if (userPos) return;
+    if (geo === "denied") setGuideOpen(true);
+    else if (geo !== "unsupported" && geo !== "locating") locate();
+  }
+
   function chooseSort(s: Sort) {
-    if (s === "distance" && !userPos) {
-      // 이미 거부한 권한은 브라우저가 다시 묻지 않으므로 켜는 방법 안내, 아니면 위치 요청
-      if (geo === "denied") setGuideOpen(true);
-      else if (geo !== "unsupported" && geo !== "locating") locate();
-    }
+    if (s === "distance") askLocationIfNeeded();
     setSortChoice(s);
     window.scrollTo({ top: 0 });
   }
 
+  /** 반경을 리스트에 반영 (null = 전체) */
+  function chooseRadius(km: number | null) {
+    window.clearTimeout(radiusTimer.current);
+    if (km !== null) {
+      setDraftRadius(km);
+      askLocationIfNeeded();
+    }
+    if (km === radius) return;
+    setRadius(km);
+    setVisible(PAGE);
+    window.scrollTo({ top: 0 });
+  }
+
+  /** 슬라이더 움직이는 중: 숫자는 바로, 리스트는 잠깐 멈추면 */
+  function slideRadius(km: number) {
+    // '전체' 상태에서 슬라이더를 잡으면 바로 반경 제한으로 돌아온다
+    if (radius === null) return chooseRadius(km);
+    setDraftRadius(km);
+    window.clearTimeout(radiusTimer.current);
+    radiusTimer.current = window.setTimeout(() => chooseRadius(km), RADIUS_DEBOUNCE_MS);
+  }
+
   const loading = !fetchKey || result?.key !== fetchKey;
   const items = loading ? null : (result?.items ?? null);
-  const withDistance = items?.map((p) => ({ ...p, distance: distanceFrom ? distanceMeters(distanceFrom, p) : undefined }));
+  // '내 주변' 반경: 기준 좌표(내 위치, 모르면 서울시청)에서 직선거리로 자른다 — 정렬은 반경 안 매장끼리만
+  const radiusM = nearbyTab && radius !== null && distanceFrom ? radius * 1000 : null;
+  // 다음 단계 반경 (10km 면 undefined → '전체' 만 제안)
+  const nextRadius = nearbyTab && radius !== null ? WIDEN_STEPS.find((km) => km > radius) : undefined;
+  const withDistance = items
+    ?.map((p) => ({ ...p, distance: distanceFrom ? distanceMeters(distanceFrom, p) : undefined }))
+    .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM);
   const byDistance = (a: FeedItem, b: FeedItem) => (a.distance ?? 0) - (b.distance ?? 0);
   const sorted = withDistance
     ? [...withDistance].sort((a, b) =>
@@ -266,6 +320,52 @@ export default function ExploreView({
             );
           })}
         </div>
+
+        {/* '내 주변' 반경 슬라이더 — 어떤 정렬이든 이 반경 안 매장만 (전체 = 제한 없음) */}
+        {nearbyTab && (
+          <div className="border-b border-gray-100 px-4 pb-3">
+            <div className="flex items-center justify-between">
+              <p className="text-[13px] text-gray-500" aria-live="polite">
+                반경{" "}
+                <span className={`text-[15px] font-bold tabular-nums ${radius === null ? "text-gray-900" : "text-orange-600"}`}>
+                  {radius === null ? "전체" : `${radiusLabel(draftRadius)} 이내`}
+                </span>
+              </p>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={radius === null}
+                onClick={() => chooseRadius(radius === null ? draftRadius : null)}
+                className={`h-8 rounded-full border px-3.5 text-[13px] transition-colors ${
+                  radius === null
+                    ? "border-neutral-900 bg-neutral-900 font-semibold text-white"
+                    : "border-gray-200 bg-white text-gray-600 active:bg-gray-50"
+                }`}
+              >
+                전체
+              </button>
+            </div>
+            <input
+              type="range"
+              min={RADIUS_MIN}
+              max={MAX_RADIUS_KM}
+              step={RADIUS_STEP}
+              value={draftRadius}
+              aria-label="주변 반경 (km)"
+              aria-valuetext={radius === null ? "전체" : `${radiusLabel(draftRadius)} 이내`}
+              // 전체 상태에서 슬라이더를 움직이면 다시 반경 제한으로
+              onChange={(e) => slideRadius(Number(e.target.value))}
+              onPointerUp={(e) => chooseRadius(Number(e.currentTarget.value))}
+              onKeyUp={(e) => chooseRadius(Number(e.currentTarget.value))}
+              className={`mt-1 h-8 w-full cursor-pointer accent-orange-500 transition-opacity ${radius === null ? "opacity-40" : ""}`}
+            />
+            <div className="flex justify-between text-[11px] tabular-nums text-gray-400" aria-hidden>
+              <span>{RADIUS_MIN}km</span>
+              <span>5km</span>
+              <span>{MAX_RADIUS_KM}km</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 위치 안내 ('내 주변'인데 위치를 모를 때) */}
@@ -307,9 +407,25 @@ export default function ExploreView({
           <p className="px-6 py-16 text-center text-sm text-gray-400">식당을 불러오지 못했어요.</p>
         )
       ) : sorted.length === 0 ? (
-        <p className="px-6 py-16 text-center text-sm text-gray-400">근처에 등록된 {valueLabel} 매장이 없어요.</p>
+        <div className="px-6 py-16 text-center">
+          <p className="text-sm text-gray-400">
+            {radiusM !== null ? `${radiusLabel(radius)} 안에` : "근처에"} 등록된 {valueLabel} 매장이 없어요.
+          </p>
+          {radiusM !== null && (
+            <WidenRadiusButtons next={nextRadius} onChoose={chooseRadius} className="mt-4 justify-center" />
+          )}
+        </div>
       ) : (
         <>
+          {/* 반경 안 매장이 적을 때: 다음 반경으로 넓히거나 전체로 */}
+          {radiusM !== null && sorted.length < FEW_RESULTS && (
+            <div className="mx-4 mt-2 rounded-2xl bg-gray-50 px-4 py-3">
+              <p className="text-xs leading-relaxed text-gray-600">
+                {radiusLabel(radius)} 안에 {sorted.length}곳뿐이에요. 반경을 넓혀 더 찾아볼까요?
+              </p>
+              <WidenRadiusButtons next={nextRadius} onChoose={chooseRadius} className="mt-2" />
+            </div>
+          )}
           <ul className="divide-y divide-gray-100 px-4">
             {sorted.slice(0, visible).map((p) => (
               <li key={p.id}>
@@ -332,6 +448,38 @@ export default function ExploreView({
       )}
 
       {guideOpen && <LocationPermissionGuide onClose={() => setGuideOpen(false)} />}
+    </div>
+  );
+}
+
+/** 반경 넓히기: [다음 단계 km 로 넓히기] (10km 면 생략) + [전체 보기] */
+function WidenRadiusButtons({
+  next,
+  onChoose,
+  className = "",
+}: {
+  next: number | undefined;
+  onChoose: (km: number | null) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`flex gap-2 ${className}`}>
+      {next !== undefined && (
+        <button
+          type="button"
+          onClick={() => onChoose(next)}
+          className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-gray-900 px-3.5 text-xs font-semibold text-white active:bg-black"
+        >
+          <Expand size={14} /> {radiusLabel(next)}로 넓히기
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onChoose(null)}
+        className="flex h-9 shrink-0 items-center rounded-full border border-gray-300 bg-white px-3.5 text-xs font-semibold text-gray-700 active:bg-gray-50"
+      >
+        전체 보기
+      </button>
     </div>
   );
 }
