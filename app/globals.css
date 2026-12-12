@@ -14,6 +14,16 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/*
+ * 화면 바닥(캔버스) 색을 흰색으로 고정.
+ * html 에 배경이 없으면 안드로이드(Chrome edge-to-edge · 삼성 인터넷)가 하단 제스처 바 · 시스템 바 뒤와
+ * 아래로 당겼을 때(오버스크롤) 드러나는 영역을 브라우저 기본값/예전 테마 색으로 칠할 수 있다.
+ */
+html {
+  background-color: #ffffff;
+  color-scheme: light;
+}
+
 /* 배경색은 layout.tsx의 Tailwind 클래스로 지정 (좌우 회색 여백 + 흰색 모바일 프레임) */
 body {
   color: var(--foreground);
