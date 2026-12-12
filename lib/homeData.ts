@@ -1,6 +1,13 @@
 import { cacheLife } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
-import { fetchHomeStats, fetchRecentPlaces, fetchReviewCount, type HomeStatsMap, type RecentPlace } from "@/lib/homeQueries";
+import {
+  fetchHomeStats,
+  fetchRecentPlaces,
+  fetchReviewCount,
+  timeAgo,
+  type HomeStatsMap,
+  type RecentPlace,
+} from "@/lib/homeQueries";
 
 export type HomeSnapshot = {
   /** 전체 기록 수 (실패하면 null → 화면에서 다시 조회) */
@@ -43,17 +50,4 @@ export async function getHomeSnapshot(): Promise<HomeSnapshot> {
       }),
   ]);
   return { reviewCount, recent };
-}
-
-/** 작성 시각 → "방금 전" / "N분 전" / "N시간 전" / "N일 전" / "2026.11.30" */
-function timeAgo(iso: string) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const min = Math.floor(diff / 60_000);
-  if (min < 1) return "방금 전";
-  if (min < 60) return `${min}분 전`;
-  const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour}시간 전`;
-  const day = Math.floor(hour / 24);
-  if (day < 7) return `${day}일 전`;
-  return iso.slice(0, 10).replace(/-/g, ".");
 }

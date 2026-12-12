@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, MapPinOff, Navigation, Plus } from "lucide-react";
-import { HOME_TABS, NEARBY_TAB, TOWN_TAB, exploreHref, type HomeTab } from "@/lib/homeRegions";
-import { TOWN_CHANGE_EVENT, syncMyTown, type MyTown } from "@/lib/myTown";
+import { HOME_TABS, NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, type HomeTab } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { CAFE_CATEGORY, GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
 import CategoryIcon, { type CategoryIconKey } from "@/components/home/CategoryIcons";
 import MenuIcon, { MENU_ICONS } from "@/components/home/MenuIcons";
 import MyTownSheet from "@/components/home/MyTownSheet";
+import OtherRegionSheet from "@/components/home/OtherRegionSheet";
+import { useHomeRegion } from "@/components/home/HomeRegionContext";
 
 /**
  * [업종별] places.category 표준 + 전체. 아이콘은 테두리 · 배경 없는 컬러 그래픽 (components/home/CategoryIcons.tsx)
@@ -32,29 +33,19 @@ const TYPE_ITEMS: CategoryIconKey[] = [
 type Mode = "type" | "menu";
 
 /**
- * 홈 본문: 지역 탭 [내 주변 | 우리 동네 | 전국] → [업종별]/[메뉴별] 카테고리 아이콘.
+ * 홈 본문: 지역 탭 [내 주변 | 전국 | 우리동네 | 다른 지역] → [업종별]/[메뉴별] 카테고리 아이콘.
  * 아이콘을 누르면 선택한 지역 기준 전용 리스트(/explore)로 넘어간다. 첫 화면은 '내 주변'.
- * 우리 동네: 미설정이면 "우리 동네 +", 설정 후엔 "고산1동 ▾" — 누르면(이미 선택된 상태면 다시 누르면) 동네 설정 시트.
+ *  - 우리동네: 미설정 "우리동네 +", 설정 후 "고산1동 ▾" — 처음 누르거나 선택된 상태에서 다시 누르면 동네 설정 시트 (저장됨)
+ *  - 다른 지역: 미선택 "다른 지역 ▾", 선택 후 "해운대구 ▾" — 같은 방식으로 지역 선택 시트 (이 탭 세션에만, 우리동네와 별개)
+ * 탭 상태는 아래 '최근 기록이 올라온 매장'과 함께 쓴다 (HomeRegionContext).
  */
 export default function HomeExplore() {
-  const [regionKey, setRegionKey] = useState<HomeTab>(NEARBY_TAB);
+  const { tab: regionKey, setTab: setRegionKey, town, setTown, other, setOther } = useHomeRegion();
   const [mode, setMode] = useState<Mode>("type");
-  const [town, setTown] = useState<MyTown | null>(null);
   const [townSheetOpen, setTownSheetOpen] = useState(false);
-  /** '내 주변'인데 위치 권한이 거절돼 있으면 우리 동네 설정으로 이어 주는 안내 */
+  const [otherSheetOpen, setOtherSheetOpen] = useState(false);
+  /** '내 주변'인데 위치 권한이 거절돼 있으면 우리동네 설정으로 이어 주는 안내 */
   const [geoDenied, setGeoDenied] = useState(false);
-
-  // 저장된 우리 동네 (기기 → 로그인했으면 계정 값으로 맞춤) + 다른 화면에서 바꾼 값 반영
-  useEffect(() => {
-    let cancelled = false;
-    syncMyTown().then((t) => !cancelled && setTown(t));
-    const onChange = (e: Event) => setTown((e as CustomEvent<MyTown>).detail);
-    window.addEventListener(TOWN_CHANGE_EVENT, onChange);
-    return () => {
-      cancelled = true;
-      window.removeEventListener(TOWN_CHANGE_EVENT, onChange);
-    };
-  }, []);
 
   // 위치 권한 상태 (묻지는 않고 확인만)
   useEffect(() => {
@@ -72,50 +63,78 @@ export default function HomeExplore() {
   }, []);
 
   function pickTab(tab: HomeTab) {
-    // 우리 동네: 아직 없거나, 이미 선택된 탭을 다시 누르면 설정 시트
+    // 우리동네 · 다른 지역: 아직 없거나, 이미 선택된 탭을 다시 누르면 선택 시트
     if (tab === TOWN_TAB && (!town || regionKey === TOWN_TAB)) return setTownSheetOpen(true);
+    if (tab === OTHER_TAB && (!other || regionKey === OTHER_TAB)) return setOtherSheetOpen(true);
     setRegionKey(tab);
   }
 
-  const hrefFor = (kind: "category" | "menu", value: string) => exploreHref(regionKey, kind, value, town);
+  const hrefFor = (kind: "category" | "menu", value: string) => exploreHref(regionKey, kind, value, { town, other });
+
+  /** 탭 글자: 우리동네 · 다른 지역은 고른 이름 + ▾ (없으면 + / ▾) */
+  function tabLabel(tab: HomeTab) {
+    if (tab === TOWN_TAB) {
+      return town ? (
+        <>
+          <span className="min-w-0 truncate">{town.dong}</span>
+          <ChevronDown size={15} className="shrink-0" />
+        </>
+      ) : (
+        <>
+          <span className="truncate">우리동네</span>
+          <Plus size={15} className="shrink-0 text-orange-500" />
+        </>
+      );
+    }
+    if (tab === OTHER_TAB) {
+      return (
+        <>
+          <span className="min-w-0 truncate">{other ? other.name : "다른 지역"}</span>
+          <ChevronDown size={15} className="shrink-0" />
+        </>
+      );
+    }
+    return (
+      <>
+        {tab === NEARBY_TAB && <Navigation size={13} className="shrink-0 text-orange-400" />}
+        <span className="truncate">{tab}</span>
+      </>
+    );
+  }
+
+  const ariaLabel = (tab: HomeTab) =>
+    tab === TOWN_TAB
+      ? town
+        ? `우리동네 ${town.dong} (누르면 동네 설정)`
+        : "우리동네 설정"
+      : tab === OTHER_TAB
+        ? other
+          ? `다른 지역 ${other.name} (누르면 지역 바꾸기)`
+          : "다른 지역 고르기"
+        : undefined;
 
   return (
     <>
-      {/* 지역 탭 3개 (밑줄 인디케이터) */}
+      {/* 지역 탭 4개 — 가로 폭을 4등분해 꽉 채운다 (긴 이름은 말줄임) */}
       <div className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
-        <div className="flex gap-1 px-3" role="tablist" aria-label="지역">
+        <div className="grid grid-cols-4 px-2" role="tablist" aria-label="지역">
           {HOME_TABS.map((tab) => {
             const active = tab === regionKey;
-            const isTown = tab === TOWN_TAB;
+            const picker = tab === TOWN_TAB || tab === OTHER_TAB;
             return (
               <button
                 key={tab}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-haspopup={isTown ? "dialog" : undefined}
-                aria-label={isTown ? (town ? `우리 동네 ${town.dong} (누르면 동네 설정)` : "우리 동네 설정") : undefined}
+                aria-haspopup={picker ? "dialog" : undefined}
+                aria-label={ariaLabel(tab)}
                 onClick={() => pickTab(tab)}
-                className={`relative flex h-11 min-w-0 items-center gap-1 px-2.5 text-[15px] transition-colors ${
+                className={`relative flex h-11 min-w-0 items-center justify-center gap-0.5 px-1 text-[15px] tracking-[-0.02em] transition-colors ${
                   active ? "font-bold text-gray-900" : "text-gray-400"
                 }`}
               >
-                {tab === NEARBY_TAB && <Navigation size={13} className="shrink-0 text-orange-400" />}
-                {isTown ? (
-                  town ? (
-                    <>
-                      <span className="max-w-[9em] truncate">{town.dong}</span>
-                      <ChevronDown size={15} className="shrink-0" />
-                    </>
-                  ) : (
-                    <>
-                      우리 동네
-                      <Plus size={15} className="shrink-0 text-orange-500" />
-                    </>
-                  )
-                ) : (
-                  tab
-                )}
+                {tabLabel(tab)}
                 <span
                   className={`absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-orange-500 transition-opacity ${
                     active ? "opacity-100" : "opacity-0"
@@ -127,19 +146,19 @@ export default function HomeExplore() {
         </div>
       </div>
 
-      {/* '내 주변' 위치 권한 거절 → 우리 동네로 이어 주기 */}
+      {/* '내 주변' 위치 권한 거절 → 우리동네로 이어 주기 */}
       {regionKey === NEARBY_TAB && geoDenied && (
         <div className="mx-5 mt-3 flex items-center gap-2 rounded-xl bg-orange-50 px-3 py-2">
           <MapPinOff size={15} className="shrink-0 text-orange-500" />
           <p className="min-w-0 flex-1 text-[12px] leading-snug text-gray-600">
-            위치 권한이 꺼져 있어요. {town ? `${town.dong} 기준으로 볼까요?` : "우리 동네를 설정해 보세요."}
+            위치 권한이 꺼져 있어요. {town ? `${town.dong} 기준으로 볼까요?` : "우리동네를 설정해 보세요."}
           </p>
           <button
             type="button"
             onClick={() => (town ? setRegionKey(TOWN_TAB) : setTownSheetOpen(true))}
             className="h-8 shrink-0 rounded-full bg-orange-500 px-3 text-[12px] font-semibold text-white active:bg-orange-600"
           >
-            {town ? "우리 동네 보기" : "동네 설정"}
+            {town ? "우리동네 보기" : "동네 설정"}
           </button>
         </div>
       )}
@@ -234,6 +253,17 @@ export default function HomeExplore() {
             setTown(t);
             setRegionKey(TOWN_TAB);
             setTownSheetOpen(false);
+          }}
+        />
+      )}
+      {otherSheetOpen && (
+        <OtherRegionSheet
+          current={other}
+          onClose={() => setOtherSheetOpen(false)}
+          onSelect={(r) => {
+            setOther(r); // 세션에만 — 우리동네 저장값은 그대로
+            setRegionKey(OTHER_TAB);
+            setOtherSheetOpen(false);
           }}
         />
       )}
