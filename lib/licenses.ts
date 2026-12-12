@@ -37,7 +37,7 @@ export const CREDITS: CreditGroup[] = [
         name: "행정구역(행정동) 경계 데이터",
         by: "vuski/admdongkor",
         detail:
-          "미식 정복 지도의 시 · 도, 시 · 군 · 구 경계 — 행정동 경계를 합치고 단순화해 사용 · '우리 동네' 읍 · 면 · 동 중심 좌표 (통계청 SGIS 행정동 경계 가공)",
+          "미식 정복 지도의 시 · 도, 시 · 군 · 구 경계 — 행정동 경계를 합치고 단순화해 사용 · '우리동네' 읍 · 면 · 동 중심 좌표 (통계청 SGIS 행정동 경계 가공)",
         license: "원 저장소의 라이선스 · 출처 표기를 따름",
         url: "https://github.com/vuski/admdongkor",
       },

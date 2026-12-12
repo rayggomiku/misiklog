@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, Expand, Home, LocateFixed, MapPin, Search } from "lucide-react";
-import { NEARBY_TAB, TOWN_TAB, exploreHref, isHomeTab } from "@/lib/homeRegions";
-import { readLocalTown, stepInfo, townSummary, type MyTown, type TownStep } from "@/lib/myTown";
+import { NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, homeTabOf } from "@/lib/homeRegions";
+import { loadDongs, readLocalTown, stepInfo, townSummary, type DongEntry, type MyTown, type TownStep } from "@/lib/myTown";
+import {
+  otherFullName,
+  readSessionRegion,
+  regionMatcher,
+  writeSessionRegion,
+  type OtherRegion,
+} from "@/lib/otherRegion";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
 import { compareRating, ratingTier } from "@/lib/ratingTier";
@@ -24,6 +31,7 @@ import {
 import RatingBadge from "@/components/RatingBadge";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 import MyTownSheet from "@/components/home/MyTownSheet";
+import OtherRegionSheet from "@/components/home/OtherRegionSheet";
 
 type Mode = "category" | "menu";
 type Sort = "rating" | "distance" | "reviews";
@@ -86,16 +94,19 @@ export default function ExploreView({
   mode: modeParam,
   value: valueParam,
   town: townParam,
+  other: otherParam,
 }: {
   region: string | null;
   mode: string | null;
   value: string | null;
   /** 우리 동네 (주소의 town · sido · sgg · lat · lng · step). 없으면 이 기기에 저장된 동네 */
   town: MyTown | null;
+  /** 다른 지역 (주소의 rk · rname · rsido · rsgg · olat · olng · okm). 없으면 이 탭 세션의 다른 지역 */
+  other: OtherRegion | null;
 }) {
   const router = useRouter();
   // 옛 시·도 탭 주소(region=서울 등)는 '내 주변'으로
-  const regionKey = isHomeTab(regionParam) ? regionParam : NEARBY_TAB;
+  const regionKey = homeTabOf(regionParam) ?? NEARBY_TAB;
   const mode: Mode = modeParam === "menu" ? "menu" : "category";
   const nearbyTab = regionKey === NEARBY_TAB;
   // 우리 동네: 동 중심 좌표 + 범위 반경으로 조회 (동 이름 문자열이 아니라 좌표라 행정동·법정동 차이로 빠지는 매장 없음)
@@ -108,8 +119,29 @@ export default function ExploreView({
   const town = townParam ?? storedTown ?? null;
   const [townSheetOpen, setTownSheetOpen] = useState(false);
   const townKm = townTab && town ? stepInfo(town.step).km : null;
+  // 다른 지역: 여행 · 약속용 임시 지역 (세션에만 — 우리동네 저장값과 별개). 시·도 · 시·군·구는 '가장 가까운 행정동'으로 판정
+  const otherTab = regionKey === OTHER_TAB;
+  const [storedOther, setStoredOther] = useState<OtherRegion | null | undefined>(undefined);
+  useEffect(() => {
+    Promise.resolve().then(() => setStoredOther(readSessionRegion()));
+  }, []);
+  const other = otherTab ? (otherParam ?? storedOther ?? null) : null;
+  const [otherSheetOpen, setOtherSheetOpen] = useState(false);
+  const [dongs, setDongs] = useState<DongEntry[] | null>(null);
+  const needDongs = !!other && other.kind !== "area";
+  useEffect(() => {
+    if (!needDongs) return;
+    let cancelled = false;
+    loadDongs()
+      .then((list) => !cancelled && setDongs(list))
+      .catch((e) => console.error("[ExploreView] 지역 데이터 불러오기 실패", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [needDongs]);
+  const otherMatch = useMemo(() => (other ? regionMatcher(other, dongs) : null), [other, dongs]);
   // '내 주변'·'전국'은 내 위치 기준
-  const gpsMode = !townTab;
+  const gpsMode = !townTab && !otherTab;
 
   const tabs =
     mode === "category"
@@ -212,14 +244,16 @@ export default function ExploreView({
   const townForUrl = townTab ? town : null;
   useEffect(() => {
     activeTabRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
-    window.history.replaceState(window.history.state, "", exploreHref(regionKey, mode, value, townForUrl));
-  }, [regionKey, mode, value, townForUrl]);
+    window.history.replaceState(window.history.state, "", exploreHref(regionKey, mode, value, { town: townForUrl, other }));
+  }, [regionKey, mode, value, townForUrl, other]);
 
   // 목록 기준 좌표: 내 주변·전국 = 내 위치(없으면 서울시청) / 우리 동네 = 동 중심 좌표
   const waitingGps = gpsMode && (geo === "checking" || geo === "locating") && !userPos;
   const center: Point | null = townTab
     ? town && { lat: town.lat, lng: town.lng }
-    : waitingGps
+    : otherTab
+      ? other && { lat: other.lat, lng: other.lng }
+      : waitingGps
       ? null
       : (userPos ?? FALLBACK);
   // '내 주변': 리뷰 있는 매장을 반경 10km 까지 (전체면 제한 없이) / 우리 동네: 범위 반경까지 / 전국: 기본 반경
@@ -227,7 +261,7 @@ export default function ExploreView({
     ? radius === null
       ? null
       : MAX_RADIUS_KM
-    : (townKm ?? undefined);
+    : (townKm ?? (other ? other.km : undefined));
   const fetchKey = center
     ? `${center.lat.toFixed(4)},${center.lng.toFixed(4)}|${filterKey(filter)}|r:${reviewedKm === undefined ? "-" : (reviewedKm ?? "all")}`
     : null;
@@ -352,7 +386,8 @@ export default function ExploreView({
     radiusTimer.current = window.setTimeout(() => chooseRadius(km), RADIUS_DEBOUNCE_MS);
   }
 
-  const loading = !fetchKey || result?.key !== fetchKey;
+  // 다른 지역(시·도 · 시·군·구)은 동 데이터가 와야 지역 판정을 할 수 있다
+  const loading = !fetchKey || result?.key !== fetchKey || (!!other && !otherMatch);
   const items = loading ? null : (result?.items ?? null);
   // '내 주변' 반경: 기준 좌표(내 위치, 모르면 서울시청)에서 직선거리로 자른다 — 정렬은 반경 안 매장끼리만
   const radiusM = nearbyTab && radius !== null && distanceFrom ? radius * 1000 : null;
@@ -375,6 +410,8 @@ export default function ExploreView({
     .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM)
     // 우리 동네: 동 중심에서 범위 반경 안 (내 위치와 무관)
     .filter((p) => townKm === null || !center || distanceMeters(center, p) <= townKm * 1000)
+    // 다른 지역: 그 시·도 / 시·군·구 / 상권 안
+    .filter((p) => !otherMatch || otherMatch(p))
     .filter((p) => (p.distance ?? 0) <= frontier);
   const byDistance = (a: FeedItem, b: FeedItem) => (a.distance ?? 0) - (b.distance ?? 0);
   const sorted = withDistance
@@ -402,7 +439,15 @@ export default function ExploreView({
     setTownSheetOpen(false);
     setStoredTown(t);
     window.scrollTo({ top: 0 });
-    router.replace(exploreHref(TOWN_TAB, mode, value, t));
+    router.replace(exploreHref(TOWN_TAB, mode, value, { town: t }));
+  }
+  /** 다른 지역 바꾸기 → 세션에만 저장하고 같은 카테고리로 다시 조회 (우리동네 저장값은 그대로) */
+  function goOther(r: OtherRegion) {
+    setOtherSheetOpen(false);
+    writeSessionRegion(r);
+    setStoredOther(r);
+    window.scrollTo({ top: 0 });
+    router.replace(exploreHref(OTHER_TAB, mode, value, { other: r }));
   }
   /** '내 주변' 위치를 못 쓸 때: 저장된 동네가 있으면 바로, 없으면 설정 시트 */
   function showTownInstead() {
@@ -438,6 +483,17 @@ export default function ExploreView({
               className="flex min-w-0 flex-1 items-center gap-1 text-left active:opacity-70"
             >
               <h1 className="min-w-0 truncate text-[17px] font-bold">{townSummary(town)}</h1>
+              <ChevronDown size={18} className="shrink-0 text-gray-500" />
+            </button>
+          ) : otherTab && other ? (
+            // 다른 지역: "대구 수성구 ▾" — 누르면 지역 바꾸기
+            <button
+              type="button"
+              onClick={() => setOtherSheetOpen(true)}
+              aria-haspopup="dialog"
+              className="flex min-w-0 flex-1 items-center gap-1 text-left active:opacity-70"
+            >
+              <h1 className="min-w-0 truncate text-[17px] font-bold">{otherFullName(other)}</h1>
               <ChevronDown size={18} className="shrink-0 text-gray-500" />
             </button>
           ) : (
@@ -626,29 +682,43 @@ export default function ExploreView({
                 <b className="text-gray-900">{town.dong}</b> 기준으로 보기
               </>
             ) : (
-              "우리 동네를 설정하면 동네 기준으로 볼 수 있어요"
+              "우리동네를 설정하면 동네 기준으로 볼 수 있어요"
             )}
           </span>
-          <span className="shrink-0 text-xs font-semibold text-orange-600">{town ? "우리 동네" : "설정하기"} ›</span>
+          <span className="shrink-0 text-xs font-semibold text-orange-600">{town ? "우리동네" : "설정하기"} ›</span>
         </button>
       )}
 
       {/* 우리 동네가 아직 없을 때 */}
       {townTab && !town && storedTown !== undefined && (
         <div className="px-6 py-16 text-center">
-          <p className="text-sm text-gray-500">아직 우리 동네를 설정하지 않았어요.</p>
+          <p className="text-sm text-gray-500">아직 우리동네를 설정하지 않았어요.</p>
           <button
             type="button"
             onClick={() => setTownSheetOpen(true)}
             className="mt-4 h-10 rounded-full bg-orange-500 px-5 text-sm font-semibold text-white active:bg-orange-600"
           >
-            우리 동네 설정하기
+            우리동네 설정하기
+          </button>
+        </div>
+      )}
+
+      {/* 다른 지역을 아직 고르지 않았을 때 */}
+      {otherTab && !other && storedOther !== undefined && (
+        <div className="px-6 py-16 text-center">
+          <p className="text-sm text-gray-500">둘러볼 지역을 골라 주세요.</p>
+          <button
+            type="button"
+            onClick={() => setOtherSheetOpen(true)}
+            className="mt-4 h-10 rounded-full bg-orange-500 px-5 text-sm font-semibold text-white active:bg-orange-600"
+          >
+            다른 지역 고르기
           </button>
         </div>
       )}
 
       {/* 식당 카드 리스트 */}
-      {townTab && !town ? null : !sorted ? (
+      {(townTab && !town) || (otherTab && !other) ? null : !sorted ? (
         loading ? (
           <ul className="divide-y divide-gray-100 px-4" aria-hidden>
             {Array.from({ length: 4 }, (_, i) => (
@@ -665,7 +735,7 @@ export default function ExploreView({
       ) : sorted.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="text-sm text-gray-400">
-            {radiusM !== null ? `${radiusLabel(radius)} 안에` : townTab && town ? `${townSummary(town)} 안에` : "근처에"} 등록된{" "}
+            {radiusM !== null ? `${radiusLabel(radius)} 안에` : townTab && town ? `${townSummary(town)} 안에` : other ? `${other.name}에` : "근처에"} 등록된{" "}
             {valueLabel} 매장이 없어요.
           </p>
           {radiusM !== null && (
@@ -721,6 +791,7 @@ export default function ExploreView({
 
       {guideOpen && <LocationPermissionGuide onClose={() => setGuideOpen(false)} />}
       {townSheetOpen && <MyTownSheet initial={town} onClose={() => setTownSheetOpen(false)} onSaved={goTown} />}
+      {otherSheetOpen && <OtherRegionSheet current={other} onClose={() => setOtherSheetOpen(false)} onSelect={goOther} />}
     </div>
   );
 }

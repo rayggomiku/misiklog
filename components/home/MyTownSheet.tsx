@@ -112,7 +112,7 @@ export default function MyTownSheet({
       className="fixed inset-0 z-[70] mx-auto flex max-w-[430px] items-end bg-black/40"
       role="dialog"
       aria-modal
-      aria-label="우리 동네 설정"
+      aria-label="우리동네 설정"
       onClick={onClose}
     >
       <div
@@ -132,7 +132,7 @@ export default function MyTownSheet({
           ) : (
             <span className="w-3" />
           )}
-          <h2 className="flex-1 text-[17px] font-bold">{picking ? "우리 동네 찾기" : "우리 동네 범위"}</h2>
+          <h2 className="flex-1 text-[17px] font-bold">{picking ? "우리동네 찾기" : "우리동네 범위"}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -345,7 +345,7 @@ function RangeStep({
           step={1}
           value={town.step}
           onChange={(e) => onStep(Number(e.target.value) as TownStep)}
-          aria-label="우리 동네 범위"
+          aria-label="우리동네 범위"
           aria-valuetext={`${label} (약 ${km}km)`}
           className="mt-2 h-8 w-full cursor-pointer accent-orange-500"
         />

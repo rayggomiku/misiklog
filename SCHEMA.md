@@ -36,7 +36,8 @@
 | town_step | smallint | 범위 단계 1~4: 1 내 동네만(1km) · 2 가까운 동네(2.5km, 기본) · 3 주변 동네까지(5km) · 4 넓은 동네(9km) (`lib/myTown.ts` `TOWN_STEPS`) |
 | created_at | timestamptz | 기본 now() |
 
-> **우리 동네**(`lib/myTown.ts`): 비로그인은 이 기기 localStorage(`spoonmark:my-town`)에만, 로그인하면 town_* 칸에도 저장(본인 수정 RLS 그대로). 접속 시 계정 값이 있으면 기기 값을 덮어쓰고, 계정에 없고 기기에만 있으면 계정으로 올린다 (`syncMyTown`). 읍·면·동 목록은 정적 파일 `public/geo/korea-dong.json` (`scripts/build-dongs.mjs`, vuski/admdongkor 행정동 중심 좌표 + '성수1가1동…' → '성수동' 같은 법정동 이름 묶음). /explore 주소: `?region=우리 동네&town=&sido=&sgg=&lat=&lng=&step=`.
+> **우리 동네**(`lib/myTown.ts`): 비로그인은 이 기기 localStorage(`spoonmark:my-town`)에만, 로그인하면 town_* 칸에도 저장(본인 수정 RLS 그대로). 접속 시 계정 값이 있으면 기기 값을 덮어쓰고, 계정에 없고 기기에만 있으면 계정으로 올린다 (`syncMyTown`). 읍·면·동 목록은 정적 파일 `public/geo/korea-dong.json` (`scripts/build-dongs.mjs`, vuski/admdongkor 행정동 중심 좌표 + '성수1가1동…' → '성수동' 같은 법정동 이름 묶음). /explore 주소: `?region=우리동네&town=&sido=&sgg=&lat=&lng=&step=` (옛 `우리 동네` 값도 인식).
+> **다른 지역**(`lib/otherRegion.ts`, 홈 4번째 탭): 여행·약속용 임시 지역이라 **DB 에 저장하지 않는다** — sessionStorage(`spoonmark:other-region`)와 /explore 주소(`?region=다른 지역&rk=&rname=&rsido=&rsgg=&olat=&olng=&okm=`)에만. town_* 칸·우리동네 localStorage 는 건드리지 않는다. 시·도/시·군·구 판정은 매장 좌표에서 가장 가까운 행정동(`korea-dong.json`) 기준.
 
 > **이용 제한 칸 4개는 앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_sanctions`)가 원래 값으로 되돌림. 운영자는 `apply_user_sanction` / `lift_user_sanction` RPC 로만 바꾼다. 사유는 users 가 아니라 `user_sanction_logs` 에 (users 는 누구나 조회 가능).
 > 판정 함수 `sanction_active(permanent, until)` = 영구이거나 until > now(). 화면 판정·안내는 `lib/sanctions.ts` (`fetchUserSanctions`, `activeSanctions`), 안내 박스 `components/SanctionNotice.tsx`.
