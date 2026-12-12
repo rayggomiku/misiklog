@@ -191,6 +191,15 @@ export default function PlaceDetail({ id }: { id: string }) {
     scrollTabsToTop();
   }, [tab, scrollTabsToTop]);
 
+  // ?tab=review 처럼 들어오면 그 탭을 처음부터 연다 (다른 사람 프로필의 리뷰 → 이 가게 리뷰 탭)
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (wanted !== "menu" && wanted !== "review" && wanted !== "photo") return;
+    // 주소(외부 상태)를 읽어 한 번 맞추는 것이라 effect 에서 연다
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab(wanted);
+  }, []);
+
   function selectTab(next: Tab) {
     if (next === tab) return scrollTabsToTop();
     pendingTabScroll.current = true;

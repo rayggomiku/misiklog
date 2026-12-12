@@ -91,10 +91,14 @@ export default function HallOfFame({
   userId,
   reviews,
   onUpdated,
+  readOnly = false,
 }: {
   userId: string;
   reviews: MyReview[];
-  onUpdated: (review: MyReview) => void;
+  /** readOnly(다른 사람 프로필)이면 쓰이지 않는다 */
+  onUpdated?: (review: MyReview) => void;
+  /** 다른 사람 프로필: 한 줄 평 · 사진 바꾸기 없이 보기만 */
+  readOnly?: boolean;
 }) {
   const entries = useMemo(() => buildEntries(reviews), [reviews]);
   const [open, setOpen] = useState(false);
@@ -147,10 +151,19 @@ export default function HallOfFame({
         ))}
       </ol>
       {entries.length === 0 && (
-        <p className="mt-5 text-center text-xs text-stone-400">5.0점을 준 인생 맛집이 이곳에 모여요</p>
+        <p className="mt-5 text-center text-xs text-stone-400">
+          {readOnly ? "아직 5.0점을 준 인생 맛집이 없어요" : "5.0점을 준 인생 맛집이 이곳에 모여요"}
+        </p>
       )}
 
-      {open && <HallOfFameSheet userId={userId} entries={entries} onUpdated={onUpdated} onClose={() => setOpen(false)} />}
+      {open && (
+        <HallOfFameSheet
+          userId={userId}
+          entries={entries}
+          onUpdated={readOnly ? undefined : onUpdated}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </section>
   );
 }
@@ -175,7 +188,8 @@ function HallOfFameSheet({
 }: {
   userId: string;
   entries: Entry[];
-  onUpdated: (review: MyReview) => void;
+  /** 없으면 보기 전용 (다른 사람 프로필) */
+  onUpdated?: (review: MyReview) => void;
   onClose: () => void;
 }) {
   return (
@@ -202,22 +216,49 @@ function HallOfFameSheet({
 
       <div className="bg-marble min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
         <p className="text-xs leading-relaxed text-stone-500">
-          5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요.
+          {onUpdated
+            ? "5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요."
+            : "5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 식당을 누르면 상세 페이지로 이동해요."}
         </p>
         {entries.length === 0 ? (
           <div className="px-4 py-16 text-center">
             <p className="text-sm font-medium text-stone-600">아직 명예의 전당이 비어 있어요</p>
-            <p className="mt-1 text-xs text-stone-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>
+            {onUpdated && <p className="mt-1 text-xs text-stone-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>}
           </div>
         ) : (
           <ol className="mt-4 divide-y divide-stone-300/50">
-            {entries.map((e, i) => (
-              <EntryBar key={e.placeId} rank={i + 1} entry={e} userId={userId} onUpdated={onUpdated} />
-            ))}
+            {entries.map((e, i) =>
+              onUpdated ? (
+                <EntryBar key={e.placeId} rank={i + 1} entry={e} userId={userId} onUpdated={onUpdated} />
+              ) : (
+                <ReadOnlyEntryBar key={e.placeId} rank={i + 1} entry={e} />
+              ),
+            )}
           </ol>
         )}
       </div>
     </div>
+  );
+}
+
+/** 보기 전용 한 줄 (다른 사람 프로필): 순위 · 사진 · 이름 → 식당 상세, 한 줄 평은 있을 때만 */
+function ReadOnlyEntryBar({ rank, entry }: { rank: number; entry: Entry }) {
+  const meta = [entry.category, entry.region].filter(Boolean).join(" · ");
+  return (
+    <li className="py-5">
+      <Link href={`/places/${entry.placeId}`} className="flex items-center gap-4 active:opacity-70">
+        <span className="w-6 shrink-0 text-sm font-semibold tabular-nums text-orange-600">{String(rank).padStart(2, "0")}</span>
+        <Thumb photo={entry.photo} className="h-16 w-16 shrink-0 rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-semibold text-stone-900">{entry.name}</p>
+          {meta && <p className="mt-1 truncate text-xs text-stone-500">{meta}</p>}
+        </div>
+        <ChevronRight size={18} className="shrink-0 text-stone-300" />
+      </Link>
+      {entry.note && (
+        <p className="mt-3 pl-10 text-[15px] font-medium leading-relaxed text-stone-800">&ldquo;{entry.note}&rdquo;</p>
+      )}
+    </li>
   );
 }
 

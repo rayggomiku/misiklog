@@ -8,14 +8,25 @@ import { isMissingSchema } from "@/lib/placeMenus";
 import { analyzeTaste, tasteMbti, type Contributions, type MbtiAxis } from "@/lib/tasteAnalysis";
 import RatingChart from "@/components/mypage/RatingChart";
 import TasteDetail from "@/components/mypage/TasteDetail";
+import { TASTE_UNLOCK_COUNT } from "@/components/mypage/TasteLock";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 
 /**
  * [입맛 분석] 탭 — 핵심 요약만: 내 미식 MBTI → 별점 분포(+ 평균 별점 칭호) → [내 미식 스토리 펼치기 ›].
  * 나머지 분석은 [내 미식 스토리 펼치기] 의 "{닉네임}님의 입맛 리포트" (TasteDetail, 챕터별 풀페이지 스냅).
  * 기간 한정이 아니라 지금까지의 모든 기록으로 늘 새로 계산한다.
+ * isMine=false(다른 사람 프로필): "{닉네임}님의 미식 MBTI" · 별점 분포만. 리포트 버튼은 없고,
+ * 기록이 TASTE_UNLOCK_COUNT 개 미만이면 MBTI 자리에 '아직 만들어지는 중' 안내를 띄운다 (별점 분포는 그대로).
  */
-export default function TasteTab({ userId, reviews }: { userId: string; reviews: MyReview[] }) {
+export default function TasteTab({
+  userId,
+  reviews,
+  isMine = true,
+}: {
+  userId: string;
+  reviews: MyReview[];
+  isMine?: boolean;
+}) {
   const [contrib, setContrib] = useState<Contributions>({ menus: 0, menuPhotos: 0 });
   const [nickname, setNickname] = useState<string>("");
   const [detailOpen, setDetailOpen] = useState(false);
@@ -51,18 +62,35 @@ export default function TasteTab({ userId, reviews }: { userId: string; reviews:
     return (
       <div className="rounded-3xl bg-gradient-to-b from-orange-50/70 to-white px-4 py-12 text-center">
         <p className="text-sm font-medium text-gray-600">아직 분석할 기록이 없어요</p>
-        <p className="mt-1 text-xs text-gray-400">기록을 남기면 나만의 입맛 분석이 채워져요</p>
+        <p className="mt-1 text-xs text-gray-400">
+          {isMine ? "기록을 남기면 나만의 입맛 분석이 채워져요" : "기록이 쌓이면 미식 MBTI와 별점 분포가 채워져요"}
+        </p>
       </div>
     );
   }
 
   const rt = ratingTitle(a.average);
+  const mbtiLabel = isMine ? "내 미식 MBTI" : nickname ? `${nickname}님의 미식 MBTI` : "미식 MBTI";
+  const mbtiPending = !isMine && reviews.length < TASTE_UNLOCK_COUNT;
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 내 미식 MBTI — 박스·그림자 없이 은은한 그라데이션 + 타이포그래피 */}
+      {mbtiPending ? (
+        // 다른 사람: 기록이 모자라면 MBTI 는 아직 만들어지는 중 (잠금 · 빠른 별점 권유 없이 담백하게)
+        <section className="rounded-3xl bg-gradient-to-br from-orange-100/80 via-amber-50 to-rose-50/60 px-5 py-6">
+          <p className="text-xs font-medium tracking-wide text-orange-500">{mbtiLabel}</p>
+          <p className="mt-2 text-lg font-extrabold tracking-tight text-gray-900">아직 만들어지는 중이에요</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-gray-600">
+            기록이 {TASTE_UNLOCK_COUNT}개 쌓이면 미식 MBTI가 열려요{" "}
+            <span className="tabular-nums text-gray-400">
+              ({reviews.length}/{TASTE_UNLOCK_COUNT})
+            </span>
+          </p>
+        </section>
+      ) : (
+      /* 미식 MBTI — 박스·그림자 없이 은은한 그라데이션 + 타이포그래피 */
       <section className="rounded-3xl bg-gradient-to-br from-orange-100/80 via-amber-50 to-rose-50/60 px-5 pb-6 pt-6">
-        <p className="text-xs font-medium tracking-wide text-orange-500">내 미식 MBTI</p>
+        <p className="text-xs font-medium tracking-wide text-orange-500">{mbtiLabel}</p>
         {/* 영문 유형 코드는 화면에 보이지 않음 (판정용 내부 값) */}
         <p className="mt-2 text-[24px] font-extrabold leading-tight tracking-tight text-gray-900">{mbti.name}</p>
         <p className="mt-1.5 text-sm leading-relaxed text-gray-600">{mbti.line}</p>
@@ -74,6 +102,7 @@ export default function TasteTab({ userId, reviews }: { userId: string; reviews:
         </ul>
         <p className="mt-4 text-[11px] text-gray-400">평가 성향 · 방문 활동 · 사진/메뉴 제보를 함께 보고 정해져요</p>
       </section>
+      )}
 
       {/* 별점 분포 — 제목 바로 아래에 평균 별점 칭호 */}
       <RatingChart ratings={a.ratings}>
@@ -85,7 +114,8 @@ export default function TasteTab({ userId, reviews }: { userId: string; reviews:
         )}
       </RatingChart>
 
-      {/* 나머지 분석 → 입맛 리포트 (풀페이지) — 별점 분포와 간격을 두고, 진한 오렌지 카드로 한눈에 보이게 */}
+      {/* 나머지 분석 → 입맛 리포트 (풀페이지) — 별점 분포와 간격을 두고, 진한 오렌지 카드로 한눈에 보이게. 내 것만 */}
+      {isMine && (
       <button
         type="button"
         onClick={() => setDetailOpen(true)}
@@ -102,6 +132,7 @@ export default function TasteTab({ userId, reviews }: { userId: string; reviews:
         </span>
         <ChevronRight size={22} strokeWidth={2.5} className="shrink-0 text-white" />
       </button>
+      )}
 
       {detailOpen && (
         <TasteDetail a={a} mbti={mbti} reviews={reviews} nickname={nickname} onClose={() => setDetailOpen(false)} />
