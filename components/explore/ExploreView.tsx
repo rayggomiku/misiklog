@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Expand, LocateFixed, MapPin, Search } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Expand, LocateFixed, MapPin, Search } from "lucide-react";
 import { HOME_REGIONS, HOME_TABS, NEARBY_TAB } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { CATEGORIES, categoryLabel } from "@/lib/categories";
@@ -94,6 +94,26 @@ export default function ExploreView({
   /** 슬라이더에 보이는 값 — 드래그 중에는 이것만 바뀌고, 멈추거나 손을 떼면 radius 로 반영 */
   const [draftRadius, setDraftRadius] = useState(DEFAULT_RADIUS);
   const radiusTimer = useRef<number | undefined>(undefined);
+  /** 반경 슬라이더 패널 — 기본은 접힘, [반경 ▾] 로 열고 닫는다 */
+  const [radiusOpen, setRadiusOpen] = useState(false);
+  /** 정렬 선택 메뉴 */
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
+
+  // 정렬 메뉴: 바깥을 누르거나 Esc 면 닫기
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!sortMenuRef.current?.contains(e.target as Node)) setSortMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSortMenuOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [sortMenuOpen]);
   useEffect(() => () => window.clearTimeout(radiusTimer.current), []);
   const [visible, setVisible] = useState(PAGE);
   const [result, setResult] = useState<{ key: string; items: FeedItem[] | null } | null>(null);
@@ -299,35 +319,78 @@ export default function ExploreView({
           </div>
         </nav>
 
-        <div className="flex gap-1.5 px-4 py-2.5" role="radiogroup" aria-label="정렬">
-          {SORTS.map((s) => {
-            const active = sort === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => chooseSort(s.key)}
-                className={`h-8 rounded-full border px-3.5 text-[13px] transition-colors ${
-                  active
-                    ? "border-neutral-900 bg-neutral-900 font-semibold text-white"
-                    : "border-gray-200 bg-white text-gray-600 active:bg-gray-50"
-                }`}
+        {/* 한 줄 도구 막대: 왼쪽 매장 수 · 오른쪽 [반경 ▾](내 주변) · [정렬 ▾] */}
+        <div className="flex h-11 items-center gap-1.5 border-b border-gray-100 px-4">
+          <p className="min-w-0 flex-1 truncate text-[13px] text-gray-400" aria-live="polite">
+            {sorted ? `${sorted.length.toLocaleString("ko-KR")}곳` : ""}
+          </p>
+
+          {/* 반경 · 정렬 버튼은 다른 사람 기록 화면(UserReviewsPage)의 '최신순 ▾' 와 같은 글자 버튼 */}
+          {nearbyTab && (
+            <button
+              type="button"
+              onClick={() => {
+                setSortMenuOpen(false);
+                setRadiusOpen((o) => !o);
+              }}
+              aria-expanded={radiusOpen}
+              aria-controls="radius-panel"
+              aria-label={`주변 반경 ${radius === null ? "전체" : `${radiusLabel(draftRadius)} 이내`} · 바꾸기`}
+              className="flex h-10 shrink-0 items-center gap-0.5 rounded-full px-3 text-[13px] font-medium tabular-nums text-gray-700 active:bg-gray-100"
+            >
+              {radius === null ? "전체" : radiusLabel(draftRadius)}
+              <ChevronDown size={15} className={`transition-transform ${radiusOpen ? "rotate-180" : ""}`} />
+            </button>
+          )}
+
+          {/* 정렬: 버튼 하나 → 작은 선택 메뉴 (바깥을 누르거나 Esc 면 닫힘) */}
+          <div ref={sortMenuRef} className="relative -mr-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSortMenuOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={sortMenuOpen}
+              className="flex h-10 items-center gap-0.5 rounded-full px-3 text-[13px] font-medium text-gray-700 active:bg-gray-100"
+            >
+              {SORTS.find((s) => s.key === sort)?.label}
+              <ChevronDown size={15} className={`transition-transform ${sortMenuOpen ? "rotate-180" : ""}`} />
+            </button>
+            {sortMenuOpen && (
+              <ul
+                role="menu"
+                className="absolute right-2 top-11 z-40 w-40 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
               >
-                {s.label}
-              </button>
-            );
-          })}
+                {SORTS.map((s) => (
+                  <li key={s.key} role="none">
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={sort === s.key}
+                      onClick={() => {
+                        setSortMenuOpen(false);
+                        chooseSort(s.key);
+                      }}
+                      className={`flex h-11 w-full items-center justify-between px-4 text-left text-sm active:bg-gray-50 ${
+                        sort === s.key ? "font-semibold text-gray-900" : "text-gray-600"
+                      }`}
+                    >
+                      {s.label}
+                      {sort === s.key && <Check size={15} className="text-gray-900" />}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
 
-        {/* '내 주변' 반경 슬라이더 — 어떤 정렬이든 이 반경 안 매장만 (전체 = 제한 없음) */}
-        {nearbyTab && (
-          <div className="border-b border-gray-100 px-4 pb-3">
+        {/* 반경 패널 — [반경 ▾] 를 누를 때만 펼침 (0.5~10km · 0.5km 단위 · 전체) */}
+        {nearbyTab && radiusOpen && (
+          <div id="radius-panel" className="border-b border-gray-100 bg-gray-50/70 px-4 pb-2.5 pt-2">
             <div className="flex items-center justify-between">
-              <p className="text-[13px] text-gray-500" aria-live="polite">
+              <p className="text-[13px] text-gray-500">
                 반경{" "}
-                <span className={`text-[15px] font-bold tabular-nums ${radius === null ? "text-gray-900" : "text-orange-600"}`}>
+                <span className={`font-bold tabular-nums ${radius === null ? "text-gray-900" : "text-orange-600"}`}>
                   {radius === null ? "전체" : `${radiusLabel(draftRadius)} 이내`}
                 </span>
               </p>
@@ -336,7 +399,7 @@ export default function ExploreView({
                 role="switch"
                 aria-checked={radius === null}
                 onClick={() => chooseRadius(radius === null ? draftRadius : null)}
-                className={`h-8 rounded-full border px-3.5 text-[13px] transition-colors ${
+                className={`h-7 rounded-full border px-3 text-xs transition-colors ${
                   radius === null
                     ? "border-neutral-900 bg-neutral-900 font-semibold text-white"
                     : "border-gray-200 bg-white text-gray-600 active:bg-gray-50"
@@ -357,7 +420,7 @@ export default function ExploreView({
               onChange={(e) => slideRadius(Number(e.target.value))}
               onPointerUp={(e) => chooseRadius(Number(e.currentTarget.value))}
               onKeyUp={(e) => chooseRadius(Number(e.currentTarget.value))}
-              className={`mt-1 h-8 w-full cursor-pointer accent-orange-500 transition-opacity ${radius === null ? "opacity-40" : ""}`}
+              className={`h-7 w-full cursor-pointer accent-orange-500 transition-opacity ${radius === null ? "opacity-40" : ""}`}
             />
             <div className="flex justify-between text-[11px] tabular-nums text-gray-400" aria-hidden>
               <span>{RADIUS_MIN}km</span>
