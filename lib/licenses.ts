@@ -3,6 +3,7 @@
  * 데이터를 새로 들이거나 라이브러리를 추가 · 교체하면 함께 고칠 것.
  *  · 매장 데이터: scripts/import-places.mjs (소상공인 상가정보 CSV · LOCALDATA 인허가 좌표계 지원)
  *  · 행정구역 경계: scripts/build-geo.mjs (vuski/admdongkor 행정동 경계 → public/geo/*.json)
+ *  · 우리 동네 읍·면·동 중심 좌표: scripts/build-dongs.mjs (같은 원본 → public/geo/korea-dong.json)
  *  · 라이브러리 버전 · 라이선스: package.json · node_modules 의 각 package.json
  */
 export type CreditItem = { name: string; by?: string; detail?: string; license?: string; url?: string };
@@ -35,7 +36,8 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "행정구역(행정동) 경계 데이터",
         by: "vuski/admdongkor",
-        detail: "미식 정복 지도의 시 · 도, 시 · 군 · 구 경계 — 행정동 경계를 합치고 단순화해 사용",
+        detail:
+          "미식 정복 지도의 시 · 도, 시 · 군 · 구 경계 — 행정동 경계를 합치고 단순화해 사용 · '우리 동네' 읍 · 면 · 동 중심 좌표 (통계청 SGIS 행정동 경계 가공)",
         license: "원 저장소의 라이선스 · 출처 표기를 따름",
         url: "https://github.com/vuski/admdongkor",
       },
