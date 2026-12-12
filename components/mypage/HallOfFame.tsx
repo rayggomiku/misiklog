@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Check, ChevronRight, ImagePlus, Plus, UtensilsCrossed, X } from "lucide-react";
+import { Camera, Check, ChevronRight, ImagePlus, Plus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/imageCompress";
 import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
@@ -10,6 +10,8 @@ import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { categoryLabel } from "@/lib/categories";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
+import GoldFrame from "@/components/mypage/GoldFrame";
+import HallOfFameGala from "@/components/mypage/HallOfFameGala";
 
 /** 명예의 전당 전용 한 줄 평 최대 글자 수 (DB 제약과 같음) */
 const NOTE_MAX = 40;
@@ -92,6 +94,7 @@ export default function HallOfFame({
   reviews,
   onUpdated,
   readOnly = false,
+  nickname,
 }: {
   userId: string;
   reviews: MyReview[];
@@ -99,9 +102,15 @@ export default function HallOfFame({
   onUpdated?: (review: MyReview) => void;
   /** 다른 사람 프로필: 한 줄 평 · 사진 바꾸기 없이 보기만 */
   readOnly?: boolean;
+  /** 시상식 창 제목용. undefined 면 창이 userId 로 직접 조회 */
+  nickname?: string | null;
 }) {
   const entries = useMemo(() => buildEntries(reviews), [reviews]);
-  const [open, setOpen] = useState(false);
+  /** [전체 보기] 시상식 창 */
+  const [galaOpen, setGalaOpen] = useState(false);
+  /** 내 명예의 전당: 시상식 엔딩의 [한 줄 평 · 사진 편집] → 편집 시트 */
+  const [editOpen, setEditOpen] = useState(false);
+  const canEdit = !readOnly && onUpdated;
   const slots = Array.from({ length: FIVE_STAR_LIMIT }, (_, i) => entries[i] ?? null);
 
   const filled = Math.min(entries.length, FIVE_STAR_LIMIT);
@@ -120,7 +129,7 @@ export default function HallOfFame({
         </div>
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => setGalaOpen(true)}
           className="-mr-2 flex h-10 items-center gap-0.5 rounded-full px-2.5 text-[13px] font-medium text-stone-600 active:bg-white/70"
         >
           전체 보기 <ChevronRight size={15} />
@@ -133,7 +142,7 @@ export default function HallOfFame({
           <li key={e?.placeId ?? `empty-${i}`} className="min-w-0">
             {e ? (
               <Link href={`/places/${e.placeId}`} className="block active:opacity-70">
-                <Thumb photo={e.photo} className="aspect-[3/4] w-full rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
+                <GoldFrame photo={e.photo} name={e.name} className="aspect-[3/4] w-full" />
                 <p className="mt-2 text-[10px] font-semibold tabular-nums text-orange-600">{String(i + 1).padStart(2, "0")}</p>
                 <p className="mt-0.5 truncate text-[12px] font-semibold leading-tight text-stone-900">{e.name}</p>
                 {e.category && <p className="mt-0.5 truncate text-[10px] text-stone-500">{e.category}</p>}
@@ -156,30 +165,23 @@ export default function HallOfFame({
         </p>
       )}
 
-      {open && (
-        <HallOfFameSheet
+      {galaOpen && (
+        <HallOfFameGala
           userId={userId}
+          nickname={nickname}
           entries={entries}
-          onUpdated={readOnly ? undefined : onUpdated}
-          onClose={() => setOpen(false)}
+          onClose={() => setGalaOpen(false)}
+          onEdit={canEdit ? () => setEditOpen(true) : undefined}
         />
+      )}
+      {editOpen && canEdit && (
+        <HallOfFameSheet userId={userId} entries={entries} onUpdated={canEdit} onClose={() => setEditOpen(false)} />
       )}
     </section>
   );
 }
 
-function Thumb({ photo, className }: { photo: string | null; className: string }) {
-  return photo ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={photo} alt="" className={`${className} object-cover`} />
-  ) : (
-    <span className={`${className} flex items-center justify-center bg-stone-100 text-stone-300`}>
-      <UtensilsCrossed size={18} strokeWidth={1.6} />
-    </span>
-  );
-}
-
-/** [더보기] 전체 화면 시트: 바 리스트 + 전용 한 줄 평 · 사진 바꾸기 */
+/** 내 명예의 전당 편집 시트 (시상식 엔딩의 [한 줄 평 · 사진 편집]): 바 리스트 + 전용 한 줄 평 · 사진 바꾸기 */
 function HallOfFameSheet({
   userId,
   entries,
@@ -188,8 +190,7 @@ function HallOfFameSheet({
 }: {
   userId: string;
   entries: Entry[];
-  /** 없으면 보기 전용 (다른 사람 프로필) */
-  onUpdated?: (review: MyReview) => void;
+  onUpdated: (review: MyReview) => void;
   onClose: () => void;
 }) {
   return (
@@ -216,49 +217,22 @@ function HallOfFameSheet({
 
       <div className="bg-marble min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
         <p className="text-xs leading-relaxed text-stone-500">
-          {onUpdated
-            ? "5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요."
-            : "5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 식당을 누르면 상세 페이지로 이동해요."}
+          5.0점은 인생 맛집 최대 5곳에만 줄 수 있어요. 사진을 눌러 대표 사진을 바꾸고, 나만의 한 줄 평(40자)을 남겨 보세요.
         </p>
         {entries.length === 0 ? (
           <div className="px-4 py-16 text-center">
             <p className="text-sm font-medium text-stone-600">아직 명예의 전당이 비어 있어요</p>
-            {onUpdated && <p className="mt-1 text-xs text-stone-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>}
+            <p className="mt-1 text-xs text-stone-400">기록을 남길 때 5.0점을 주면 이곳에 올라와요</p>
           </div>
         ) : (
           <ol className="mt-4 divide-y divide-stone-300/50">
-            {entries.map((e, i) =>
-              onUpdated ? (
-                <EntryBar key={e.placeId} rank={i + 1} entry={e} userId={userId} onUpdated={onUpdated} />
-              ) : (
-                <ReadOnlyEntryBar key={e.placeId} rank={i + 1} entry={e} />
-              ),
-            )}
+            {entries.map((e, i) => (
+              <EntryBar key={e.placeId} rank={i + 1} entry={e} userId={userId} onUpdated={onUpdated} />
+            ))}
           </ol>
         )}
       </div>
     </div>
-  );
-}
-
-/** 보기 전용 한 줄 (다른 사람 프로필): 순위 · 사진 · 이름 → 식당 상세, 한 줄 평은 있을 때만 */
-function ReadOnlyEntryBar({ rank, entry }: { rank: number; entry: Entry }) {
-  const meta = [entry.category, entry.region].filter(Boolean).join(" · ");
-  return (
-    <li className="py-5">
-      <Link href={`/places/${entry.placeId}`} className="flex items-center gap-4 active:opacity-70">
-        <span className="w-6 shrink-0 text-sm font-semibold tabular-nums text-orange-600">{String(rank).padStart(2, "0")}</span>
-        <Thumb photo={entry.photo} className="h-16 w-16 shrink-0 rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-semibold text-stone-900">{entry.name}</p>
-          {meta && <p className="mt-1 truncate text-xs text-stone-500">{meta}</p>}
-        </div>
-        <ChevronRight size={18} className="shrink-0 text-stone-300" />
-      </Link>
-      {entry.note && (
-        <p className="mt-3 pl-10 text-[15px] font-medium leading-relaxed text-stone-800">&ldquo;{entry.note}&rdquo;</p>
-      )}
-    </li>
   );
 }
 
@@ -321,7 +295,7 @@ function EntryBar({
           aria-label={`${entry.name} 사진 바꾸기`}
           className="relative shrink-0 active:opacity-80"
         >
-          <Thumb photo={entry.photo} className="h-16 w-16 rounded-lg shadow-[0_1px_3px_rgba(41,37,36,0.12)]" />
+          <GoldFrame photo={entry.photo} name={entry.name} size="md" className="h-16 w-16" />
           <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 text-white">
             <Camera size={11} />
           </span>

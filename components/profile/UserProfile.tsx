@@ -242,7 +242,7 @@ export default function UserProfile({ id }: { id: string }) {
             {tab === "home" && (
               // 홈 탭 전체를 하나의 샴페인 파치먼트 배경으로: 좌우 끝(-mx-5)부터 하단 탭바 자리까지 덮는다
               <div className="bg-marble -mx-5 mb-[calc(-2rem-var(--nav-space))] flex min-h-[calc(100dvh-3.5rem-3rem)] flex-col pb-[calc(2rem+var(--nav-space))]">
-                <HallOfFame userId={id} reviews={reviews} readOnly />
+                <HallOfFame userId={id} reviews={reviews} readOnly nickname={profile.nickname} />
                 <hr className="mx-6 border-stone-300/50" />
                 <ConquestMap visits={visits} />
                 <hr className="mx-6 border-stone-300/50" />
