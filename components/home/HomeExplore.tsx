@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import { ChevronDown, MapPinOff, Navigation, Plus } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, type HomeTab } from "@/lib/homeRegions";
@@ -56,6 +56,30 @@ export default function HomeExplore() {
   /** '내 주변'인데 위치 권한이 거절돼 있으면 우리동네 설정으로 이어 주는 안내 */
   const [geoDenied, setGeoDenied] = useState(false);
 
+  /** 상단 탭 가로 스크롤: 터치는 기본 스와이프, PC 마우스는 끌어서 넘기기 (끌었을 때는 탭 클릭 무시) */
+  const tabScrollRef = useRef<HTMLDivElement>(null);
+  const tabDrag = useRef({ down: false, startX: 0, startLeft: 0, moved: false });
+  const onTabPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0 || !tabScrollRef.current) return;
+    tabDrag.current = { down: true, startX: e.clientX, startLeft: tabScrollRef.current.scrollLeft, moved: false };
+  };
+  const onTabPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = tabDrag.current;
+    if (!d.down || !tabScrollRef.current) return;
+    const dx = e.clientX - d.startX;
+    if (Math.abs(dx) > 5) d.moved = true;
+    if (d.moved) tabScrollRef.current.scrollLeft = d.startLeft - dx;
+  };
+  const endTabDrag = () => {
+    tabDrag.current.down = false;
+  };
+  const onTabClickCapture = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!tabDrag.current.moved) return;
+    tabDrag.current.moved = false;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   // 위치 권한 상태 (묻지는 않고 확인만)
   useEffect(() => {
     let status: PermissionStatus | null = null;
@@ -105,7 +129,7 @@ export default function HomeExplore() {
     }
     return (
       <>
-        {tab === NEARBY_TAB && <Navigation size={12} className="shrink-0 text-orange-400" />}
+        {tab === NEARBY_TAB && <Navigation size={13} className="shrink-0 text-orange-400" />}
         <span className="truncate">{tab}</span>
       </>
     );
@@ -124,11 +148,21 @@ export default function HomeExplore() {
 
   return (
     <>
-      {/* 상단 탭 6개: 지역 필터 4개 | 전용 페이지 2개([5.0] → /five-star, [요즘 핫] → /hot).
-          한 줄 유지 — 남는 폭은 탭이 나눠 채우고, 좁으면 스크롤바 없이 가로로 민다 (긴 지역 이름은 말줄임) */}
+      {/* 상단 탭 6개: 지역 필터 4개 | 전용 페이지 2개([요즘 핫] → /hot, [5.0] → 준비중 안내).
+          예전 지역 탭과 같은 크기 그대로 한 줄 — 폭이 모자라면 스크롤바 없이 가로로 민다 (터치 스와이프 · 마우스 드래그) */}
       <div className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
-        <div className="flex items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <div className="flex flex-auto" role="tablist" aria-label="지역">
+        <div
+          ref={tabScrollRef}
+          onPointerDown={onTabPointerDown}
+          onPointerMove={onTabPointerMove}
+          onPointerUp={endTabDrag}
+          onPointerLeave={endTabDrag}
+          onPointerCancel={endTabDrag}
+          onClickCapture={onTabClickCapture}
+          onDragStart={(e) => e.preventDefault()}
+          className="flex select-none items-center gap-1 overflow-x-auto overscroll-x-contain pl-3 pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <div className="flex shrink-0 gap-1" role="tablist" aria-label="지역">
           {HOME_TABS.map((tab) => {
             const active = tab === regionKey;
             const picker = tab === TOWN_TAB || tab === OTHER_TAB;
@@ -141,7 +175,7 @@ export default function HomeExplore() {
                 aria-haspopup={picker ? "dialog" : undefined}
                 aria-label={ariaLabel(tab)}
                 onClick={() => pickTab(tab)}
-                className={`relative flex h-11 max-w-[6em] flex-auto shrink-0 items-center justify-center gap-0.5 px-[7px] text-[14.5px] tracking-[-0.04em] whitespace-nowrap transition-colors ${
+                className={`relative flex h-12 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[15px] transition-colors ${
                   active ? "font-bold text-gray-900" : "text-gray-400"
                 }`}
               >
@@ -156,10 +190,11 @@ export default function HomeExplore() {
           })}
           </div>
           {/* 뒤쪽 2개는 홈 필터가 아니라 전용 화면: [요즘 핫] → /hot, [5.0] → 준비중 안내 (구분선 없이 이어서) */}
-          <nav className="flex shrink-0" aria-label="랭킹">
+          <nav className="flex shrink-0 gap-1" aria-label="랭킹">
             <Link
               href="/hot"
-              className="flex h-11 shrink-0 items-center whitespace-nowrap px-[7px] text-[14.5px] tracking-[-0.04em] text-gray-400 active:text-gray-900"
+              draggable={false}
+              className="flex h-12 shrink-0 items-center whitespace-nowrap px-2.5 text-[15px] text-gray-400 active:text-gray-900"
             >
               요즘 핫
             </Link>
@@ -167,11 +202,12 @@ export default function HomeExplore() {
               type="button"
               onClick={() => setFiveSoonOpen(true)}
               aria-label="5.0 (준비중)"
-              className="flex h-11 shrink-0 flex-col items-center justify-center whitespace-nowrap px-[7px] text-gray-400 active:text-gray-900"
+              className="flex h-12 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[15px] text-gray-400 active:text-gray-900"
             >
-              {/* 탭 폭을 늘리지 않게 '준비중'은 숫자 아래 아주 작게 */}
-              <span className="text-[14.5px] leading-[17px] tracking-[-0.04em]">5.0</span>
-              <span className="text-[8.5px] font-semibold leading-[10px] text-orange-400">준비중</span>
+              5.0
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-orange-500">
+                준비중
+              </span>
             </button>
           </nav>
         </div>
