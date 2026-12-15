@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, Expand, Home, LocateFixed, MapPin, Search } from "lucide-react";
-import { NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, homeTabOf } from "@/lib/homeRegions";
+import { NATION_TAB, NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, homeTabOf } from "@/lib/homeRegions";
 import { loadDongs, readLocalTown, stepInfo, townSummary, type DongEntry, type MyTown, type TownStep } from "@/lib/myTown";
 import {
   otherFullName,
@@ -28,6 +28,7 @@ import {
   type FeedItem,
   type Point,
 } from "@/lib/exploreFeed";
+import { createNationPager, fetchNationEstimate, type NationPager } from "@/lib/nationFeed";
 import { fetchBookmarkCounts } from "@/lib/placeRankings";
 import { createClient } from "@/lib/supabase/client";
 import RatingBadge from "@/components/RatingBadge";
@@ -60,7 +61,7 @@ const RADIUS_DEBOUNCE_MS = 250;
 const WIDEN_STEPS = [1, 3, 5, MAX_RADIUS_KM];
 /** 반경 안 매장이 이보다 적으면 '반경 넓히기' 안내 */
 const FEW_RESULTS = 5;
-/** 반경 안 매장 거리순 페이지 누적 상태 */
+/** 매장 거리순 페이지 누적 상태 ('내 주변' 반경 안 · '전국') */
 type NearbyState = {
   key: string;
   items: FeedItem[];
@@ -71,9 +72,11 @@ type NearbyState = {
   done: boolean;
   /** nearby_places.sql 미실행 → 예전 방식 */
   unsupported: boolean;
-  /** 반경 안 전체 매장 수 (모르면 null) */
+  /** 반경 안 전체 매장 수 (모르면 null). 전국은 어림값 */
   total: number | null;
   loading: boolean;
+  /** 전국: 이어 받기 (lib/nationFeed.ts) */
+  pager?: NationPager;
 };
 const emptyNearby = (key: string): NearbyState => ({
   key,
@@ -112,6 +115,7 @@ export default function ExploreView({
   const regionKey = homeTabOf(regionParam) ?? NEARBY_TAB;
   const mode: Mode = modeParam === "menu" ? "menu" : "category";
   const nearbyTab = regionKey === NEARBY_TAB;
+  const nationTab = regionKey === NATION_TAB;
   // 우리 동네: 동 중심 좌표 + 범위 반경으로 조회 (동 이름 문자열이 아니라 좌표라 행정동·법정동 차이로 빠지는 매장 없음)
   const townTab = regionKey === TOWN_TAB;
   /** 이 기기에 저장된 동네 (undefined = 아직 읽기 전) */
@@ -262,14 +266,16 @@ export default function ExploreView({
       : waitingGps
       ? null
       : (userPos ?? FALLBACK);
-  // '내 주변': 리뷰 있는 매장을 반경 10km 까지 (전체면 제한 없이) / 우리 동네: 범위 반경까지 / 전국: 기본 반경
+  // '내 주변': 리뷰 있는 매장을 반경 10km 까지 (전체면 제한 없이) / 우리 동네: 범위 반경까지 / 전국: 제한 없이
   const reviewedKm: number | null | undefined = nearbyTab
     ? radius === null
       ? null
       : MAX_RADIUS_KM
-    : (townKm ?? (other ? other.km : undefined));
+    : nationTab
+      ? null
+      : (townKm ?? (other ? other.km : undefined));
   const fetchKey = center
-    ? `${center.lat.toFixed(4)},${center.lng.toFixed(4)}|${filterKey(filter)}|r:${reviewedKm === undefined ? "-" : (reviewedKm ?? "all")}`
+    ? `${center.lat.toFixed(4)},${center.lng.toFixed(4)}|${filterKey(filter)}|r:${reviewedKm === undefined ? "-" : (reviewedKm ?? "all")}${nationTab ? "|nation" : ""}`
     : null;
 
   useEffect(() => {
@@ -280,7 +286,7 @@ export default function ExploreView({
       return;
     }
     let cancelled = false;
-    fetchFeed(center, filter, reviewedKm)
+    fetchFeed(center, filter, reviewedKm, !nationTab)
       .then((items) => {
         cache.current.set(fetchKey, items);
         if (!cancelled) setResult({ key: fetchKey, items });
@@ -297,12 +303,38 @@ export default function ExploreView({
   }, [fetchKey]);
 
   // '내 주변' + 반경: 반경 안 매장을 가까운 순으로 100곳씩 (리뷰 없는 매장 포함) — 반경이 바뀌면 처음부터
-  const nearbyKey = nearbyTab && radius !== null && fetchKey ? `${fetchKey}|${radius}` : null;
+  // '전국': 반경 제한 없이 가까운 순으로 전국 끝까지 이어 받는다
+  const nearbyKey = !fetchKey ? null : nationTab ? fetchKey : nearbyTab && radius !== null ? `${fetchKey}|${radius}` : null;
   const nearbyCur = nearby?.key === nearbyKey ? nearby : null;
 
   const loadNearby = useCallback(
     async (key: string, base: NearbyState | null) => {
-      if (!center || radius === null) return;
+      if (!center) return;
+      if (nationTab) {
+        const pager = base?.pager ?? createNationPager(center, filter);
+        const start: NearbyState = { ...(base ?? emptyNearby(key)), pager };
+        setNearby({ ...start, loading: true });
+        try {
+          const [page, total] = await Promise.all([pager.next(), base ? base.total : fetchNationEstimate(filter)]);
+          const seen = new Set(start.items.map((p) => p.id));
+          const items = [...start.items];
+          for (const p of page.items) {
+            if (seen.has(p.id)) continue;
+            seen.add(p.id);
+            items.push(p);
+          }
+          const { frontier, done } = page;
+          const next: NearbyState = { ...start, items, offset: items.length, frontier, done, total, loading: false };
+          nearbyCache.current.set(key, next);
+          setNearby((cur) => (cur?.key === key ? next : cur));
+        } catch (e) {
+          // 끝난 것으로 치지 않는다 — [더 보기] · [다시 시도] 로 같은 자리부터 이어 받기
+          console.warn("[ExploreView] 전국 매장 조회 실패", e);
+          setNearby((cur) => (cur?.key === key ? { ...start, loading: false } : cur));
+        }
+        return;
+      }
+      if (radius === null) return;
       const offset = base?.offset ?? 0;
       setNearby({ ...(base ?? emptyNearby(key)), loading: true });
       try {
@@ -419,7 +451,7 @@ export default function ExploreView({
   const nextRadius = nearbyTab && radius !== null ? WIDEN_STEPS.find((km) => km > radius) : undefined;
   // 거리순 페이지를 쓸 수 있으면: 리뷰 있는 매장(별점·사진 포함, 반경 안 전부) + 가까운 순으로 받은 나머지 매장.
   // 아직 안 받은 먼 곳(frontier 너머)은 거리 순일 때만 가린다 — 가까운 매장이 나중에 끼어드는 일이 없도록
-  const paged = radiusM !== null && nearbyCur && !nearbyCur.unsupported ? nearbyCur : null;
+  const paged = (nationTab || radiusM !== null) && nearbyCur && !nearbyCur.unsupported ? nearbyCur : null;
   const merged: FeedItem[] | null =
     items && paged
       ? (() => {
@@ -466,6 +498,15 @@ export default function ExploreView({
   // 반경 안 매장 수: 다 받았으면 목록 수, 아직이면 DB 가 센 수 (업종 상호명 검사로 몇 곳 차이 날 수 있음)
   const canLoadMore = !!paged && !paged.done;
   const shownCount = sorted ? (canLoadMore && paged.total !== null ? Math.max(paged.total, sorted.length) : sorted.length) : 0;
+
+  // 전국: 정확한 수 대신 어림값 (모르면 지금까지 받은 수)
+  const countText = !sorted
+    ? ""
+    : nationTab && canLoadMore
+      ? paged.total !== null && paged.total > sorted.length
+        ? `약 ${(Math.ceil(paged.total / 100) * 100).toLocaleString("ko-KR")}곳`
+        : `${sorted.length.toLocaleString("ko-KR")}곳 이상`
+      : `${shownCount.toLocaleString("ko-KR")}곳`;
 
   function showMore() {
     setVisible((v) => v + PAGE);
@@ -576,7 +617,7 @@ export default function ExploreView({
         {/* 한 줄 도구 막대: 왼쪽 매장 수 · 오른쪽 [반경 ▾](내 주변) · [정렬 ▾] */}
         <div className="flex h-11 items-center gap-1.5 border-b border-gray-100 px-4">
           <p className="min-w-0 flex-1 truncate text-[13px] text-gray-400" aria-live="polite">
-            {sorted ? `${shownCount.toLocaleString("ko-KR")}곳` : ""}
+            {countText}
           </p>
 
           {/* 반경 · 정렬 버튼은 다른 사람 기록 화면(UserReviewsPage)의 '최신순 ▾' 와 같은 글자 버튼 */}
@@ -771,10 +812,21 @@ export default function ExploreView({
         ) : (
           <p className="px-6 py-16 text-center text-sm text-gray-400">식당을 불러오지 못했어요.</p>
         )
+      ) : nationTab && sorted.length === 0 && canLoadMore ? (
+        <div className="px-6 py-16 text-center">
+          <p className="text-sm text-gray-400">식당을 불러오지 못했어요.</p>
+          <button
+            type="button"
+            onClick={() => loadNearby(paged.key, paged)}
+            className="mt-4 h-11 rounded-full bg-gray-900 px-5 text-sm font-semibold text-white active:bg-black"
+          >
+            다시 시도
+          </button>
+        </div>
       ) : sorted.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="text-sm text-gray-400">
-            {radiusM !== null ? `${radiusLabel(radius)} 안에` : townTab && town ? `${townSummary(town)} 안에` : other ? `${other.name}에` : "근처에"} 등록된{" "}
+            {radiusM !== null ? `${radiusLabel(radius)} 안에` : townTab && town ? `${townSummary(town)} 안에` : other ? `${other.name}에` : nationTab ? "전국에" : "근처에"} 등록된{" "}
             {valueLabel} 매장이 없어요.
           </p>
           {radiusM !== null && (
@@ -821,7 +873,9 @@ export default function ExploreView({
               >
                 {visible >= sorted.length && paged?.loading
                   ? "불러오는 중..."
-                  : `더 보기 (${Math.max(shownCount - visible, 0).toLocaleString("ko-KR")}곳)`}
+                  : nationTab && canLoadMore
+                    ? "더 보기"
+                    : `더 보기 (${Math.max(shownCount - visible, 0).toLocaleString("ko-KR")}곳)`}
               </button>
             </div>
           )}

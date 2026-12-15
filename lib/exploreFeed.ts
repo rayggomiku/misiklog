@@ -31,8 +31,17 @@ export const filterKey = (f: FeedFilter) => (f.kind === "type" ? `t:${f.category
 export const NEARBY_PAGE = 100;
 
 /** 업종·메뉴 조건을 PostgREST or 필터 문자열로 ('전체' 면 null) */
-const orFilterOf = (f: FeedFilter) =>
+export const orFilterOf = (f: FeedFilter) =>
   f.kind === "menu" ? menuOrFilter(f.menu) : f.category !== "전체" ? categoryOrFilter(f.category) : null;
+
+/** 매장 → 별점·리뷰 정보가 아직 없는 카드 */
+export const toFeedItem = (p: Place): FeedItem => ({
+  ...pickPlace(p),
+  avg_rating: null,
+  reviewer_count: 0,
+  review_count: 0,
+  photos: p.image_url ? [p.image_url] : [],
+});
 
 /** nearby_places RPC 가 없는 DB (nearby_places.sql 미실행) */
 const isNearbyMissing = (error: { code?: string } | null) => error?.code === "PGRST202" || error?.code === "42883";
@@ -53,6 +62,7 @@ export type NearbyPage = {
 /**
  * 반경 안 매장을 가까운 순으로 한 페이지 (supabase/nearby_places.sql).
  * 리뷰 있는 매장은 fetchFeed 가 별점·사진과 함께 따로 모으므로, 여기서는 '그 밖의 매장'을 채우는 용도.
+ * minMeters: 이 거리(m)까지는 이미 받았으니 건너뛴다 ('전국' — lib/nationFeed.ts)
  */
 export async function fetchNearbyPage(
   center: Point,
@@ -60,12 +70,14 @@ export async function fetchNearbyPage(
   radiusKm: number,
   offset: number,
   limit = NEARBY_PAGE,
+  minMeters: number | null = null,
+  or: string | null = orFilterOf(f),
 ): Promise<NearbyPage> {
   let q = createClient()
     .rpc("nearby_places", { p_lat: center.lat, p_lng: center.lng, p_radius_km: radiusKm })
     .select(`${PLACE_COLUMNS}, distance_m`)
     .lte("distance_m", radiusKm * 1000);
-  const or = orFilterOf(f);
+  if (minMeters !== null) q = q.gt("distance_m", minMeters);
   if (or) q = q.or(or);
   const { data, error } = await q
     .order("distance_m", { ascending: true })
@@ -78,16 +90,7 @@ export async function fetchNearbyPage(
   // 타입 정의가 없는 RPC 라 결과 모양을 직접 알려 준다 (select 한 칸 그대로)
   const rows = (data ?? []) as unknown as (Place & { distance_m: number })[];
   return {
-    items: rows
-      .filter((p) => matches(p, f))
-      .map((p) => ({
-        ...pickPlace(p),
-        avg_rating: null,
-        reviewer_count: 0,
-        review_count: 0,
-        photos: p.image_url ? [p.image_url] : [],
-        distance: p.distance_m,
-      })),
+    items: rows.filter((p) => matchesFilter(p, f)).map((p) => ({ ...toFeedItem(p), distance: p.distance_m })),
     raw: rows.length,
     done: rows.length < limit,
     unsupported: false,
@@ -114,7 +117,7 @@ export async function fetchNearbyCount(center: Point, f: FeedFilter, radiusKm: n
   return count;
 }
 
-function matches(p: Place, f: FeedFilter) {
+export function matchesFilter(p: Place, f: FeedFilter) {
   if (f.kind === "menu") return matchesMenu(p, f.menu);
   return f.category === "전체" || inCategory(p, f.category);
 }
@@ -123,9 +126,15 @@ function matches(p: Place, f: FeedFilter) {
  * 기준 좌표 주변 매장 목록.
  *  ① 가까운 매장 POOL 개 (작은 반경부터 넓혀 가며) + ② 반경 안 리뷰 있는 매장 (별점·리뷰 순이 의미 있게)
  *  + 별점(place_stats) · 리뷰 수 · 리뷰 사진
- * reviewedKm: ② 리뷰 있는 매장을 모을 반경(km). 생략하면 ≈5.5km, null 이면 반경 제한 없음 (내 주변 '전체')
+ * reviewedKm: ② 리뷰 있는 매장을 모을 반경(km). 생략하면 ≈5.5km, null 이면 반경 제한 없음 (내 주변 '전체' · 전국)
+ * withNearest: false 면 ① 생략 (전국 — 리뷰 없는 매장은 nationFeed 가 따로 이어 받는다)
  */
-export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: number | null): Promise<FeedItem[]> {
+export async function fetchFeed(
+  center: Point,
+  f: FeedFilter,
+  reviewedKm?: number | null,
+  withNearest = true,
+): Promise<FeedItem[]> {
   const supabase = createClient();
   const lngOf = (deg: number) => deg / Math.cos((center.lat * Math.PI) / 180);
   // 네모 범위가 원(반경)을 다 덮도록 살짝 여유를 둔다
@@ -162,6 +171,7 @@ export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: numbe
   // 리뷰 행으로 매장을 모은다 — 리뷰가 1000개를 넘어도 빠지지 않게 1000개씩 나눠 받는다
   const reviewed = async () => {
     const out: Place[] = [];
+    const or = orFilterOf(f);
     for (let from = 0; from < REVIEWED_MAX_ROWS; from += 1000) {
       let q = supabase.from("reviews").select(`place:places!inner(${PLACE_COLUMNS})`);
       if (reviewedDeg !== null) {
@@ -171,6 +181,8 @@ export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: numbe
           .gte("place.lng", center.lng - lngOf(reviewedDeg))
           .lte("place.lng", center.lng + lngOf(reviewedDeg));
       }
+      // 업종·메뉴 조건도 DB 에서 먼저 거른다 (전국 리뷰를 모두 받아 화면에서 버리지 않게)
+      if (or) q = q.or(or, { referencedTable: "place" });
       const { data, error } = await q
         .order("id", { ascending: true })
         .range(from, from + 999)
@@ -186,7 +198,7 @@ export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: numbe
     return out;
   };
 
-  const [near, rated] = await Promise.all([nearest(), reviewed()]);
+  const [near, rated] = await Promise.all([withNearest ? nearest() : [], reviewed()]);
   const byId = new Map<string, Place>();
   near
     .map((p) => pickPlace(p))
@@ -194,7 +206,7 @@ export async function fetchFeed(center: Point, f: FeedFilter, reviewedKm?: numbe
     .slice(0, POOL)
     .forEach((p) => byId.set(p.id, p));
   rated.forEach((p) => !byId.has(p.id) && byId.set(p.id, pickPlace(p)));
-  const places = [...byId.values()].filter((p) => matches(p, f));
+  const places = [...byId.values()].filter((p) => matchesFilter(p, f));
   if (places.length === 0) return [];
 
   // 별점 · 리뷰 수 · 리뷰 사진(최신순) — 매장 id 로 나눠 조회
