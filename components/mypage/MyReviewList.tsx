@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { VisitPrecision } from "@/lib/visitDate";
 import { deleteMyReview } from "@/lib/reviews";
-import MyReviewAllSheet, { ReviewCard, fetchMyLikeCounts, sortReviews } from "@/components/mypage/MyReviewAll";
+import MyReviewAllSheet, { fetchMyLikeCounts } from "@/components/mypage/MyReviewAll";
+import RecordCalendar from "@/components/mypage/RecordCalendar";
 
 export type MyReview = {
   id: string;
@@ -40,29 +40,30 @@ export type MyReview = {
   } | null;
 };
 
-const PREVIEW = 3;
+const MORE_BUTTON =
+  "h-12 flex-1 rounded-2xl bg-neutral-100 text-sm font-semibold tabular-nums text-neutral-800 transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:transition-none";
 
 /**
- * [나의 기록] > [리뷰]: 최신 작성 3개 미리보기 + [더보기 >] → '내 기록 전체보기' 시트(정렬 5가지).
- * 수정은 기록하기 전체 화면(/write?edit=리뷰id)으로 이동, 삭제(사진 정리 포함)는 이 자리에서. 미리보기·전체보기 모두 가능.
+ * [나의 기록] > [리뷰]: 먹은 날 달력 + [기록 모두 보기] → '내 기록 전체보기' 시트(정렬 5가지) · [글 남긴 기록].
+ * 수정은 기록하기 전체 화면(/write?edit=리뷰id)으로 이동, 삭제(사진 정리 포함)는 이 자리에서. 달력·전체보기 모두 가능.
  */
 export default function MyReviewList({
   userId,
   reviews,
   onDeleted,
-  writtenOpen = false,
-  onWrittenClose,
+  allOpen,
+  onAllOpenChange: setAllOpen,
 }: {
   userId: string;
   reviews: MyReview[];
   onDeleted: (id: string) => void;
-  /** [나의 기록] 요약의 '작성한 글'을 눌렀을 때: 글이 있는 리뷰만 전체보기 */
-  writtenOpen?: boolean;
-  onWrittenClose?: () => void;
+  allOpen: boolean;
+  onAllOpenChange: (open: boolean) => void;
 }) {
   const writtenReviews = useMemo(() => reviews.filter((r) => (r.comment ?? "").trim().length > 0), [reviews]);
   const router = useRouter();
-  const [allOpen, setAllOpen] = useState(false);
+  /** 글이 있는 리뷰만 전체보기 */
+  const [writtenOpen, setWrittenOpen] = useState(false);
   /** 수정: 기록하기 화면에서 기존 내용을 불러와 전체 항목 수정 */
   const edit = (r: MyReview) => router.push(`/write?edit=${r.id}`);
   const [deleting, setDeleting] = useState<MyReview | null>(null);
@@ -80,8 +81,6 @@ export default function MyReviewList({
     };
   }, [idsKey]);
 
-  const latest = useMemo(() => sortReviews(reviews, "recent", likes, new Map()).slice(0, PREVIEW), [reviews, likes]);
-
   return (
     <div>
       {reviews.length === 0 ? (
@@ -90,27 +89,19 @@ export default function MyReviewList({
           <p className="mt-0.5 text-xs text-gray-400">기록하기 탭에서 첫 기록을 남겨 보세요</p>
         </div>
       ) : (
-        <ul className="divide-y divide-gray-100">
-          {latest.map((r) => (
-            <li key={r.id}>
-              <ReviewCard
-                review={r}
-                likeCount={likes.get(r.id) ?? 0}
-                onEdit={() => edit(r)}
-                onDelete={() => setDeleting(r)}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {reviews.length > PREVIEW && (
-        <button
-          type="button"
-          onClick={() => setAllOpen(true)}
-          className="mt-1 flex h-11 w-full items-center justify-center gap-0.5 rounded-xl bg-gray-50 text-sm font-medium text-gray-600 active:bg-gray-100"
-        >
-          더보기 <ChevronRight size={16} />
-        </button>
+        <>
+          <RecordCalendar reviews={reviews} likes={likes} onEdit={edit} onDelete={setDeleting} />
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={() => setAllOpen(true)} className={MORE_BUTTON}>
+              기록 {reviews.length}개 모두 보기
+            </button>
+            {writtenReviews.length > 0 && (
+              <button type="button" onClick={() => setWrittenOpen(true)} className={MORE_BUTTON}>
+                글 남긴 기록 {writtenReviews.length}개
+              </button>
+            )}
+          </div>
+        </>
       )}
 
       {allOpen && (
@@ -130,7 +121,7 @@ export default function MyReviewList({
           likes={likes}
           onEdit={edit}
           onDelete={setDeleting}
-          onClose={() => onWrittenClose?.()}
+          onClose={() => setWrittenOpen(false)}
         />
       )}
       {deleting && (

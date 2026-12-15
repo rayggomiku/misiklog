@@ -156,13 +156,26 @@ export default function HallOfFameGala({
               </div>
 
               <div className="my-6 flex min-h-0 flex-1 items-center justify-center">
-                <GoldFrame photo={e.photo} name={e.name} size="lg" className="aspect-[4/5] h-full max-h-[41dvh]" />
+                {/* 사진이 없으면 이름 · 별점 · 한 줄 평이 모두 카드 안에 들어가므로 더 크게, 아래 글은 생략 */}
+                <GoldFrame
+                  photo={e.photo}
+                  name={e.name}
+                  note={e.note}
+                  size="lg"
+                  className={`aspect-[4/5] h-full max-w-full ${e.photo ? "max-h-[41dvh]" : "max-h-[52dvh]"}`}
+                />
               </div>
 
               <div className="shrink-0 text-center">
-                <h2 className={`break-keep font-serif text-[30px] font-semibold leading-tight tracking-tight ${IVORY}`}>{e.name}</h2>
-                <p className={`mt-2 font-serif text-sm tracking-[0.25em] ${GOLD}`}>★ 5.0</p>
-                {e.note ? (
+                {e.photo ? (
+                  <>
+                    <h2 className={`break-keep font-serif text-[30px] font-semibold leading-tight tracking-tight ${IVORY}`}>{e.name}</h2>
+                    <p className={`mt-2 font-serif text-sm tracking-[0.25em] ${GOLD}`}>★ 5.0</p>
+                  </>
+                ) : (
+                  <h2 className="sr-only">{e.name}</h2>
+                )}
+                {e.note && !e.photo ? null : e.note ? (
                   <blockquote className="mx-auto mt-5 max-w-[300px]">
                     <span className={`block font-serif text-4xl leading-none ${GOLD} opacity-60`} aria-hidden>
                       &ldquo;

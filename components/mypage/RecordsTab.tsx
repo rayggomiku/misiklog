@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bookmark, ChevronRight, UtensilsCrossed } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { currentActivityTitle, nextActivityTitle } from "@/lib/activityTitles";
+import { activityTitleStyle, currentActivityTitle, nextActivityTitle } from "@/lib/activityTitles";
 import { regionTextOf } from "@/lib/regions";
 import MyReviewList, { type MyReview } from "@/components/mypage/MyReviewList";
 import MyPhotoGrid from "@/components/mypage/MyPhotoGrid";
@@ -20,15 +20,23 @@ type Props = {
   sub: RecordsSub;
   onSubChange: (sub: RecordsSub) => void;
   onDeleted: (id: string) => void;
+  /** '내 기록 전체보기' 창 (프로필 지표를 누르면 부모가 연다) */
+  allOpen: boolean;
+  onAllOpenChange: (open: boolean) => void;
 };
 
-/** [나의 기록] 탭: 별점·글 수 박스 + 자동 활동 칭호 + [리뷰]/[북마크]/[사진] */
-export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubChange: setSub, onDeleted }: Props) {
-  /** '작성한 글' 전체보기 시트 */
-  const [writtenOpen, setWrittenOpen] = useState(false);
-
+/** [나의 기록] 탭: [리뷰](먹은 날 달력)/[북마크]/[사진] + 맨 아래 활동 칭호 */
+export default function RecordsTab({
+  userId,
+  reviews,
+  bookmarkCount,
+  sub,
+  onSubChange: setSub,
+  onDeleted,
+  allOpen,
+  onAllOpenChange,
+}: Props) {
   const total = reviews.length;
-  const written = reviews.filter((r) => r.comment?.trim()).length;
   const photoCount = reviews.filter((r) => r.photo_url).length;
   // 활동 칭호는 누적 기록 수에 따라 자동으로 바뀐다
   const title = currentActivityTitle(total);
@@ -54,90 +62,64 @@ export default function RecordsTab({ userId, reviews, bookmarkCount, sub, onSubC
 
   return (
     <div className="flex flex-col">
-      {/* 요약: 프로필 '내 평가 | 방문식당 | 북마크' 박스와 같은 디자인 */}
-      <ul className="flex items-center rounded-2xl bg-stone-100/80 py-1.5 text-center">
-        <li className="flex-1">
-          <div className="py-2">
-            <p className="text-lg font-bold tabular-nums text-gray-900">{total}</p>
-            <p className="mt-0.5 text-xs text-gray-500">통산 매긴 별점</p>
-          </div>
-        </li>
-        {/* '작성한 글' → 글이 있는 리뷰만 전체보기 */}
-        <li className="flex-1 border-l border-stone-300/70 px-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setSub("reviews");
-              setWrittenOpen(true);
-            }}
-            className="w-full rounded-xl py-2 active:bg-stone-200/70"
-          >
-            <p className="text-lg font-bold tabular-nums text-gray-900">{written}</p>
-            <p className="mt-0.5 flex items-center justify-center gap-0.5 text-xs text-gray-500">
-              작성한 글 <ChevronRight size={12} className="text-gray-400" />
-            </p>
-          </button>
-        </li>
-      </ul>
-
-      {/* 활동 칭호: 박스 없이 포인트 컬러 텍스트 */}
-      <div className="mt-5 px-1 text-center">
-        <p className="text-xs text-gray-400">나의 활동 칭호</p>
-        <p className="mt-1 text-xl font-extrabold text-orange-500">{title.label}</p>
-        <p className="mt-1 text-xs text-gray-400">
-          {next ? (
-            <>
-              기록 <b className="font-semibold text-gray-600">{next.remaining}개</b> 더 남기면 &lsquo;{next.title.label}&rsquo;
-            </>
-          ) : (
-            "최고 활동 칭호 달성"
-          )}
-          {percentile !== null && (
-            <>
-              {" · "}
-              <b className="font-semibold text-orange-500">상위 {percentile}%</b>
-            </>
-          )}
-        </p>
-      </div>
-
       {/* [리뷰] / [북마크] / [사진] */}
-      <div className="mt-6 flex rounded-full bg-gray-100 p-1" role="tablist" aria-label="기록 종류">
+      <div className="flex gap-5" role="tablist" aria-label="기록 종류">
         {(
           [
-            ["reviews", `리뷰 ${total}`],
-            ["bookmarks", `북마크 ${bookmarkCount}`],
-            ["photos", `사진 ${photoCount}`],
+            ["reviews", "리뷰", total],
+            ["bookmarks", "북마크", bookmarkCount],
+            ["photos", "사진", photoCount],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label, count]) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={sub === key}
             onClick={() => setSub(key)}
-            className={`h-9 flex-1 rounded-full text-sm transition-colors ${
-              sub === key ? "bg-white font-semibold text-gray-900 shadow-sm" : "text-gray-500"
+            className={`h-11 text-[17px] font-bold transition-colors duration-150 ${
+              sub === key ? "text-neutral-900" : "text-neutral-500"
             }`}
           >
             {label}
+            <span className="ml-1 text-[13px] font-medium tabular-nums">{count}</span>
           </button>
         ))}
       </div>
 
-      <div className="mt-3">
+      <div className="mt-1">
         {sub === "reviews" && (
           <MyReviewList
             userId={userId}
             reviews={reviews}
             onDeleted={onDeleted}
-            writtenOpen={writtenOpen}
-            onWrittenClose={() => setWrittenOpen(false)}
+            allOpen={allOpen}
+            onAllOpenChange={onAllOpenChange}
           />
         )}
         {sub === "bookmarks" && <BookmarkList userId={userId} />}
         {sub === "photos" && <MyPhotoGrid reviews={reviews} />}
       </div>
+
+      {/* 활동 칭호: 장식 없이 글로만, 단계가 오를수록 고급스러운 색 (lib/activityTitles.ts tone) */}
+      <section className="mt-10 border-t border-neutral-200 pb-4 pt-7" aria-label="나의 활동 칭호">
+        <p className="w-fit text-balance break-keep text-[25px] font-bold leading-[1.3] tracking-[-0.03em]" style={activityTitleStyle(title)}>
+          {title.label}
+        </p>
+        <p className="mt-2 break-keep text-sm leading-relaxed text-neutral-600">
+          {percentile !== null && <>상위 {percentile}%예요. </>}
+          {next ? (
+            <>
+              {next.remaining}번 더 기록하면{" "}
+              <b className="font-semibold" style={{ color: next.title.tone }}>
+                ‘{next.title.label}’
+              </b>
+            </>
+          ) : (
+            "가장 높은 칭호에 올랐어요."
+          )}
+        </p>
+      </section>
     </div>
   );
 }
@@ -182,7 +164,7 @@ function BookmarkList({ userId }: { userId: string }) {
   }, [userId]);
 
   return (
-    <div className="rounded-2xl border border-gray-200 p-4">
+    <div className="pt-2">
       <h2 className="text-base font-bold">
         가고 싶은 곳 <span className="text-sm font-medium text-gray-400">{rows?.length || ""}</span>
       </h2>

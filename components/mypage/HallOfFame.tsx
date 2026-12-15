@@ -141,7 +141,7 @@ export default function HallOfFame({
         {slots.map((e, i) => (
           <li key={e?.placeId ?? `empty-${i}`} className="min-w-0">
             {e ? (
-              <Link href={`/places/${e.placeId}`} className="block active:opacity-70">
+              <Link href={`/places/${e.placeId}`} className="block transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]">
                 <GoldFrame photo={e.photo} name={e.name} className="aspect-[3/4] w-full" />
                 <p className="mt-2 text-[10px] font-semibold tabular-nums text-orange-600">{String(i + 1).padStart(2, "0")}</p>
                 <p className="mt-0.5 truncate text-[12px] font-semibold leading-tight text-stone-900">{e.name}</p>
@@ -293,7 +293,7 @@ function EntryBar({
           type="button"
           onClick={() => setPickingPhoto(true)}
           aria-label={`${entry.name} 사진 바꾸기`}
-          className="relative shrink-0 active:opacity-80"
+          className="relative shrink-0 transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-[0.97]"
         >
           <GoldFrame photo={entry.photo} name={entry.name} size="md" className="h-[60px] w-[60px]" />
           <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/45 text-white">

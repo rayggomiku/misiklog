@@ -58,6 +58,8 @@ export default function MyActivity({
   const [tab, setTab] = useState<TabKey>("home");
   /** [나의 기록] 의 서브 탭 (리뷰/북마크/사진) — 지표를 누르면 여기서 맞춘다 */
   const [recordsSub, setRecordsSub] = useState<RecordsSub>("reviews");
+  /** '내 기록 전체보기' 창 (내 평가 · 방문식당 지표 또는 [기록 모두 보기]) */
+  const [allOpen, setAllOpen] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
 
   /** 지표 클릭: [나의 기록] 탭 + 서브 탭 전환, 탭 영역이 보이도록 스크롤 */
@@ -162,7 +164,7 @@ export default function MyActivity({
         </button>
       </div>
 
-      {/* 핵심 지표: 누르면 [나의 기록] 탭의 해당 서브 탭으로 */}
+      {/* 핵심 지표: 내 평가 · 방문식당 → 내 모든 평가 창, 북마크 → [나의 기록] > [북마크] */}
       <ul className="mt-3 flex items-center rounded-2xl bg-stone-100/80 py-1.5 text-center">
         {(
           [
@@ -174,7 +176,10 @@ export default function MyActivity({
           <li key={m.label} className={`flex-1 px-1.5 ${i > 0 ? "border-l border-stone-300/70" : ""}`}>
             <button
               type="button"
-              onClick={() => openRecords(m.sub)}
+              onClick={() => {
+                openRecords(m.sub);
+                if (m.sub === "reviews") setAllOpen(true);
+              }}
               className="w-full rounded-xl py-2 active:bg-stone-200/70"
             >
               <p className="text-lg font-bold tabular-nums text-gray-900">{m.value}</p>
@@ -240,6 +245,8 @@ export default function MyActivity({
             sub={recordsSub}
             onSubChange={setRecordsSub}
             onDeleted={onDeleted}
+            allOpen={allOpen}
+            onAllOpenChange={setAllOpen}
           />
         )}
         {tab === "taste" && (
