@@ -12,11 +12,12 @@ import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { prefersMonthVisit } from "@/lib/preferences";
 import {
   FIVE_STAR_DEMOTE_TO,
-  RATING_GUIDE_SEEN_KEY,
   fetchFiveStarSlots,
   fiveStarSlotText,
+  markRatingGuideSeen,
   needsSwap,
   setMyReviewRating,
+  shouldShowRatingGuide,
   type FiveStarPlace,
   type FiveStarSlots,
 } from "@/lib/ratingGuide";
@@ -181,11 +182,7 @@ export default function WriteForm() {
 
   function closeGuide() {
     setGuideOpen(false);
-    try {
-      localStorage.setItem(RATING_GUIDE_SEEN_KEY, "1");
-    } catch {
-      // 사생활 보호 모드 등 저장 불가 → 다음에 또 보여도 문제없음
-    }
+    markRatingGuideSeen();
   }
 
   /** 매장 선택 → 내 기존 리뷰 수(N, 별점만 있는 빠른 별점 제외)와 마지막 방문일 조회 → N+1 번째 방문으로 자동 고정 */
@@ -321,12 +318,8 @@ export default function WriteForm() {
       }
       setAuth("ready");
 
-      // 처음 들어온 사람에게만 별점 기준표를 한 번 보여준다
-      try {
-        if (!localStorage.getItem(RATING_GUIDE_SEEN_KEY)) setGuideOpen(true);
-      } catch {
-        // localStorage 를 못 쓰는 환경 → 팝업 생략 ([?] 로 언제든 볼 수 있음)
-      }
+      // 처음 기록하는 사람에게 별점 기준표를 한 번 보여준다 (빠른 별점 화면에서도)
+      shouldShowRatingGuide(supabase, user.id).then((show) => !cancelled && show && setGuideOpen(true));
       // 남은 5점 슬롯 (화면이 다시 보일 때마다 최신으로)
       fetchFiveStarSlots(supabase, user.id)
         .then((s) => !cancelled && setSlots(s))
@@ -802,7 +795,12 @@ export default function WriteForm() {
   }
 
   if (quickRate && userId) {
-    return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;
+    return (
+      <>
+        <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />
+        {guideOpen && <RatingGuideDialog onClose={closeGuide} />}
+      </>
+    );
   }
 
   /** 지금 검색어의 결과 (아직 찾는 중이면 null) */

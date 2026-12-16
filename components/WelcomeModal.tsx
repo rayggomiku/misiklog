@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Scale, Share, Trophy, X } from "lucide-react";
-import { FIVE_STAR_LIMIT, RATING_GUIDE_SEEN_KEY } from "@/lib/ratingGuide";
+import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
 
 /** 첫 방문 웰컴 팝업을 이미 봤는지 (닫기 · 다시 보지 않기 · 시작하기 모두 저장) */
 export const WELCOME_SEEN_KEY = "spoonmark_welcome_seen";
@@ -15,11 +15,10 @@ export function hasSeenWelcome() {
   }
 }
 
+/** 별점 기준표 확인 여부는 건드리지 않는다 — 이 팝업을 넘겨도 첫 기록 때 기준표가 뜬다 (lib/ratingGuide.ts) */
 function markWelcomeSeen() {
   try {
     localStorage.setItem(WELCOME_SEEN_KEY, "1");
-    // 이 팝업에 별점 기준표가 있으니 /write 첫 진입 기준표 팝업은 다시 띄우지 않는다 ([?] 로는 언제든 확인)
-    localStorage.setItem(RATING_GUIDE_SEEN_KEY, "1");
   } catch {
     // 저장 불가 → 무시
   }

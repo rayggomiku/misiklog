@@ -42,3 +42,4 @@ next-env.d.ts
 
 # raw CSV data (large files)
 /data/
+.claude/worktrees/

@@ -7,6 +7,14 @@ import { createClient } from "@/lib/supabase/client";
 import WelcomeModal, { hasSeenWelcome } from "@/components/WelcomeModal";
 import { fetchUnreadCount } from "@/lib/notifications";
 
+/** 첫 방문 웰컴 팝업: 홈에 들어와 최소 이만큼 지나고, 터치·스크롤을 이만큼 멈췄을 때 띄운다 */
+const WELCOME_MIN_MS = 5000;
+const WELCOME_IDLE_MS = 1500;
+
+/** 지금 화면에 다른 팝업·시트가 떠 있는지 (숨겨 둔 다른 화면의 것은 제외) */
+const hasOpenDialog = () =>
+  [...document.querySelectorAll('[role="dialog"]')].some((el) => el.getClientRects().length > 0);
+
 /**
  * 홈 상단(파스텔 오렌지 그라데이션): 맨 위 검색바(→ /search) + 알림(🔔 → /notifications, 안 읽은 알림이 있으면 빨간 배지) + 가이드(?) · 서브 카피 + "지금까지 N개의 미식 기록" · [기록하기 >]
  * initialReviewCount: 서버가 1분 캐시로 미리 넣어 준 전체 기록 수 (없으면 브라우저에서 조회)
@@ -31,12 +39,30 @@ export default function HomeHeader({ initialReviewCount = null }: { initialRevie
     };
   }, []);
 
-  // 첫 방문(비로그인 포함)이면 홈이 그려진 뒤 웰컴 팝업을 한 번 띄운다
+  // 첫 방문(비로그인 포함)이면 웰컴 팝업을 한 번 띄운다 — 홈을 둘러보는 중(터치·스크롤·다른 시트)에는 끼어들지 않고,
+  // 그 전에 다른 화면으로 가면 다음에 홈에 왔을 때 처음부터 다시 잰다
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!hasSeenWelcome()) setWelcomeOpen(true);
-    }, 400);
-    return () => clearTimeout(timer);
+    if (hasSeenWelcome()) return;
+    const start = Date.now();
+    let lastActive = start;
+    const touch = () => {
+      lastActive = Date.now();
+    };
+    const events = ["pointerdown", "touchmove", "scroll", "keydown"] as const;
+    events.forEach((e) => window.addEventListener(e, touch, { capture: true, passive: true }));
+    const stop = () => {
+      clearInterval(timer);
+      events.forEach((e) => window.removeEventListener(e, touch, { capture: true }));
+    };
+    const timer = setInterval(() => {
+      if (hasSeenWelcome()) return stop(); // 그 사이 [?] 로 직접 보고 닫음
+      if (document.hidden || hasOpenDialog()) return touch();
+      const now = Date.now();
+      if (now - start < WELCOME_MIN_MS || now - lastActive < WELCOME_IDLE_MS) return;
+      stop();
+      setWelcomeOpen(true);
+    }, 500);
+    return stop;
   }, []);
 
   useEffect(() => {

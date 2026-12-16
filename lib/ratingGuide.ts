@@ -28,8 +28,38 @@ export function ratingGuideText(rating: number) {
 export const FIVE_STAR_LIMIT = 5;
 /** 교체할 때 기존 인생 맛집을 내리는 점수 */
 export const FIVE_STAR_DEMOTE_TO = 4.5;
-/** /write 첫 진입 시 기준표 팝업을 이미 봤는지 */
-export const RATING_GUIDE_SEEN_KEY = "spoonmark:rating-guide-seen";
+/** 기준표에서 [확인했어요]를 눌렀는지 (이 기기) */
+const RATING_GUIDE_SEEN_KEY = "spoonmark:rating-guide-seen";
+/**
+ * 예전 값 "1" 은 첫 방문 팝업을 닫기만 해도 저장돼 확인했다고 믿을 수 없다 → 확인은 이 값으로 구분한다.
+ * "1" 인 사람은 아직 기록이 없을 때만 기준표를 보여준다.
+ */
+const RATING_GUIDE_CONFIRMED = "confirmed";
+
+export function markRatingGuideSeen() {
+  try {
+    localStorage.setItem(RATING_GUIDE_SEEN_KEY, RATING_GUIDE_CONFIRMED);
+  } catch {
+    // 사생활 보호 모드 등 저장 불가 → 다음에 또 보여도 문제없음
+  }
+}
+
+/** 기록하기 화면에서 별점 기준표를 먼저 보여줄지 */
+export async function shouldShowRatingGuide(supabase: SupabaseClient, userId: string): Promise<boolean> {
+  let seen: string | null;
+  try {
+    seen = localStorage.getItem(RATING_GUIDE_SEEN_KEY);
+  } catch {
+    return false; // 저장소를 못 쓰는 환경 → 매번 뜨지 않게 생략 ([?] 로 언제든 볼 수 있음)
+  }
+  if (seen === RATING_GUIDE_CONFIRMED) return false;
+  if (!seen) return true;
+  const { count, error } = await supabase
+    .from("reviews")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId);
+  return !error && count === 0;
+}
 
 export type FiveStarPlace = { placeId: string; placeName: string; reviewId: string };
 export type FiveStarSlots = {

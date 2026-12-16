@@ -23,6 +23,7 @@ import { matchRegionFromQuery, regionMapHref, type RegionMatch } from "@/lib/kor
 import PlaceBarList from "@/components/PlaceBarList";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 
+/** 음식 종류 칩 · 결과 필터 — 다른 화면(/explore · /hot)과 같은 전체 업종 (lib/categories.ts CATEGORIES) */
 const QUICK_CATEGORIES: Category[] = [
   "한식",
   MEAT_CATEGORY,
@@ -35,6 +36,7 @@ const QUICK_CATEGORIES: Category[] = [
   PIZZA_CATEGORY,
   CAFE_CATEGORY,
   "분식",
+  "술집",
   GLOBAL_CATEGORY,
 ];
 const QUICK_REGIONS = ["성수", "을지로", "연남", "강남", "해운대", "제주"];
