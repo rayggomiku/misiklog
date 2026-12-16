@@ -1195,6 +1195,7 @@ export default function MapView() {
           onToggleBookmark={() => toggleBookmark(selected)}
           onClose={() => setSelected(null)}
           onShowMap={() => showPlaceOnMap(selected)}
+          onToast={showToast}
           // 내 리뷰 삭제 → 내 기록 매장 목록·핀 점수 다시 계산
           onReviewDeleted={() => loadBookmarks().then(refresh)}
         />

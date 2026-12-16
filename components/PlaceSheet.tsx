@@ -6,9 +6,10 @@ import { Bookmark, ChevronRight, Clock, Map as MapIcon, MapPin, PenLine, TrainFr
 import { useNearestStation } from "@/lib/nearestStation";
 import BusinessHours, { usePlaceHours } from "@/components/place/BusinessHours";
 import { createClient } from "@/lib/supabase/client";
-import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import type { Place } from "@/lib/places";
 import PlaceReviews from "@/components/PlaceReviews";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import PlaceActions from "@/components/place/PlaceActions";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PredictedRating from "@/components/place/PredictedRating";
 import { categoryLabel } from "@/lib/categories";
@@ -38,6 +39,8 @@ type Props = {
   onShowMap?: () => void;
   /** 이 시트에서 내 리뷰를 삭제했을 때 (지도 핀 갱신용) */
   onReviewDeleted?: () => void;
+  /** 공유 링크 복사 등 짧은 안내 (지도 화면 토스트) */
+  onToast: (message: string) => void;
 };
 
 /**
@@ -46,7 +49,7 @@ type Props = {
  * 별점: place_stats 뷰 기준 (유저당 최신 리뷰 1개) — 3명 이상 공식 별점 / 1~2명 참고 별점 / 없으면 '평가 중'
  * 리뷰 수정(/write?edit=…)에서 돌아오면 effect 가 다시 돌아 별점·리뷰 수·목록이 새로 불러와진다.
  */
-export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBookmark, onClose, onShowMap, onReviewDeleted }: Props) {
+export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBookmark, onClose, onShowMap, onReviewDeleted, onToast }: Props) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [reviewCount, setReviewCount] = useState(0);
   const [loadError, setLoadError] = useState(false);
@@ -309,6 +312,9 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             <PredictedRating placeId={place.id} stats={stats} />
             {loadError && <p className="mt-2 text-sm text-red-500">별점을 불러오지 못했어요.</p>}
 
+            {/* 외부 지도 · 공유 — 시트를 열자마자 보이게 별점 바로 아래 */}
+            <PlaceActions place={place} onToast={onToast} />
+
             {/* 위치: 도보 15분 미만이면 가까운 역 + 주소, 아니면 주소만 (lib/nearestStation) */}
             {station && (
               <p className="mt-3 flex items-center gap-1.5 text-[13px] font-medium text-gray-800">
@@ -345,31 +351,13 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
               </div>
             </div>
 
-            {/* 가게 상세 보기 · 외부 지도 */}
+            {/* 가게 상세 보기 */}
             <Link
               href={detailHref}
               className="mt-4 flex h-11 items-center justify-center gap-0.5 rounded-xl bg-gray-50 text-sm font-semibold text-gray-800 active:bg-gray-100"
             >
               가게 상세 보기 <ChevronRight size={16} className="text-gray-400" />
             </Link>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <a
-                href={kakaoMapUrl(place)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
-              >
-                카카오맵
-              </a>
-              <a
-                href={naverMapUrl(place)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 items-center justify-center rounded-xl bg-[#03C75A] text-sm font-semibold text-white active:brightness-95"
-              >
-                네이버 지도
-              </a>
-            </div>
 
             {/* 리뷰 목록 (상세 페이지와 공용) — 얇은 구분선 아래 */}
             <div ref={reviewsRef} className="mt-6 border-t border-gray-100 pt-5">

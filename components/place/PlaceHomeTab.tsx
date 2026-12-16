@@ -13,7 +13,7 @@ import { categoryLabel } from "@/lib/categories";
 import BusinessHours from "@/components/place/BusinessHours";
 import { useNearestStation } from "@/lib/nearestStation";
 
-/** [홈] 탭: 정보 목록(영업 · 위치 · 가격대 · 분류) · 접히는 지도 · 인기 메뉴 3개 · 최신 리뷰 미리보기 */
+/** [홈] 탭: 정보 목록(영업 · 위치 · 가격대 · 분류) · 지도(접기 가능) · 인기 메뉴 3개 · 최신 리뷰 미리보기 */
 export default function PlaceHomeTab({
   place,
   isUserCreated,
@@ -45,7 +45,7 @@ export default function PlaceHomeTab({
   onEditHours: () => void;
 }) {
   const address = place.road_address ?? place.address;
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(true);
   const station = useNearestStation(place.lat, place.lng);
 
   return (
@@ -57,7 +57,7 @@ export default function PlaceHomeTab({
           <BusinessHours hours={hours} onEdit={onEditHours} />
         </InfoRow>
 
-        {/* 위치: 가까운 역 + 주소, 지도는 누를 때만 */}
+        {/* 위치: 가까운 역 + 주소, 지도는 처음부터 펼쳐 두고 [지도]로 접기 */}
         <InfoRow icon={<MapPin size={17} />}>
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">

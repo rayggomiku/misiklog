@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, Pencil, PenLine, Sparkles } from "lucide-react";
+import { ArrowLeft, Bookmark, Pencil, PenLine, Share2, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import {
@@ -18,6 +18,7 @@ import PlaceHomeTab from "@/components/place/PlaceHomeTab";
 import PlaceMenuTab from "@/components/place/PlaceMenuTab";
 import PlacePhotoTab, { type PlacePhoto } from "@/components/place/PlacePhotoTab";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
+import { ShareButton } from "@/components/place/PlaceActions";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PredictedRating from "@/components/place/PredictedRating";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
@@ -254,7 +255,17 @@ export default function PlaceDetail({ id }: { id: string }) {
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-center text-base font-bold">{place?.name ?? ""}</h1>
+        {/* 왼쪽 여백 = 오른쪽 공유 버튼 폭 → 매장명이 화면 가운데 */}
+        <h1 className={`min-w-0 flex-1 truncate text-center text-base font-bold ${place ? "pl-11" : ""}`}>{place?.name ?? ""}</h1>
+        {place && (
+          <ShareButton
+            place={place}
+            onToast={showToast}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:bg-gray-100"
+          >
+            <Share2 size={21} className="text-gray-500" />
+          </ShareButton>
+        )}
         <button
           type="button"
           onClick={toggleBookmark}
@@ -319,7 +330,7 @@ export default function PlaceDetail({ id }: { id: string }) {
               )}
               <Link
                 href={`/write?placeId=${place.id}`}
-                className="mt-5 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-[15px] font-semibold text-white active:bg-orange-600"
+                className="mt-4 flex h-12 items-center justify-center gap-2 rounded-xl bg-orange-500 text-[15px] font-semibold text-white active:bg-orange-600"
               >
                 <PenLine size={17} />이 곳에 기록 남기기
               </Link>
