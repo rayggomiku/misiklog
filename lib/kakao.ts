@@ -211,7 +211,7 @@ export function addressToCoord(
   });
 }
 
-/** 이름으로 좌표 주변 장소 검색. 실패·시간 초과·결과 없음이면 빈 배열 (절대 reject 하지 않음) */
+/** 이름으로 좌표 주변 장소 검색 (가까운 순). 실패·시간 초과·결과 없음이면 빈 배열 (절대 reject 하지 않음) */
 export function searchKakaoPlaces(
   maps: KakaoMaps | null | undefined,
   keyword: string,
@@ -233,6 +233,7 @@ export function searchKakaoPlaces(
       new services.Places().keywordSearch(q, (data, status) => finish(status === services.Status.OK ? data : []), {
         location: new maps.LatLng(lat, lng),
         radius,
+        sort: "distance",
       });
     } catch {
       finish([]);

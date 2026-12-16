@@ -1,5 +1,7 @@
 import {
+  addressRegionNames,
   distanceMeters,
+  essentialName,
   hasCoords,
   kakaoMapAppUrl,
   kakaoMapUrl,
@@ -40,8 +42,10 @@ export type ExternalLinks = {
   kakaoSearched?: boolean;
 };
 
-/** 매장 좌표에서 이 거리(m) 안의 검색 결과만 후보로 본다 */
-export const MATCH_RADIUS_M = 300;
+/** 매장 좌표에서 이 거리(m) 안을 먼저 찾는다 */
+export const MATCH_RADIUS_M = 150;
+/** 못 찾으면 한 번 더 넓혀 본다 — 좌표가 어긋난 매장용이라 도로명 주소까지 같은 곳만 인정 */
+const WIDE_RADIUS_M = 300;
 
 /** 비교용 이름: 띄어쓰기·기호·'앤' 무시 ("본죽앤비빔밥" = "본죽&비빔밥") */
 const normalizeName = (s: string) => s.toLowerCase().replace(/앤/g, "").replace(/[^0-9a-z가-힣]/g, "");
@@ -58,12 +62,8 @@ function coreName(name: string) {
  * ("남다른썬치킨초전 1호점" + 진주시 초전동 → "남다른썬치킨"). 검색어로만 쓰고 같은 가게 판정에는 쓰지 않는다.
  */
 function branchlessName(place: LinkPlace) {
-  const name = coreName(place.name);
-  const regions = `${place.address ?? ""} ${place.road_address ?? ""}`
-    .split(/\s+/)
-    .map((w) => w.match(/^([가-힣]{2,}?)(?:특별자치시|특별자치도|특별시|광역시|시|군|구|읍|면|동)(?:\d+가)?$/)?.[1])
-    .filter((w): w is string => !!w);
-  const cuts = regions.map((r) => name.indexOf(r)).filter((i) => i >= 2);
+  const name = coreName(essentialName(place));
+  const cuts = addressRegionNames(place).map((r) => name.indexOf(r)).filter((i) => i >= 2);
   const cut = cuts.length ? name.slice(0, Math.min(...cuts)) : name.replace(/\s+\S*점$/, "");
   return cut.trim();
 }
@@ -71,13 +71,46 @@ function branchlessName(place: LinkPlace) {
 /** "법인명㈜매장명"에서 뒤쪽 매장명 ("롯데컬처웍스㈜롯데시네마수원" → "롯데시네마수원"). 그런 모양이 아니면 빈 글자 */
 const nameAfterCompany = (name: string) => name.match(/[^\s](?:㈜|[(（]\s*주\s*[)）]|주식회사)\s*(.{3,})$/)?.[1].trim() ?? "";
 
-/** 외부 지도에서 차례로 시도할 검색어 (중복 제거): 상호명+동네 → 상호명 → 정리한 이름 → ㈜ 뒤 매장명 → 지점 뗀 이름 → 첫 단어 */
+/** 앞에 붙은 지역명·수식어를 뗀 이름 ("대구적동국수" → "적동국수", "원조마포갈비" → "마포갈비"). 검색어로만 쓴다 */
+function prefixlessName(place: LinkPlace) {
+  const name = coreName(essentialName(place));
+  const prefixes = [...addressRegionNames(place), "원조", "소문난", "유명한", "전통"];
+  const prefix = prefixes.filter((p) => name.startsWith(p)).sort((a, b) => b.length - a.length)[0];
+  const rest = prefix ? name.slice(prefix.length).trim() : "";
+  return rest.length >= 3 && !/^\S{1,3}점$/.test(rest) ? rest : "";
+}
+
+/** 첫 어절을 뗀 이름 ("성서명물 적동국수 강창역점" → "적동국수 강창역점"). 지점명만 남으면 빈 글자 */
+function withoutFirstWord(place: LinkPlace) {
+  const rest = essentialName(place).split(" ").slice(1);
+  return rest.length === 0 || (rest.length === 1 && /점$/.test(rest[0])) ? "" : rest.join(" ");
+}
+
+/**
+ * 외부 지도에서 차례로 시도할 검색어 (중복 제거):
+ * 핵심명+동네 → 핵심명(○○맛집·㈜ 뗌) → 원래 상호명 → 한국·코리아 뗀 이름 → ㈜ 뒤 매장명 → 지역명·수식어 뗀 이름 → 첫 어절 뗀 이름 → 지점 뗀 이름 → 첫 단어 → 맛집 앞 이름 → 앞 네 글자
+ */
 export function searchKeywords(place: LinkPlace): string[] {
   const name = place.name.replace(/\s+/g, " ").trim();
   if (!name) return [];
-  const core = coreName(name);
+  const essential = essentialName(place);
+  const core = coreName(essential);
+  const lead = core.replace(/\s/g, "");
   const region = placeRegionKeyword(place);
-  const variants = [mapSearchQuery(place), name, core, nameAfterCompany(name), branchlessName(place), core.split(" ")[0]];
+  const variants = [
+    mapSearchQuery(place),
+    essential,
+    name,
+    core,
+    nameAfterCompany(name),
+    prefixlessName(place),
+    withoutFirstWord(place),
+    branchlessName(place),
+    core.split(" ")[0],
+    // "청궁염소탕조암맛집 장안점" → "청궁염소탕" (맛집 앞 두 글자는 대개 동네 이름)
+    essential.match(/^(\S{3,})\S{2}맛집/)?.[1] ?? "",
+    lead.length >= 6 ? lead.slice(0, 4) : "",
+  ];
   return [...new Set(variants)].filter((k) => k === name || (normalizeName(k).length >= 2 && k !== region));
 }
 
@@ -132,8 +165,20 @@ function isTenantOf(ours: string, candidate: string) {
   return !Array.from({ length: first.length - 1 }, (_, i) => first.slice(i, i + 2)).some((p) => mine.includes(p));
 }
 
-/** 원래 이름끼리, 그리고 한국·㈜ 등을 뺀 이름끼리 비교해 더 비슷한 쪽. 정리한 이름이 짧으면(예: 한국횟집 → 횟집) 다른 가게와 헷갈려 쓰지 않는다 */
-function placeSimilarity(a: string, b: string) {
+/** 이름 끝 지점명 ("스타벅스 강창역점" → "강창역"). 띄어 쓰지 않았거나 본점·직영점이면 빈 글자 */
+const branchOf = (name: string) => name.match(/\s(\S{2,})점$/)?.[1].replace(/^직영$|^전문$/, "") ?? "";
+
+/** 주소가 다른데 지점명도 서로 겹치지 않으면 같은 브랜드의 옆 지점 */
+function isOtherBranch(ours: string, candidate: string) {
+  const branch = normalizeName(branchOf(candidate));
+  if (branch.length < 2 || !/점$/.test(ours)) return false;
+  const mine = normalizeName(ours);
+  return !Array.from({ length: branch.length - 1 }, (_, i) => branch.slice(i, i + 2)).some((p) => mine.includes(p));
+}
+
+/** 핵심 상호명(○○맛집 뗌)끼리, 그리고 한국·㈜ 등을 뺀 이름끼리 비교해 더 비슷한 쪽. 정리한 이름이 짧으면(예: 한국횟집 → 횟집) 다른 가게와 헷갈려 쓰지 않는다 */
+function placeSimilarity(place: LinkPlace, b: string) {
+  const a = essentialName(place);
   // "법인명㈜매장명"이면 매장명끼리 비교
   const raw = nameSimilarity(nameAfterCompany(a) || a, nameAfterCompany(b) || b);
   const [x, y] = [coreName(a), coreName(b)];
@@ -150,11 +195,12 @@ export function pickSamePlace(place: LinkPlace, candidates: ExternalCandidate[])
   for (const c of candidates) {
     if (FACILITY.test(c.name) && !FACILITY.test(place.name)) continue;
     if (isTenantOf(place.name, c.name)) continue;
-    const distance = hasCoords(place) ? distanceMeters(place, c) : MATCH_RADIUS_M;
-    if (!(distance <= MATCH_RADIUS_M)) continue;
-    const similarity = placeSimilarity(place.name, c.name);
+    const distance = hasCoords(place) ? distanceMeters(place, c) : WIDE_RADIUS_M;
+    if (!(distance <= WIDE_RADIUS_M)) continue;
+    const similarity = placeSimilarity(place, c.name);
     const sameRoad = myRoad !== null && myRoad === roadKey(c.roadAddress);
-    if (!(sameRoad ? similarity >= 0.4 : similarity >= 0.6 && distance <= 100)) continue;
+    if (!sameRoad && (similarity < 0.6 || distance > MATCH_RADIUS_M || isOtherBranch(place.name, c.name))) continue;
+    if (similarity < 0.4) continue;
     const score = similarity + (sameRoad ? 0.5 : 0) + (c.isFood ? 0.2 : 0) - distance / 1000;
     if (!best || score > best.score) best = { c, score };
   }
@@ -162,9 +208,9 @@ export function pickSamePlace(place: LinkPlace, candidates: ExternalCandidate[])
 }
 
 /**
- * 버튼에 넣을 링크. 찾은 가게가 없으면 상호명 + 동네 검색.
+ * 버튼에 넣을 링크. 찾은 가게가 없으면 핵심 상호명 + 동네 검색.
  * - 카카오: 매장 id → 상세 화면
- * - 네이버: 공식 API 에 매장 id 가 없어 "정식 상호명 + 도로명 주소"로 검색한다 — 결과가 한 곳이면 네이버가 상세를 바로 연다.
+ * - 네이버: 공식 API 에 매장 id 가 없어 "정식 상호명(○○맛집 뗌) + 도로명 주소"로 검색한다 — 결과가 한 곳이면 네이버가 상세를 바로 연다.
  *   네이버에서 못 찾았으면(키 없음 포함) 카카오에서 찾은 정식 상호명을 쓴다.
  */
 export function buildExternalLinks(
@@ -174,8 +220,11 @@ export function buildExternalLinks(
 ): ExternalLinks {
   const kakaoId = match.kakao?.id ?? null;
   const named = match.naver ?? match.kakao;
-  const road = named ? roadBase(place.road_address?.trim() || named.roadAddress) : "";
-  const naverQuery = named && road ? `${named.name} ${road}` : null;
+  // 두 주소가 다르면 지도에 등록된 주소로 (우리 주소로는 네이버가 못 찾는다)
+  const sameRoad = named !== null && roadKey(place.road_address) === roadKey(named.roadAddress);
+  const road = named ? roadBase((sameRoad && place.road_address?.trim()) || named.roadAddress || place.road_address || "") : "";
+  // 등록명에 "○○맛집"이 붙어 있으면 떼야 상세가 열린다 ("성서맛집 적동국수 강창역점" 은 목록만 나옴)
+  const naverQuery = named && road ? `${essentialName({ ...place, name: named.name })} ${road}` : null;
   return {
     kakao: kakaoId
       ? { appUrl: `kakaomap://place?id=${kakaoId}`, webUrl: `https://place.map.kakao.com/${kakaoId}` }
@@ -210,19 +259,31 @@ export const fromKakaoDoc = (d: KakaoPlaceDoc): ExternalCandidate => ({
 /** 검색어를 바꿔 가며 찾는 전체 제한 시간 (버튼 링크가 너무 늦게 준비되지 않게) */
 const SEARCH_BUDGET_MS = 5000;
 
+/** 이 이상 비슷하면 더 찾지 않고 확정 */
+const SURE_SIMILARITY = 0.8;
+
 /**
- * 검색어를 차례로 바꿔 가며 같은 가게 찾기 (searchKeywords 순서, 찾으면 바로 멈춤). 끝까지 없으면 null.
+ * 검색어를 차례로 바꿔 가며 같은 가게 찾기 (searchKeywords 순서). 끝까지 없으면 null.
+ * 이름이 아주 비슷한 곳이 나오면 바로 멈추고, 애매하면 나머지 검색어 결과까지 모아 가장 비슷한 곳을 고른다.
  * search 는 외부 지도 검색 한 번 — 서버는 카카오 REST·네이버 API, 브라우저는 카카오 지도 SDK.
  */
 export async function findSamePlace(
   place: LinkPlace,
-  search: (keyword: string) => Promise<ExternalCandidate[]>,
+  search: (keyword: string, radius: number) => Promise<ExternalCandidate[]>,
 ): Promise<ExternalCandidate | null> {
   const deadline = Date.now() + SEARCH_BUDGET_MS;
-  for (const keyword of searchKeywords(place)) {
-    if (Date.now() > deadline) break;
-    const found = pickSamePlace(place, await search(keyword));
-    if (found) return found;
+  const keywords = searchKeywords(place);
+  const steps = [
+    ...keywords.map((k) => ({ k, radius: MATCH_RADIUS_M })),
+    ...keywords.slice(1, 3).map((k) => ({ k, radius: WIDE_RADIUS_M })),
+  ];
+  const pool: ExternalCandidate[] = [];
+  let best: ExternalCandidate | null = null;
+  for (const { k, radius } of steps) {
+    if (Date.now() > deadline || (best && radius > MATCH_RADIUS_M)) break;
+    pool.push(...(await search(k, radius)));
+    best = pickSamePlace(place, pool);
+    if (best && placeSimilarity(place, best.name) >= SURE_SIMILARITY) return best;
   }
-  return null;
+  return best;
 }

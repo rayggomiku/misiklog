@@ -5,7 +5,6 @@ import {
   buildExternalLinks,
   findSamePlace,
   fromKakaoDoc,
-  MATCH_RADIUS_M,
   type ExternalCandidate,
   type ExternalLinks,
   type KakaoPlaceDoc,
@@ -41,7 +40,7 @@ export async function GET(request: NextRequest) {
   if (!place) return NextResponse.json({ error: "매장을 찾을 수 없어요." }, { status: 404 });
 
   // 키가 없으면(null) 그 지도는 건너뛴다. 실패해도 멈추지 않고 검색 링크로 넘어간다
-  const find = async (label: string, search: ((keyword: string) => Promise<ExternalCandidate[]>) | null) => {
+  const find = async (label: string, search: ((keyword: string, radius: number) => Promise<ExternalCandidate[]>) | null) => {
     if (!search) return { searched: false, match: null };
     try {
       return { searched: true, match: await findSamePlace(place, search) };
@@ -58,16 +57,17 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(links);
 }
 
-/** 카카오 로컬 API 키워드 검색 (좌표가 있으면 반경 안에서만, 정확도순). 키가 없으면 null */
+/** 카카오 로컬 API 키워드 검색 (좌표가 있으면 반경 안에서만, 가까운 순). 키가 없으면 null */
 function kakaoSearch(place: LinkPlace) {
   const key = process.env.KAKAO_REST_API_KEY;
   if (!key) return null;
-  return async (keyword: string): Promise<ExternalCandidate[]> => {
+  return async (keyword: string, radius: number): Promise<ExternalCandidate[]> => {
     const params = new URLSearchParams({ query: keyword });
     if (hasCoords(place)) {
       params.set("x", String(place.lng));
       params.set("y", String(place.lat));
-      params.set("radius", String(MATCH_RADIUS_M));
+      params.set("radius", String(radius));
+      params.set("sort", "distance");
     }
     const res = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?${params}`, {
       headers: { Authorization: `KakaoAK ${key}` },

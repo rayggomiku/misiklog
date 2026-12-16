@@ -64,9 +64,31 @@ export function stripCompanyMark(name: string) {
   return tidy(name.replace(/㈜|㈕|[(（]\s*[주유]\s*[)）]|(?:주식|유한|합자|합명)회사|(?:사단|재단)법인/g, " ")) || tidy(name);
 }
 
-/** 외부 지도 검색어: "{상호명} {구} {동}" — 주소가 없으면 상호명만, 상호명이 없으면 주소 */
-export function mapSearchQuery(p: SearchablePlace) {
+/** 주소에 나오는 지역 이름들 ("대구광역시 달서구 호산동" → 대구 · 달서 · 호산) */
+export function addressRegionNames(p: SearchablePlace): string[] {
+  return `${p.address ?? ""} ${p.road_address ?? ""}`
+    .split(/\s+/)
+    .map((w) => w.match(/^([가-힣]{2,}?)(?:특별자치시|특별자치도|특별시|광역시|시|군|구|읍|면|동)(?:\d+가)?$/)?.[1])
+    .filter((w): w is string => !!w);
+}
+
+/**
+ * 핵심 상호명: 회사 표시와 앞에 붙은 "○○맛집"을 뗀 이름 ("성서맛집적동국수강창역점" → "적동국수강창역점").
+ * 맛집 뒤가 지점명·지역명뿐이면 맛집까지가 진짜 이름이므로 그대로 둔다 ("냉면맛집 본점", "맛집 해운대").
+ */
+export function essentialName(p: SearchablePlace) {
   const name = stripCompanyMark(p.name ?? "");
+  const m = name.match(/^.+?맛집(\s*)(.+)$/);
+  if (!m) return name;
+  const rest = m[2].trim();
+  const onlyBranch = /^(?:본점|직영점|전문점|\S{1,3}점)$/.test(rest) || (m[1] !== "" && /^\S+점$/.test(rest));
+  const startsWithRegion = addressRegionNames(p).some((r) => rest.startsWith(r));
+  return rest.length < 3 || onlyBranch || startsWithRegion ? name : rest;
+}
+
+/** 외부 지도 검색어: "{핵심 상호명} {구} {동}" — 주소가 없으면 상호명만, 상호명이 없으면 주소 */
+export function mapSearchQuery(p: SearchablePlace) {
+  const name = essentialName(p);
   if (!name) return p.road_address?.trim() || p.address?.trim() || "";
   return [name, placeRegionKeyword(p)].filter(Boolean).join(" ");
 }

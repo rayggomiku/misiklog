@@ -6,7 +6,6 @@ import {
   buildExternalLinks,
   findSamePlace,
   fromKakaoDoc,
-  MATCH_RADIUS_M,
   type ExternalLinks,
   type MapLink,
 } from "@/lib/externalPlace";
@@ -30,8 +29,8 @@ async function findLinks(place: Place): Promise<ExternalLinks> {
 
   const maps = await loadKakaoMaps().catch(() => null);
   if (!maps) return links;
-  const kakao = await findSamePlace(place, async (keyword) =>
-    (await searchKakaoPlaces(maps, keyword, place.lat, place.lng, MATCH_RADIUS_M)).map(fromKakaoDoc),
+  const kakao = await findSamePlace(place, async (keyword, radius) =>
+    (await searchKakaoPlaces(maps, keyword, place.lat, place.lng, radius)).map(fromKakaoDoc),
   );
   if (!kakao) return links;
   const viaSdk = buildExternalLinks(place, { kakao, naver: null }, origin);
