@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * 메뉴판 사진 → 메뉴·가격 목록 (AI 반자동 추출, 유저가 검토 후 등록).
- * - 로그인 유저만, 24시간에 5회까지 (menu_extract_logs 로 기록 — AI 가 성공했을 때만 1회로 센다)
+ * - 로그인 유저만, 24시간에 5회까지 (AI 호출 전에 menu_extract_logs 로 1회 차감, 실패하면 돌려준다 — input_guards.sql)
  * - 서버 환경변수 GEMINI_API_KEY 사용 (브라우저에 절대 노출하지 않음 — NEXT_PUBLIC_ 금지)
  * - 실패해도 메뉴판 사진 업로드는 이미 끝난 뒤라 영향 없음 (화면은 '사진만 올리기'로 넘어간다)
  * 응답: { menus: { name: string; price: number | null }[] } 또는 { error: string }
@@ -60,18 +61,14 @@ export async function POST(request: Request) {
     return fail("이미지를 읽지 못했어요.", 400);
   }
 
-  // 호출 제한: 최근 24시간 내 내 호출 수 (RLS 로 본인 기록만 보인다)
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { count, error: countError } = await supabase
-    .from("menu_extract_logs")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", user.id)
-    .gte("created_at", since);
-  if (countError) {
-    console.error("[extract-menu] 호출 기록 조회 실패", countError);
+  // 호출 제한: AI 를 부르기 전에 1회를 먼저 차감한다 (동시에 여러 번 요청해도 한도를 넘지 못하게)
+  const claim = await claimExtract(supabase, user.id);
+  if (claim.error) {
+    console.error("[extract-menu] 호출 횟수 차감 실패", claim.error);
     return fail("AI 메뉴 읽기가 아직 준비 중이에요.", 503);
   }
-  if ((count ?? 0) >= DAILY_LIMIT) {
+  const logId = claim.id;
+  if (logId === null) {
     return fail(`AI 메뉴 읽기는 하루 ${DAILY_LIMIT}번까지 쓸 수 있어요. 메뉴는 직접 추가해 주세요.`, 429);
   }
   try {
@@ -99,6 +96,7 @@ export async function POST(request: Request) {
     }
     if (!res.ok) {
       console.error("[extract-menu] Gemini 응답 오류", res.status, (await res.text()).slice(0, 300));
+      await refundExtract(logId);
       return fail("메뉴를 읽지 못했어요.", 502);
     }
     const body = (await res.json()) as {
@@ -107,14 +105,41 @@ export async function POST(request: Request) {
     const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "[]";
     const menus = sanitize(parseJsonArray(text));
 
-    // 성공했을 때만 사용 횟수 1회 기록 (AI·서버 오류로 실패한 호출은 차감하지 않음)
-    const { error: logError } = await supabase.from("menu_extract_logs").insert({ user_id: user.id });
-    if (logError) console.error("[extract-menu] 호출 기록 저장 실패", logError);
-
     return NextResponse.json({ menus });
   } catch (e) {
     console.error("[extract-menu] 추출 실패", e);
+    await refundExtract(logId);
     return fail("메뉴를 읽지 못했어요.", 502);
+  }
+}
+
+/** 사용 횟수 1회 차감 → 기록 id (한도를 다 썼으면 id = null) */
+async function claimExtract(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<{ id: number | null; error: unknown }> {
+  const { data, error } = await supabase.rpc("claim_menu_extract");
+  if (error?.code !== "PGRST202") return { id: (data as number | null) ?? null, error };
+
+  // input_guards.sql 실행 전이면 예전처럼 직접 세고 기록한다 (RLS 로 본인 기록만 보인다)
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count, error: countError } = await supabase
+    .from("menu_extract_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("created_at", since);
+  if (countError || (count ?? 0) >= DAILY_LIMIT) return { id: null, error: countError };
+  const log = await supabase.from("menu_extract_logs").insert({ user_id: userId }).select("id").single<{ id: number }>();
+  return { id: log.data?.id ?? null, error: log.error };
+}
+
+/** AI·서버 오류로 실패한 호출은 차감한 1회를 돌려준다 (유저는 기록을 지울 수 없어 서버 키로) */
+async function refundExtract(logId: number) {
+  try {
+    const { error } = await createAdminClient().from("menu_extract_logs").delete().eq("id", logId);
+    if (error) console.error("[extract-menu] 횟수 돌려주기 실패", error);
+  } catch (e) {
+    console.error("[extract-menu] 횟수 돌려주기 실패", e);
   }
 }
 

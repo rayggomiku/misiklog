@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`)
 
 > **외래키 인덱스 규칙**: users 를 참조하는 칸을 새로 만들면 그 칸 인덱스도 함께 만든다 (탈퇴 시 cascade·set null 이 테이블 전체를 훑지 않도록). 작성자·처리자처럼 null 이 많은 칸은 `where … is not null` 부분 인덱스. 점검 쿼리는 `withdraw_perf.sql` 맨 아래.
 
@@ -137,6 +137,25 @@
 같은 매장 안에서 **공백 제거 + 소문자 기준 같은 이름은 한 번만** (unique index `place_menus_place_name_key`, 중복 시 에러 23505).
 메뉴의 '추천 N' 은 그 매장 reviews.recommended_menu 를 같은 기준(공백 제거·소문자)으로 세어 화면에서 계산한다.
 
+### place_menu_logs — 메뉴 수정·삭제 기록 (`input_guards.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| menu_id | uuid | not null, 대상 메뉴 id (외래키 없음 — 지워져도 기록은 남음) |
+| user_id | uuid | 고치거나 지운 사람, `users.id` 참조, 유저 삭제 시 null |
+| action | text | not null, `'update'` / `'delete'` |
+| prev_name / new_name | text | 변경 전·후 이름 (삭제면 new_* 는 모두 null) |
+| prev_price / new_price | integer | 변경 전·후 가격 |
+| prev_note / new_note | text | 변경 전·후 메모 |
+| menu_created_by | uuid | 처음 등록한 사람 (복구용), `users.id` 참조, 유저 삭제 시 null |
+| menu_created_at | timestamptz | 메뉴를 처음 등록한 시각 (복구용) |
+| created_at | timestamptz | not null, 기본 now() |
+
+**운영자만 조회**, 쓰기는 트리거(`place_menus_log_change`)만. 로그인 유저의 변경만 남는다. 대량 삭제 복구 쿼리는 `input_guards.sql` 맨 아래.
+
+> **DB 입력 검사** (`input_guards.sql`, 로그인 유저가 새로 넣거나 바꾼 값만): 닉네임 형식·금지어 **SM005** (`lib/nicknameFilter.ts` 와 단어 목록을 함께 관리) / 사진 주소(avatar_url · photo_url · photo_urls · hall_of_fame_photo_url · image_url)는 우리 `review-photos` 공개 URL 만 **SM006** (가입 때 avatar_url 은 카카오·구글 주소도 허용) / 리뷰 place_id 변경 불가 **SM007** / places 이름 1~60자 · 주소 200자 · 표준 분류 · 위도 33~39 · 경도 124~132 **22023**.
+
 ### place_menu_photos — 메뉴판 사진 제보
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -158,7 +177,7 @@
 | user_id | uuid | not null, 기본 `auth.uid()`, `users.id` 참조 (cascade) |
 | created_at | timestamptz | not null, 기본 now() |
 
-`/api/extract-menu` 가 AI 추출에 성공할 때마다 한 줄 기록하고, 최근 24시간에 5줄 이상이면 거절한다. 본인 기록만 조회·추가, 수정·삭제 불가.
+`/api/extract-menu` 가 AI 호출 **전에** RPC `claim_menu_extract()` → bigint (`input_guards.sql`, `authenticated` 만) 로 한 줄 기록한다. 최근 24시간에 5줄 이상이면 null(거절). AI 가 실패하면 서버(secret key)가 그 줄을 지워 돌려준다. 본인 기록만 조회·추가, 수정·삭제 불가.
 AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite, `GEMINI_MODEL` 로 변경 가능) 사용 — **NEXT_PUBLIC_ 금지**. 키가 없거나 실패해도 메뉴판 사진 업로드는 그대로 완료.
 
 ### reports — 리뷰·가게 신고
@@ -314,6 +333,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
 | review_likes | 누구나 | 본인 + 내 리뷰가 아닌 것만 | 불가 | 본인 |
 | place_menus | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 로그인 유저 누구나 | 로그인 유저 누구나 |
+| place_menu_logs | 운영자만 | (트리거만) | 불가 | 불가 |
 | place_menu_photos | 누구나 | 로그인 유저 (`user_id` = 본인) | 불가 | 본인이 올린 것 |
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
 | nickname_reset_logs | 운영자만 | (RPC 만) | (RPC 만) | 불가 |
