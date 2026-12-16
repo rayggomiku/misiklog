@@ -80,3 +80,22 @@ export function naverMapUrl(p: MapLinkPlace) {
   const query = mapLinkQuery(p);
   return query ? `https://map.naver.com/p/search/${encodeURIComponent(query)}` : "https://map.naver.com";
 }
+
+/** 카카오맵 앱: 매장 좌표에 핀 (공식 스킴에 이름 칸이 없어 좌표만). 좌표가 없으면 텍스트 검색, 검색어도 없으면 null */
+export function kakaoMapAppUrl(p: MapLinkPlace) {
+  const coords = mapLinkCoords(p);
+  if (coords) return `kakaomap://look?p=${coords.lat},${coords.lng}`;
+  const query = mapLinkQuery(p);
+  return query ? `kakaomap://search?q=${encodeURIComponent(query)}` : null;
+}
+
+/** 네이버 지도 앱: 매장 좌표에 상호명 핀. appname(필수)은 호출한 웹 주소. 좌표가 없으면 텍스트 검색, 검색어도 없으면 null */
+export function naverMapAppUrl(p: MapLinkPlace, appname: string) {
+  const app = `appname=${encodeURIComponent(appname)}`;
+  const coords = mapLinkCoords(p);
+  if (coords) {
+    return `nmap://place?lat=${coords.lat}&lng=${coords.lng}&name=${encodeURIComponent(mapLinkLabel(p))}&${app}`;
+  }
+  const query = mapLinkQuery(p);
+  return query ? `nmap://search?query=${encodeURIComponent(query)}&${app}` : null;
+}

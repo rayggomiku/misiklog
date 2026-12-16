@@ -1,0 +1,70 @@
+/**
+ * 외부 지도 앱 우선 열기: 앱 스킴을 먼저 부르고, 화면이 앱으로 넘어가지 않으면 웹 지도로 이동한다.
+ * - Android: intent:// 주소 — 앱이 없으면 브라우저가 S.browser_fallback_url(웹 지도)로 보낸다
+ * - iOS: 앱 스킴(nmap:// · kakaomap://) 호출
+ * - 둘 다 브라우저가 처리하지 못하는 경우(인앱 브라우저 등)를 위해 제한 시간 뒤 웹 지도로 이동
+ */
+
+export type MapAppLink = {
+  /** 앱 스킴 주소 (예: nmap://place?…) */
+  appUrl: string;
+  /** Android 앱 패키지 이름 */
+  androidPackage: string;
+  /** 앱이 없거나 열리지 않을 때의 웹 지도 주소 */
+  webUrl: string;
+};
+
+/** 앱으로 넘어가기를 기다리는 시간 (iOS 의 "앱에서 열겠습니까?" 확인창을 누를 여유 포함) */
+const APP_OPEN_TIMEOUT_MS = 2000;
+/** 타이머가 이보다 늦게 울리면 앱에 가 있는 동안 멈췄던 것으로 보고 웹을 열지 않는다 */
+const TIMER_DRIFT_MS = 1000;
+
+function mobilePlatform(): "ios" | "android" | null {
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return "android";
+  // iPadOS 는 Macintosh 로 표시되므로 터치 여부로 구분
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
+  return null;
+}
+
+export function androidIntentUrl({ appUrl, androidPackage, webUrl }: MapAppLink) {
+  const [scheme, rest] = appUrl.split("://");
+  return (
+    `intent://${rest}#Intent;scheme=${scheme};action=android.intent.action.VIEW;` +
+    `category=android.intent.category.BROWSABLE;package=${androidPackage};` +
+    `S.browser_fallback_url=${encodeURIComponent(webUrl)};end`
+  );
+}
+
+let cancelPending: (() => void) | null = null;
+
+/** 모바일이면 앱 열기를 시도하고 true. PC 면 아무것도 하지 않고 false (원래 링크가 웹 지도를 연다) */
+export function openMapApp(link: MapAppLink): boolean {
+  const platform = mobilePlatform();
+  if (!platform) return false;
+
+  cancelPending?.(); // 연달아 누르면 이전 시도의 웹 이동은 취소
+
+  const startedAt = Date.now();
+  const onVisibility = () => {
+    if (document.hidden) cancel();
+  };
+  const timer = window.setTimeout(() => {
+    cancel();
+    if (document.hidden || Date.now() - startedAt > APP_OPEN_TIMEOUT_MS + TIMER_DRIFT_MS) return;
+    // 시간이 지난 뒤의 새 창은 팝업으로 차단되므로 현재 창에서 이동한다
+    window.location.href = link.webUrl;
+  }, APP_OPEN_TIMEOUT_MS);
+  const cancel = () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", cancel);
+    cancelPending = null;
+  };
+  cancelPending = cancel;
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", cancel);
+
+  window.location.href = platform === "android" ? androidIntentUrl(link) : link.appUrl;
+  return true;
+}

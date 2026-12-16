@@ -6,7 +6,8 @@ import { Bookmark, ChevronRight, Clock, Map as MapIcon, MapPin, PenLine, TrainFr
 import { useNearestStation } from "@/lib/nearestStation";
 import BusinessHours, { usePlaceHours } from "@/components/place/BusinessHours";
 import { createClient } from "@/lib/supabase/client";
-import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import type { Place } from "@/lib/places";
+import MapAppButtons from "@/components/place/MapAppButtons";
 import PlaceReviews from "@/components/PlaceReviews";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
@@ -41,7 +42,7 @@ type Props = {
 };
 
 /**
- * 지도 핀을 눌렀을 때의 요약 바텀시트. place 가 바뀌면 key 로 다시 마운트해 상태를 초기화한다.
+ * 지도 위 요약 바텀시트 (/map?placeId=… · 장소 등록 직후. 핀·검색 선택은 바로 상세 페이지로 간다). place 가 바뀌면 key 로 다시 마운트해 상태를 초기화한다.
  * 매장명 · [가게 상세 보기] 를 누르면 전체 상세 페이지(/places/[id])로 이동.
  * 별점: place_stats 뷰 기준 (유저당 최신 리뷰 1개) — 3명 이상 공식 별점 / 1~2명 참고 별점 / 없으면 '평가 중'
  * 리뷰 수정(/write?edit=…)에서 돌아오면 effect 가 다시 돌아 별점·리뷰 수·목록이 새로 불러와진다.
@@ -352,24 +353,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             >
               가게 상세 보기 <ChevronRight size={16} className="text-gray-400" />
             </Link>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <a
-                href={kakaoMapUrl(place)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
-              >
-                카카오맵
-              </a>
-              <a
-                href={naverMapUrl(place)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 items-center justify-center rounded-xl bg-[#03C75A] text-sm font-semibold text-white active:brightness-95"
-              >
-                네이버 지도
-              </a>
-            </div>
+            <MapAppButtons place={place} />
 
             {/* 리뷰 목록 (상세 페이지와 공용) — 얇은 구분선 아래 */}
             <div ref={reviewsRef} className="mt-6 border-t border-gray-100 pt-5">
