@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Ban, ChevronRight, ShieldAlert, Star, Trash2, Undo2, UserX } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchMyAccount, isMissingRpc } from "@/lib/myAccount";
 import { categoryLabel } from "@/lib/categories";
 import {
   NO_SANCTIONS,
@@ -25,12 +26,19 @@ const SANCTION_TYPES: SanctionType[] = ["review", "nickname"];
 async function fetchAuthorSanctions(userIds: string[]): Promise<Map<string, UserSanctions>> {
   const map = new Map<string, UserSanctions>();
   if (!userIds.length) return map;
-  const { data, error } = await createClient().from("users").select(`id, ${SANCTION_COLUMNS}`).in("id", userIds);
+  const supabase = createClient();
+  let { data, error }: { data: unknown; error: { code?: string } | null } = await supabase.rpc("get_user_sanctions", {
+    p_user_ids: userIds,
+  });
+  // users_privacy.sql 실행 전이면 예전처럼 users 에서 직접 읽는다
+  if (isMissingRpc(error)) {
+    ({ data, error } = await supabase.from("users").select(`id, ${SANCTION_COLUMNS}`).in("id", userIds));
+  }
   if (error) {
     if (error.code !== "42703") console.error("[admin/reports] 이용 제한 조회 실패", error);
     return map;
   }
-  for (const row of (data ?? []) as unknown as (SanctionRow & { id: string })[]) map.set(row.id, activeSanctions(row));
+  for (const row of (data ?? []) as (SanctionRow & { id: string })[]) map.set(row.id, activeSanctions(row));
   return map;
 }
 
@@ -199,14 +207,14 @@ export default function AdminReportsPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (cancelled) return;
       if (!session) return setAccess("login");
-      const { data, error } = await supabase.from("users").select("role").eq("id", session.user.id).maybeSingle();
+      const { data, error } = await fetchMyAccount(supabase, session.user.id);
       if (cancelled) return;
       if (error) {
         // role 칸이 아직 없으면 (supervisor_reports.sql 미실행) 42703
         console.error("[admin/reports] 권한 확인 실패", error);
         return setAccess(error.code === "42703" ? "setup" : "denied");
       }
-      if ((data as { role?: string } | null)?.role !== "supervisor") return setAccess("denied");
+      if (data?.role !== "supervisor") return setAccess("denied");
       setAccess("ok");
       await load();
     })();

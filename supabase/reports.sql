@@ -35,5 +35,8 @@ create policy "본인 이름으로만 신고 가능" on public.reports for inser
 -- 수정·삭제 정책 없음 (한 번 접수한 신고는 바꾸거나 지울 수 없음)
 
 revoke all on public.reports from anon;
-grant select, insert on public.reports to authenticated;
+-- 접수할 때 쓸 수 있는 칸만 (처리 상태·처리자는 적어 보낼 수 없음 — users_privacy.sql 과 같은 규칙)
+revoke insert on public.reports from authenticated;
+grant select on public.reports to authenticated;
+grant insert (reporter_id, target_type, target_id, reason, detail) on public.reports to authenticated;
 grant all on public.reports to service_role;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Search, Send, ShieldAlert, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchMyAccount } from "@/lib/myAccount";
 import {
   NOTIFICATION_BODY_MAX,
   NOTIFICATION_LINK_MAX,
@@ -46,9 +47,9 @@ export default function AdminNotificationsPage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (cancelled) return;
       if (!session) return setAccess("login");
-      const { data } = await supabase.from("users").select("role").eq("id", session.user.id).maybeSingle();
+      const { data } = await fetchMyAccount(supabase, session.user.id);
       if (cancelled) return;
-      setAccess((data as { role?: string } | null)?.role === "supervisor" ? "ok" : "denied");
+      setAccess(data?.role === "supervisor" ? "ok" : "denied");
     })();
     return () => {
       cancelled = true;

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchMyAccount } from "@/lib/myAccount";
 
 /**
  * 이용 제한(제재) — 리뷰 작성 제한 · 닉네임 변경 제한 (supabase/user_sanctions.sql).
@@ -57,9 +58,9 @@ export function activeSanctions(row: Partial<SanctionRow> | null | undefined, no
 const isMissing = (error: { code?: string } | null) =>
   error?.code === "42703" || error?.code === "42P01" || error?.code === "PGRST205" || error?.code === "PGRST204";
 
-/** 한 유저의 지금 유효한 제한 + (본인·운영자만 볼 수 있는) 사유 */
+/** 로그인한 본인(userId)의 지금 유효한 제한 + 사유 */
 export async function fetchUserSanctions(supabase: SupabaseClient, userId: string): Promise<UserSanctions> {
-  const { data, error } = await supabase.from("users").select(SANCTION_COLUMNS).eq("id", userId).maybeSingle<SanctionRow>();
+  const { data, error } = await fetchMyAccount(supabase, userId);
   if (error) {
     if (!isMissing(error)) console.error("[sanctions] 제한 상태 조회 실패", error);
     return NO_SANCTIONS;

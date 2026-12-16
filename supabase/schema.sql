@@ -124,6 +124,7 @@ create policy "본인 북마크만 삭제 가능" on public.bookmarks for delete
 -- 7. 테이블 사용 권한 (GRANT)
 -- 최근 Supabase는 SQL로 만든 테이블에 API 권한을 자동으로 주지 않으므로 직접 부여한다.
 -- 실제 접근 제한은 위 RLS 정책이 담당한다.
+-- ⚠️ 아래 users 조회 권한은 마지막에 users_privacy.sql 이 '공개 칸만'으로 줄인다. 이 부분을 다시 실행했다면 users_privacy.sql 도 다시 실행할 것
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.users, public.places, public.reviews, public.place_stats to anon;
 grant select, insert, update, delete on public.users, public.places, public.reviews, public.bookmarks to authenticated, service_role;

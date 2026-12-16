@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { fetchMyAccount } from "@/lib/myAccount";
 import { distanceMeters } from "@/lib/places";
 import { loadKakaoMaps } from "@/lib/kakao";
 
@@ -206,7 +207,6 @@ function writeLocalTown(town: MyTown) {
   window.dispatchEvent(new CustomEvent(TOWN_CHANGE_EVENT, { detail: town }));
 }
 
-const TOWN_COLUMNS = "town_sido, town_sigungu, town_dong, town_lat, town_lng, town_step";
 type TownRow = {
   town_sido: string | null;
   town_sigungu: string | null;
@@ -252,7 +252,7 @@ export async function syncMyTown(): Promise<MyTown | null> {
     const userId = await currentUserId();
     if (!userId) return local;
     const supabase = createClient();
-    const { data, error } = await supabase.from("users").select(TOWN_COLUMNS).eq("id", userId).maybeSingle<TownRow>();
+    const { data, error } = await fetchMyAccount(supabase, userId);
     if (error || !data) return local;
     const remote = data.town_dong
       ? {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Database, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchMyAccount } from "@/lib/myAccount";
 import WelcomeModal from "@/components/WelcomeModal";
 import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
 
@@ -50,8 +51,8 @@ export default function SettingsPage() {
       setUserId(id);
       if (!id) return;
       // role 칸이 없는 DB(supervisor_reports.sql 미실행)면 에러 → 메뉴만 숨김
-      const { data: me } = await supabase.from("users").select("role").eq("id", id).maybeSingle();
-      setIsSupervisor((me as { role?: string } | null)?.role === "supervisor");
+      const { data: me } = await fetchMyAccount(supabase, id);
+      setIsSupervisor(me?.role === "supervisor");
     });
   }, []);
 

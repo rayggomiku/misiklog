@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Ban, Bell, ChevronRight, Megaphone, Send, Siren } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { fetchMyAccount } from "@/lib/myAccount";
 import {
   NOTIFICATION_COLUMNS,
   formatReceivedAt,
@@ -45,11 +46,11 @@ export default function NotificationsPage() {
           .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(LIST_LIMIT),
-        supabase.from("users").select("role").eq("id", userId).maybeSingle(),
+        fetchMyAccount(supabase, userId),
       ]);
       if (cancelled) return;
       // role 칸이 없는 DB 면 에러 → 발송 버튼만 숨김
-      setIsSupervisor((meRes.data as { role?: string } | null)?.role === "supervisor");
+      setIsSupervisor(meRes.data?.role === "supervisor");
       if (listRes.error) {
         if (isNotificationsMissing(listRes.error)) return setState("setup");
         console.error("[notifications] 알림 조회 실패", listRes.error);
