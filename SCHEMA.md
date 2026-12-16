@@ -348,6 +348,10 @@ NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 # 서버 전용 (AI 메뉴판 읽기, 없으면 이 기능만 꺼짐)
 GEMINI_API_KEY=
+# 서버 전용 (외부 지도 버튼 → 매장 상세 찾기, 선택. 없으면 카카오는 지도 JS 키로, 네이버는 카카오에서 찾은 상호명 + 주소로)
+KAKAO_REST_API_KEY=
+NAVER_API_HUB_CLIENT_ID=
+NAVER_API_HUB_CLIENT_SECRET=
 ```
 
 ## 연결 유틸

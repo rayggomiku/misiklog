@@ -41,61 +41,61 @@ export function formatDistance(m: number) {
   return `${Math.round(m / 1000)}km`;
 }
 
-/** 외부 지도 링크에 필요한 칸 (좌표가 비어 있어도 안전하게 처리) */
-type MapLinkPlace = Pick<Place, "name" | "road_address" | "address"> & {
-  lat: number | null;
-  lng: number | null;
-};
+/** 외부 지도 · 영업시간 검색어에 필요한 칸 */
+type SearchablePlace = Pick<Place, "name" | "road_address" | "address">;
 
-/** 좌표가 있으면 { lat, lng }, 없거나 잘못됐으면(0,0 포함) null */
-function mapLinkCoords({ lat, lng }: MapLinkPlace) {
-  return Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? { lat, lng } : null;
+/**
+ * 주소에서 동네 키워드 뽑기: 구(없으면 시·군) + 동·읍·면 (예: "서울 성동구 성수동2가 273" → "성동구 성수동2가").
+ * 구·시·군은 도로명 주소를 먼저, 동은 지번 주소를 먼저 본다 (도로명 주소에는 보통 동이 없다). 그래도 없으면 주소 앞 두 단어.
+ */
+export function placeRegionKeyword(place: Pick<Place, "address" | "road_address">) {
+  const tokens = (s: string | null) => (s ?? "").trim().split(/\s+/).filter(Boolean);
+  const district = (t: string[]) => t.find((w) => /(구|군)$/.test(w)) ?? t.find((w) => /시$/.test(w) && !/(특별|광역|특별자치)시$/.test(w));
+  const town = (t: string[]) => t.find((w) => /(동|동\d+가|가|읍|면)$/.test(w) && !/^\d/.test(w));
+  const jibun = tokens(place.address);
+  const road = tokens(place.road_address);
+  const keyword = [district(road) ?? district(jibun), town(jibun) ?? town(road)].filter(Boolean).join(" ");
+  return keyword || (road.length ? road : jibun).slice(0, 2).join(" ");
 }
 
-const mapLinkAddress = (p: MapLinkPlace) => p.road_address?.trim() || p.address?.trim() || "";
-
-/** 핀에 붙일 이름: 상호명 → 주소 → "선택한 위치" */
-const mapLinkLabel = (p: MapLinkPlace) => p.name?.trim() || mapLinkAddress(p) || "선택한 위치";
-
-/** 좌표가 없을 때의 검색어: 도로명주소 → 지번주소 → 상호명 */
-const mapLinkQuery = (p: MapLinkPlace) => mapLinkAddress(p) || p.name?.trim() || "";
-
-/** 카카오 링크는 쉼표를 구분자로, 빗금을 경로로 읽어 (인코딩해도) 깨지므로 공백으로 바꾼다 */
-const kakaoLinkText = (text: string) => encodeURIComponent(text.replace(/[,/\\\s]+/g, " ").trim());
-
-/** 카카오맵: 매장 좌표에 상호명 핀을 찍어 연다 (길찾기는 그 화면에서 바로 가능). 좌표가 없으면 텍스트 검색 */
-export function kakaoMapUrl(p: MapLinkPlace) {
-  const coords = mapLinkCoords(p);
-  if (coords) return `https://map.kakao.com/link/map/${kakaoLinkText(mapLinkLabel(p))},${coords.lat},${coords.lng}`;
-  const query = kakaoLinkText(mapLinkQuery(p));
-  return query ? `https://map.kakao.com/link/search/${query}` : "https://map.kakao.com";
+/** 상호명에서 회사 표시(㈜ · (주) · 주식회사 · 유한회사 등)를 떼고 띄어쓰기 정리. 남는 게 없으면 원래 이름 */
+export function stripCompanyMark(name: string) {
+  const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
+  return tidy(name.replace(/㈜|㈕|[(（]\s*[주유]\s*[)）]|(?:주식|유한|합자|합명)회사|(?:사단|재단)법인/g, " ")) || tidy(name);
 }
 
-/** 네이버 지도: 매장 좌표에 상호명 핀을 찍어 연다 (PC · 모바일 화면은 네이버가 나눠 준다). 좌표가 없으면 텍스트 검색 */
-export function naverMapUrl(p: MapLinkPlace) {
-  const coords = mapLinkCoords(p);
-  if (coords) {
-    return `https://map.naver.com/?lat=${coords.lat}&lng=${coords.lng}&title=${encodeURIComponent(mapLinkLabel(p))}`;
-  }
-  const query = mapLinkQuery(p);
+/** 외부 지도 검색어: "{상호명} {구} {동}" — 주소가 없으면 상호명만, 상호명이 없으면 주소 */
+export function mapSearchQuery(p: SearchablePlace) {
+  const name = stripCompanyMark(p.name ?? "");
+  if (!name) return p.road_address?.trim() || p.address?.trim() || "";
+  return [name, placeRegionKeyword(p)].filter(Boolean).join(" ");
+}
+
+/** 카카오맵 웹: 등록된 매장 검색. 빗금은 (인코딩해도) 경로로 읽혀 링크가 깨지므로 쉼표와 함께 공백으로 바꾼다 */
+export function kakaoMapUrl(p: SearchablePlace) {
+  const query = mapSearchQuery(p).replace(/[,/\\\s]+/g, " ").trim();
+  return query ? `https://map.kakao.com/link/search/${encodeURIComponent(query)}` : "https://map.kakao.com";
+}
+
+/** 네이버 지도 웹: 등록된 매장 검색. detailQuery(정식 상호명 + 도로명 주소)가 있으면 그것으로 — 결과가 한 곳이면 상세가 바로 열린다 */
+export function naverMapUrl(p: SearchablePlace, detailQuery?: string | null) {
+  const query = detailQuery || mapSearchQuery(p);
   return query ? `https://map.naver.com/p/search/${encodeURIComponent(query)}` : "https://map.naver.com";
 }
 
-/** 카카오맵 앱: 매장 좌표에 핀 (공식 스킴에 이름 칸이 없어 좌표만). 좌표가 없으면 텍스트 검색, 검색어도 없으면 null */
-export function kakaoMapAppUrl(p: MapLinkPlace) {
-  const coords = mapLinkCoords(p);
-  if (coords) return `kakaomap://look?p=${coords.lat},${coords.lng}`;
-  const query = mapLinkQuery(p);
-  return query ? `kakaomap://search?q=${encodeURIComponent(query)}` : null;
+/** 좌표가 실제 위치로 쓸 수 있는 값인지 (비었거나 0,0 이면 false) */
+export const hasCoords = (p: { lat?: number | null; lng?: number | null }): p is { lat: number; lng: number } =>
+  Number.isFinite(p.lat) && Number.isFinite(p.lng) && !(p.lat === 0 && p.lng === 0);
+
+/** 카카오맵 앱: 등록된 매장 검색 (좌표가 있으면 그 위치 주변에서). 검색어가 없으면 null */
+export function kakaoMapAppUrl(p: SearchablePlace & { lat?: number | null; lng?: number | null }) {
+  const query = mapSearchQuery(p);
+  if (!query) return null;
+  return `kakaomap://search?q=${encodeURIComponent(query)}${hasCoords(p) ? `&p=${p.lat},${p.lng}` : ""}`;
 }
 
-/** 네이버 지도 앱: 매장 좌표에 상호명 핀. appname(필수)은 호출한 웹 주소. 좌표가 없으면 텍스트 검색, 검색어도 없으면 null */
-export function naverMapAppUrl(p: MapLinkPlace, appname: string) {
-  const app = `appname=${encodeURIComponent(appname)}`;
-  const coords = mapLinkCoords(p);
-  if (coords) {
-    return `nmap://place?lat=${coords.lat}&lng=${coords.lng}&name=${encodeURIComponent(mapLinkLabel(p))}&${app}`;
-  }
-  const query = mapLinkQuery(p);
-  return query ? `nmap://search?query=${encodeURIComponent(query)}&${app}` : null;
+/** 네이버 지도 앱: 등록된 매장 검색. appname(필수)은 호출한 웹 주소. 검색어가 없으면 null */
+export function naverMapAppUrl(p: SearchablePlace, appname: string, detailQuery?: string | null) {
+  const query = detailQuery || mapSearchQuery(p);
+  return query ? `nmap://search?query=${encodeURIComponent(query)}&appname=${encodeURIComponent(appname)}` : null;
 }

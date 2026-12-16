@@ -6,7 +6,7 @@
  */
 
 export type MapAppLink = {
-  /** 앱 스킴 주소 (예: nmap://place?…) */
+  /** 앱 스킴 주소 (예: nmap://search?…) */
   appUrl: string;
   /** Android 앱 패키지 이름 */
   androidPackage: string;

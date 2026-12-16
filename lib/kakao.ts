@@ -1,3 +1,5 @@
+import type { KakaoPlaceDoc } from "@/lib/externalPlace";
+
 /**
  * 카카오맵 JavaScript SDK 로더 + 이 앱에서 쓰는 최소한의 타입.
  * 키: .env.local 의 NEXT_PUBLIC_KAKAO_MAP_KEY (카카오 개발자 콘솔 > JavaScript 키)
@@ -66,6 +68,12 @@ export interface KakaoMaps {
         code: string,
         /** x = 경도(lng), y = 위도(lat) 문자열 */
         callback: (data: { place_name: string; distance: string; x: string; y: string }[], status: string) => void,
+        options: { location: KakaoLatLng; radius?: number; sort?: string },
+      ): void;
+      /** 이름으로 장소 검색 (외부 지도 버튼의 카카오 매장 id 찾기) */
+      keywordSearch(
+        keyword: string,
+        callback: (data: KakaoPlaceDoc[], status: string) => void,
         options: { location: KakaoLatLng; radius?: number; sort?: string },
       ): void;
     };
@@ -199,6 +207,35 @@ export function addressToCoord(
       });
     } catch {
       finish(null);
+    }
+  });
+}
+
+/** 이름으로 좌표 주변 장소 검색. 실패·시간 초과·결과 없음이면 빈 배열 (절대 reject 하지 않음) */
+export function searchKakaoPlaces(
+  maps: KakaoMaps | null | undefined,
+  keyword: string,
+  lat: number,
+  lng: number,
+  radius: number,
+  timeoutMs = 3000,
+): Promise<KakaoPlaceDoc[]> {
+  const services = maps?.services;
+  const q = keyword.trim();
+  if (!maps || !services?.Places || !q || !Number.isFinite(lat) || !Number.isFinite(lng)) return Promise.resolve([]);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve([]), timeoutMs);
+    const finish = (v: KakaoPlaceDoc[]) => {
+      clearTimeout(timer);
+      resolve(v);
+    };
+    try {
+      new services.Places().keywordSearch(q, (data, status) => finish(status === services.Status.OK ? data : []), {
+        location: new maps.LatLng(lat, lng),
+        radius,
+      });
+    } catch {
+      finish([]);
     }
   });
 }
