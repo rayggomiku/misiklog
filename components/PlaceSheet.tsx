@@ -359,7 +359,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
                 rel="noopener noreferrer"
                 className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
               >
-                카카오맵 길찾기
+                카카오맵
               </a>
               <a
                 href={naverMapUrl(place)}

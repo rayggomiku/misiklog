@@ -41,28 +41,42 @@ export function formatDistance(m: number) {
   return `${Math.round(m / 1000)}km`;
 }
 
-/** 카카오맵: 해당 좌표로 길찾기 */
-export const kakaoMapUrl = (p: Place) =>
-  `https://map.kakao.com/link/to/${encodeURIComponent(p.name)},${p.lat},${p.lng}`;
+/** 외부 지도 링크에 필요한 칸 (좌표가 비어 있어도 안전하게 처리) */
+type MapLinkPlace = Pick<Place, "name" | "road_address" | "address"> & {
+  lat: number | null;
+  lng: number | null;
+};
 
-/** 네이버 지도 검색어: 도로명주소 → 지번주소 → 상호명 순 (모두 없으면 null) */
-export function naverMapQuery(p: Pick<Place, "name" | "road_address" | "address">) {
-  return p.road_address?.trim() || p.address?.trim() || p.name?.trim() || null;
+/** 좌표가 있으면 { lat, lng }, 없거나 잘못됐으면(0,0 포함) null */
+function mapLinkCoords({ lat, lng }: MapLinkPlace) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? { lat, lng } : null;
 }
 
-/** 네이버 지도: 주소 기준 검색 (지도 중심은 매장 좌표). 검색어가 없으면 좌표 위치만 연다 */
-export function naverMapUrl(p: Place) {
-  // 네이버 지도 URL 의 c 파라미터는 Web 메르카토르(EPSG:3857) 좌표
-  const center =
-    Number.isFinite(p.lat) && Number.isFinite(p.lng)
-      ? (() => {
-          const x = (p.lng * 20037508.34) / 180;
-          const y = ((Math.log(Math.tan(((90 + p.lat) * Math.PI) / 360)) / (Math.PI / 180)) * 20037508.34) / 180;
-          return `?c=${x.toFixed(2)},${y.toFixed(2)},17,0,0,0,dh`;
-        })()
-      : "";
-  const query = naverMapQuery(p);
-  return query
-    ? `https://map.naver.com/p/search/${encodeURIComponent(query)}${center}`
-    : `https://map.naver.com/p${center}`;
+const mapLinkAddress = (p: MapLinkPlace) => p.road_address?.trim() || p.address?.trim() || "";
+
+/** 핀에 붙일 이름: 상호명 → 주소 → "선택한 위치" */
+const mapLinkLabel = (p: MapLinkPlace) => p.name?.trim() || mapLinkAddress(p) || "선택한 위치";
+
+/** 좌표가 없을 때의 검색어: 도로명주소 → 지번주소 → 상호명 */
+const mapLinkQuery = (p: MapLinkPlace) => mapLinkAddress(p) || p.name?.trim() || "";
+
+/** 카카오 링크는 쉼표를 구분자로, 빗금을 경로로 읽어 (인코딩해도) 깨지므로 공백으로 바꾼다 */
+const kakaoLinkText = (text: string) => encodeURIComponent(text.replace(/[,/\\\s]+/g, " ").trim());
+
+/** 카카오맵: 매장 좌표에 상호명 핀을 찍어 연다 (길찾기는 그 화면에서 바로 가능). 좌표가 없으면 텍스트 검색 */
+export function kakaoMapUrl(p: MapLinkPlace) {
+  const coords = mapLinkCoords(p);
+  if (coords) return `https://map.kakao.com/link/map/${kakaoLinkText(mapLinkLabel(p))},${coords.lat},${coords.lng}`;
+  const query = kakaoLinkText(mapLinkQuery(p));
+  return query ? `https://map.kakao.com/link/search/${query}` : "https://map.kakao.com";
+}
+
+/** 네이버 지도: 매장 좌표에 상호명 핀을 찍어 연다 (PC · 모바일 화면은 네이버가 나눠 준다). 좌표가 없으면 텍스트 검색 */
+export function naverMapUrl(p: MapLinkPlace) {
+  const coords = mapLinkCoords(p);
+  if (coords) {
+    return `https://map.naver.com/?lat=${coords.lat}&lng=${coords.lng}&title=${encodeURIComponent(mapLinkLabel(p))}`;
+  }
+  const query = mapLinkQuery(p);
+  return query ? `https://map.naver.com/p/search/${encodeURIComponent(query)}` : "https://map.naver.com";
 }
