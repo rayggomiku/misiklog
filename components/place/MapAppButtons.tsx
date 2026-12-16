@@ -10,12 +10,29 @@ import {
   type MapLink,
 } from "@/lib/externalPlace";
 import { loadKakaoMaps, searchKakaoPlaces } from "@/lib/kakao";
-import { openMapApp } from "@/lib/openMapApp";
+import { openMapApp, openMapWhenReady } from "@/lib/openMapApp";
 
 /** 한 번 찾은 링크는 다시 찾지 않는다 (새로고침 전까지) */
 const cache = new Map<string, ExternalLinks>();
 const keyOf = (p: Place) => [p.id, p.name, p.road_address, p.address].join("|");
 const NO_MATCH = { kakao: null, naver: null };
+/** 찾는 중인 매장 (화면 준비와 버튼 누름이 같은 조회를 함께 쓴다) */
+const pending = new Map<string, Promise<ExternalLinks>>();
+
+function lookupLinks(place: Place): Promise<ExternalLinks> {
+  const key = keyOf(place);
+  const running = pending.get(key);
+  if (running) return running;
+  const task = findLinks(place)
+    .then((links) => {
+      // 카카오 매장을 못 찾은 결과는 일시적인 실패(지도 SDK·네트워크)일 수 있어 기억하지 않고 다음에 다시 찾는다
+      if (links.matched.kakao || links.kakaoSearched) cache.set(key, links);
+      return links;
+    })
+    .finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
+}
 
 /** 두 지도에 등록된 같은 가게 찾기: 서버 API → 카카오를 못 찾았으면(서버 키 없음 등) 지도 SDK 검색으로 한 번 더 */
 async function findLinks(place: Place): Promise<ExternalLinks> {
@@ -42,7 +59,7 @@ async function findLinks(place: Place): Promise<ExternalLinks> {
 
 /**
  * [카카오맵] [네이버 지도] 링크 2개: 각 지도의 매장 상세로 — 휴대폰은 앱 먼저(안 열리면 웹), PC 는 웹 새 탭.
- * 누른 뒤에 찾으면 앱 열기·새 탭이 막힐 수 있어 화면에 보일 때 미리 찾아 둔다 (그 전에 누르거나 끝까지 못 찾으면 상호명 + 동네 검색).
+ * 화면에 보일 때 미리 찾아 두고, 찾기 전에 누르면 잠깐 기다렸다 연다. 끝까지 못 찾으면 상호명 + 동네 검색.
  * 배치는 쓰는 곳의 grid 가 정한다.
  */
 export function MapAppLinks({ place, className }: { place: Place; className: string }) {
@@ -52,10 +69,11 @@ export function MapAppLinks({ place, className }: { place: Place; className: str
   useEffect(() => {
     if (cache.has(key)) return;
     let cancelled = false;
-    findLinks(place).then((links) => {
-      cache.set(key, links);
-      if (!cancelled) setFound({ key, links });
-    });
+    lookupLinks(place)
+      .then((links) => {
+        if (!cancelled) setFound({ key, links });
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -64,10 +82,19 @@ export function MapAppLinks({ place, className }: { place: Place; className: str
   }, [key]);
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const links =
-    (found?.key === key ? found.links : cache.get(key)) ?? buildExternalLinks(place, NO_MATCH, origin);
+  const ready = found?.key === key ? found.links : cache.get(key);
+  const links = ready ?? buildExternalLinks(place, NO_MATCH, origin);
 
-  const openApp = (e: MouseEvent, { appUrl, webUrl }: MapLink, androidPackage: string) => {
+  const openApp = (e: MouseEvent, map: "kakao" | "naver", androidPackage: string) => {
+    const { appUrl, webUrl }: MapLink = links[map];
+    if (!ready && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.preventDefault();
+      openMapWhenReady(
+        lookupLinks(place).then((l) => ({ ...l[map], androidPackage })),
+        { appUrl, webUrl, androidPackage },
+      );
+      return;
+    }
     if (appUrl && openMapApp({ appUrl, androidPackage, webUrl })) e.preventDefault();
   };
 
@@ -77,7 +104,7 @@ export function MapAppLinks({ place, className }: { place: Place; className: str
         href={links.kakao.webUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => openApp(e, links.kakao, "net.daum.android.map")}
+        onClick={(e) => openApp(e, "kakao", "net.daum.android.map")}
         className={`${className} bg-[#FEE500] text-black/85 active:brightness-95`}
       >
         카카오맵
@@ -86,7 +113,7 @@ export function MapAppLinks({ place, className }: { place: Place; className: str
         href={links.naver.webUrl}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => openApp(e, links.naver, "com.nhn.android.nmap")}
+        onClick={(e) => openApp(e, "naver", "com.nhn.android.nmap")}
         className={`${className} bg-[#03C75A] text-white active:brightness-95`}
       >
         네이버 지도

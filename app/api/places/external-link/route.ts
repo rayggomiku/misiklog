@@ -60,7 +60,11 @@ export async function GET(request: NextRequest) {
 /** 카카오 로컬 API 키워드 검색 (좌표가 있으면 반경 안에서만, 가까운 순). 키가 없으면 null */
 function kakaoSearch(place: LinkPlace) {
   const key = process.env.KAKAO_REST_API_KEY;
-  if (!key) return null;
+  if (!key) {
+    // 이때는 브라우저가 지도 JS 키로 대신 찾는데, 카카오 콘솔에 등록된 도메인에서만 된다
+    console.warn("[external-link] KAKAO_REST_API_KEY 가 없어 서버에서 카카오 매장을 찾지 못해요.");
+    return null;
+  }
   return async (keyword: string, radius: number): Promise<ExternalCandidate[]> => {
     const params = new URLSearchParams({ query: keyword });
     if (hasCoords(place)) {

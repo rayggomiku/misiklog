@@ -68,3 +68,24 @@ export function openMapApp(link: MapAppLink): boolean {
   window.location.href = platform === "android" ? androidIntentUrl(link) : link.appUrl;
   return true;
 }
+
+/** 매장 찾기가 끝나기를 기다리는 시간. 넘으면 검색 링크로 연다 */
+const READY_TIMEOUT_MS = 2500;
+
+/**
+ * 링크를 아직 찾는 중일 때 버튼을 눌렀을 때: 잠깐 기다렸다가 찾은 상세 링크로 연다 (늦거나 실패하면 fallback).
+ * PC 는 누른 순간에 빈 새 탭을 먼저 열어 둔다 — 기다린 뒤에 열면 팝업으로 차단될 수 있다.
+ */
+export async function openMapWhenReady(
+  ready: Promise<Omit<MapAppLink, "appUrl"> & { appUrl: string | null }>,
+  fallback: Omit<MapAppLink, "appUrl"> & { appUrl: string | null },
+): Promise<void> {
+  const tab = mobilePlatform() ? null : window.open("about:blank", "_blank");
+  if (tab) tab.opener = null;
+  const { appUrl, androidPackage, webUrl } = await Promise.race([
+    ready.catch(() => fallback),
+    new Promise<typeof fallback>((resolve) => setTimeout(() => resolve(fallback), READY_TIMEOUT_MS)),
+  ]);
+  if (tab) tab.location.replace(webUrl);
+  else if (!appUrl || !openMapApp({ appUrl, androidPackage, webUrl })) window.location.href = webUrl;
+}
