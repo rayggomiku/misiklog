@@ -69,7 +69,7 @@
 
 - **운영자만 조회**, 쓰기 정책 없음 — `reset_user_nickname` · `revert_nickname_reset` RPC 만 기록한다.
 - **재사용 금지**: `reverted_at is null` 인 기록의 previous_nickname 과 같은 닉네임(대소문자·앞뒤 공백 무시)으로 바꾸면 users 트리거(`users_guard_blocked_nickname`)가 에러 **SM001** 로 거부 (로그인 유저 요청만 검사 — 운영자 RPC·SQL Editor 는 통과). 화면 안내 문구·판별은 `lib/nickname.ts` (`BLOCKED_NICKNAME_MESSAGE`, `isBlockedNicknameError`, 저장 전 확인 `isNicknameBlocked`).
-- **RPC `is_nickname_blocked(p_nickname text)` → boolean** (security definer, `authenticated` 만): 차단 닉네임인지 true/false 만 (중복 확인 버튼에서 사용).
+- **RPC `is_nickname_blocked(p_nickname text)` → boolean** (security definer, `authenticated` 만): 차단 닉네임인지 true/false 만 (마이페이지에서 닉네임 저장 직전에 사용).
 - **RPC `revert_nickname_reset(p_log_id uuid)` → text** (security definer, `authenticated` 만, **운영자만** — 아니면 42501): reverted_at = now(), reverted_by = auth.uid() 로 차단 해제 + 대상 유저 nickname 을 previous_nickname 으로 복구, 복구한 닉네임 반환. 기록 없음 P0002 / 이미 되돌림 22023 / 다른 유저가 그 닉네임을 쓰는 중 **SM002** (에러 시 아무것도 바뀌지 않음). 기록에 report_id 가 있으면 그 신고를 `status = 'pending'`, `resolution_note = null` 로 되돌린다 (reviewed_by·reviewed_at 은 `reports_stamp_review` 트리거가 비움).
 - 화면: 신고 관리 리뷰 신고 카드 — 작성자의 되돌리지 않은 최신 기록이 있으면 "원래 → 새 닉네임" 박스 + [되돌리기].
 
@@ -108,11 +108,11 @@
 | photo_url | text | `review-photos` 버킷의 공개 URL. 사진이 여러 장이면 **첫 번째(대표) 사진** |
 | photo_urls | text[] | 첨부 사진 전체 (첫 번째 포함, 최대 10장, `review_multi.sql`). 예전 리뷰는 null → 화면에서 `[photo_url]` 로 읽음 (`lib/reviewMedia.ts` `reviewPhotosOf`) |
 | photo_tag | text | 사진 종류: `'음식'` / `'메뉴판'` / `'가게 내·외부'` 또는 null. **작성 화면의 분류 UI 는 없앴다** — 새 리뷰는 null, 예전 값은 신뢰도 가산에 그대로 반영 |
-| visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일, 날짜 미지정이면 저장한 날 — 정렬용) |
+| visited_at | date | not null, 기본 오늘 (월까지만 입력한 경우 그 달 1일, 날짜 미지정이면 저장한 날 — 정렬용, 같은 매장에 더 이른 날짜를 적은 리뷰를 저장하면 그 날짜로 맞춰 앞서지 않게 함 `lib/reviews.ts` `keepUndatedBehind`) |
 | visited_precision | text | not null, 기본 'day'. `'day'`=연·월·일 / `'month'`=월까지만 / `'none'`=날짜 미지정(빠른 별점, `quick_rating.sql`) → 화면 표시 "2026.12.05" / "2026.12" / "날짜 미지정" (`lib/visitDate.ts`). 미지정 기록은 리뷰 수정 화면에서 언제든 날짜 입력 가능 |
 | is_quick | boolean | not null, 기본 false. 빠른 별점 화면에서 저장한 기록이면 true (`quick_rating.sql`) |
 | quick_only | boolean | **DB 자동 계산 칸(generated)** = is_quick 이고 comment 가 비어 있고 photo_url 이 null. 앱에서 쓰지 않음. 나중에 코멘트·사진을 넣으면 자동으로 false |
-| visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정) |
+| visit_count | integer | not null, 기본 1, 1 이상 (작성 시 내 기존 리뷰 수 + 1 로 자동 고정). 별점만 있는 빠른 별점(날짜 미지정 · 코멘트·사진·메뉴·가격대 없음)은 세지 않으며, 같은 매장에 정식 리뷰를 쓰면 새 행을 만들지 않고 그 행을 정식 리뷰로 바꾼다 (is_quick = false, `isBareQuickRating`) |
 | recommended_menu | text | 추천 메뉴명 (선택, 최대 30자) — 첫 번째. place_menus 에 없으면 리뷰 저장 시 메뉴로도 자동 등록 |
 | recommended_menu_2 | text | 두 번째 추천 메뉴 (선택, 최대 30자, `review_multi.sql`). 리뷰당 최대 2개 — 읽을 때는 `reviewMenusOf` |
 | price_range | text | 1인당 가격대 (선택): `'1만원 미만'` / `'1~1.5만원'` / `'1.5~2만원'` / `'2~3만원'` / `'3~5만원'` / `'5만원 이상'` |

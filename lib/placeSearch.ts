@@ -175,6 +175,11 @@ export async function searchPlaces(
     region?: KoreaRegion | null;
     /** 내 위치(또는 지도 중심) — 주변 매장을 함께 찾고 가까운 구간을 먼저 */
     near?: { lat: number; lng: number } | null;
+    /**
+     * 지역 단어를 상호명에서도 찾는다 (기록하기 매장 선택용 — "스타벅스 강남" → 강남구의 스타벅스 + 서초구의 '스타벅스 강남역점').
+     * 기본은 주소로만 (위 REGION_TO_ADDRESS 설명)
+     */
+    areaInName?: boolean;
   } = {}
 ): Promise<PlaceBarItem[]> {
   const tokens = searchTokens(query);
@@ -206,13 +211,16 @@ export async function searchPlaces(
   // 상호명으로 찾을 단어 (지역 모드가 아니면 '지역 단어'는 주소 조건으로 남긴다)
   const areaOf = (t: string) => (region || categoryOfKeyword(t) ? null : addressOfKeyword(t));
   const nameTokens = tokens.filter((t) => areaOf(t) === null);
+  const areaTokens = tokens.filter((t) => areaOf(t) !== null);
+  // 3글자 이상 단어가 있을 때만: 2글자 단어만으로는 상호명 trigram 인덱스를 못 타 전체를 훑는다
+  const searchAreaInName = !!options.areaInName && areaTokens.length > 0 && tokens.some((t) => t.length >= 3);
   const needsFlex = nameTokens.some((t) => flexibleNameFilter(t) !== null);
   /** 상호명 검색: 단어마다 상호명(flex 면 띄어쓰기·중간 글자 무시) · 지역 단어는 주소, box 면 주변만 */
-  const nameQuery = (flex: boolean, rows: number, box?: { lat: number; lng: number }) => {
+  const nameQuery = (flex: boolean, rows: number, box?: { lat: number; lng: number }, areaAsName = false) => {
     let nq = supabase.from("places").select(PLACE_COLUMNS);
     if (region) nq = nq.or(regionAddressFilter(region));
     for (const t of tokens) {
-      const area = areaOf(t);
+      const area = areaAsName ? null : areaOf(t);
       const loose = flex ? flexibleNameFilter(t) : null;
       nq = area ? nq.ilike("address", `%${area}%`) : loose ? nq.or(loose) : nq.ilike("name", `%${t}%`);
     }
@@ -247,7 +255,7 @@ export async function searchPlaces(
       )
     : null;
 
-  const [{ data, error }, reviewed, named, flexed, nearby] = await Promise.all([
+  const [{ data, error }, reviewed, named, flexed, nearby, areaNamed] = await Promise.all([
     q.overrideTypes<Place[], { merge: false }>(),
     reviewedQuery
       ? reviewedQuery.overrideTypes<{ place: Place }[], { merge: false }>().then(({ data: rows, error: e }) => {
@@ -259,6 +267,7 @@ export async function searchPlaces(
     runNames(needsFlex ? nameQuery(true, FLEX_FETCH_LIMIT) : null),
     // 주변 검색은 그대로 포함만 (위치 범위 + 나눠 찾기 조합은 DB 가 느린 계획을 골라 시간 초과가 날 수 있음)
     runNames(near && nameTokens.length > 0 ? nameQuery(false, FLEX_FETCH_LIMIT, near) : null),
+    runNames(searchAreaInName ? nameQuery(false, limit, undefined, true) : null),
   ]);
   if (error) throw error;
 
@@ -278,14 +287,22 @@ export async function searchPlaces(
       byId.set(p.id, p);
       reviewedIds.add(p.id);
     });
-  [...nearby, ...named, ...flexed, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));
+  [...nearby, ...areaNamed, ...named, ...flexed, ...(data ?? []).map(pickPlace)].forEach((p) => !byId.has(p.id) && byId.set(p.id, p));
   if (byId.size === 0) return [];
 
   // 별점 조회 전 1차 순위: 상호명 일치도 → (지역 모드) 리뷰 있는 매장 → 가까운 순 → 상위 limit 개만
   const score = new Map<string, number>();
   const dist = new Map<string, number>();
   byId.forEach((p) => {
-    score.set(p.id, nameMatchScore(p.name, nameTokens));
+    // areaInName: 지역 단어는 주소 · 상호명 어느 쪽에 있어도 같은 점수, 둘 다 있으면 조금 더
+    const areaScore = options.areaInName
+      ? areaTokens.reduce((sum, t) => {
+          const inName = compactText(p.name).includes(compactText(t));
+          const inAddress = (p.address ?? "").includes(areaOf(t)!);
+          return sum + (inName && inAddress ? 3 : inName || inAddress ? 2 : 0);
+        }, 0)
+      : 0;
+    score.set(p.id, nameMatchScore(p.name, nameTokens) + areaScore);
     if (near) dist.set(p.id, distanceMeters(near, p));
   });
   const places = [...byId.values()]

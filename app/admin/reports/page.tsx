@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Ban, ChevronRight, ShieldAlert, Star, Trash2, Undo2, UserX } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount, isMissingRpc } from "@/lib/myAccount";
 import { categoryLabel } from "@/lib/categories";
 import {
@@ -311,7 +312,7 @@ export default function AdminReportsPage() {
                 : "이 화면은 운영자만 볼 수 있어요."}
           </p>
           <Link
-            href={access === "login" ? "/login" : "/mypage"}
+            href={access === "login" ? loginHref("/admin/reports") : "/mypage"}
             replace
             className="mt-6 flex h-12 w-full max-w-[260px] items-center justify-center rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
           >

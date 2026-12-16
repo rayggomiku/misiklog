@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Ban, Bell, ChevronRight, Megaphone, Send, Siren } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
 import {
   NOTIFICATION_COLUMNS,
@@ -126,7 +127,7 @@ export default function NotificationsPage() {
           </p>
           {state === "login" && (
             <Link
-              href="/login"
+              href={loginHref("/notifications")}
               className="mt-6 flex h-12 w-full max-w-[260px] items-center justify-center rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
             >
               로그인하기

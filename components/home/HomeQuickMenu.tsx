@@ -170,14 +170,14 @@ const ITEMS: Item[] = [
  */
 export default function HomeQuickMenu() {
   const router = useRouter();
-  const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  const [loginPrompt, setLoginPrompt] = useState<{ message: string; next: string } | null>(null);
   const [soon, setSoon] = useState<{ title: string; message: string } | null>(null);
 
   async function open(item: Item) {
     if ("soon" in item) return setSoon(item.soon);
     // 기기에 저장된 로그인 정보만 확인 (마이페이지와 같은 방식)
     const { data } = await createClient().auth.getSession();
-    if (!data.session) return setLoginPrompt(item.loginMessage);
+    if (!data.session) return setLoginPrompt({ message: item.loginMessage, next: item.href });
     router.push(item.href);
   }
 
@@ -214,7 +214,7 @@ export default function HomeQuickMenu() {
       {/* 로그인 안내: 홈은 길게 스크롤되므로 화면에 고정된 430px 칸 안에 띄운다 */}
       {loginPrompt && (
         <div className="fixed inset-0 z-[60] mx-auto max-w-[430px]">
-          <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />
+          <LoginRequiredDialog {...loginPrompt} onClose={() => setLoginPrompt(null)} />
         </div>
       )}
 

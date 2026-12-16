@@ -145,33 +145,48 @@ export function useRankingFilters() {
 
 export type RankingFilters = ReturnType<typeof useRankingFilters>;
 
-/** '내 주변'인데 위치를 못 쓸 때: 켜는 방법 · 다시 찾기 · 전국으로 */
+/** '내 주변'인데 위치를 못 쓸 때: 우리동네(없으면 설정) 먼저 · 켜는 방법 · 다시 찾기 · 전국으로 */
 export function LocationNeeded({ f, tone = "light" }: { f: RankingFilters; tone?: "light" | "five" }) {
   const five = tone === "five";
+  const [townSheetOpen, setTownSheetOpen] = useState(false);
+  const sub = `h-10 rounded-full border px-4 text-[13px] font-semibold ${five ? "border-[#d8c08a] text-[#6b5730]" : "border-gray-300 text-gray-700"}`;
   return (
-    <div className="px-8 py-14 text-center">
-      <MapPinOff size={28} className={`mx-auto ${five ? "text-[#a88a52]" : "text-orange-400"}`} />
-      <p className={`mt-3 text-[15px] font-bold ${five ? "font-serif text-[#3b2c12]" : "text-gray-900"}`}>내 위치를 알 수 없어요</p>
-      <p className={`mt-1.5 text-[13px] leading-relaxed ${five ? "text-[#8a7450]" : "text-gray-500"}`}>
-        위치 권한을 켜거나, 우리동네 · 시·도로 골라 보세요.
-      </p>
-      <div className="mt-4 flex justify-center gap-2">
+    <>
+      <div className="px-8 py-14 text-center">
+        <MapPinOff size={28} className={`mx-auto ${five ? "text-[#a88a52]" : "text-orange-400"}`} />
+        <p className={`mt-3 text-[15px] font-bold ${five ? "font-serif text-[#3b2c12]" : "text-gray-900"}`}>내 위치를 알 수 없어요</p>
+        <p className={`mt-1.5 text-[13px] leading-relaxed ${five ? "text-[#8a7450]" : "text-gray-500"}`}>
+          {f.town ? `${f.town.dong} 기준으로 볼까요?` : "우리동네를 설정하면 동네 기준으로 볼 수 있어요."}
+        </p>
         <button
           type="button"
-          onClick={() => (f.geo === "denied" ? f.setGuideOpen(true) : f.locate())}
-          className={`h-10 rounded-full px-4 text-[13px] font-semibold ${five ? "bg-[#3b2c12] text-[#f5ebd2]" : "bg-orange-500 text-white"}`}
+          onClick={() => (f.town ? f.setRegion({ kind: "town" }) : setTownSheetOpen(true))}
+          className={`mt-4 h-11 max-w-full truncate rounded-full px-5 text-[13px] font-semibold ${five ? "bg-[#3b2c12] text-[#f5ebd2]" : "bg-orange-500 text-white"}`}
         >
-          {f.geo === "denied" ? "위치 켜는 방법" : "다시 찾기"}
+          {f.town ? `${f.town.dong} 보기` : "우리동네 설정하기"}
         </button>
-        <button
-          type="button"
-          onClick={() => f.setRegion({ kind: "all" })}
-          className={`h-10 rounded-full border px-4 text-[13px] font-semibold ${five ? "border-[#d8c08a] text-[#6b5730]" : "border-gray-300 text-gray-700"}`}
-        >
-          전국 보기
-        </button>
+        <div className="mt-2 flex justify-center gap-2">
+          {f.geo !== "unsupported" && (
+            <button type="button" onClick={() => (f.geo === "denied" ? f.setGuideOpen(true) : f.locate())} className={sub}>
+              {f.geo === "denied" ? "위치 켜는 방법" : "다시 찾기"}
+            </button>
+          )}
+          <button type="button" onClick={() => f.setRegion({ kind: "all" })} className={sub}>
+            전국 보기
+          </button>
+        </div>
       </div>
-    </div>
+      {townSheetOpen && (
+        <MyTownSheet
+          initial={null}
+          onClose={() => setTownSheetOpen(false)}
+          onSaved={(t) => {
+            f.setTown(t);
+            f.setRegion({ kind: "town" });
+          }}
+        />
+      )}
+    </>
   );
 }
 

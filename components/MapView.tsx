@@ -138,7 +138,8 @@ export default function MapView() {
   const [bookmarkIds, setBookmarkIds] = useState<Set<string>>(new Set());
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
-  const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
+  /** 로그인 안내 + 로그인 후 이어서 열 지도 주소 (보던 매장 · 등록하던 이름) */
+  const [loginPrompt, setLoginPrompt] = useState<{ message: string; next: string } | null>(null);
   /** 장소 직접 등록 모드 (null 이면 꺼짐, 문자열은 미리 채울 상호명) */
   const [addingName, setAddingName] = useState<string | null>(null);
   /** 등록 모드에서 핀 위치로 찾은 주소 → 주소 칸 채우기 (처음 열 땐 null = 빈칸) */
@@ -367,7 +368,7 @@ export default function MapView() {
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        setLoginPrompt("가고 싶은 곳을 저장하려면 로그인해 주세요.");
+        setLoginPrompt({ message: "가고 싶은 곳을 저장하려면 로그인해 주세요.", next: `/map?placeId=${place.id}` });
         return;
       }
       const userId = session.user.id;
@@ -399,7 +400,7 @@ export default function MapView() {
     const { data: { session } } = await createClient().auth.getSession();
     setSearchOpen(false);
     if (!session) {
-      setLoginPrompt("장소를 직접 등록하려면 로그인해 주세요.");
+      setLoginPrompt({ message: "장소를 직접 등록하려면 로그인해 주세요.", next: `/map?add=${encodeURIComponent(initialName)}` });
       return;
     }
     setSelected(null);
@@ -418,7 +419,7 @@ export default function MapView() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         setAddingName(null);
-        setLoginPrompt("장소를 직접 등록하려면 로그인해 주세요.");
+        setLoginPrompt({ message: "장소를 직접 등록하려면 로그인해 주세요.", next: `/map?add=${encodeURIComponent(input.name)}` });
         return null;
       }
       const center = map.getCenter();
@@ -1210,7 +1211,7 @@ export default function MapView() {
           onCancel={() => setAddingName(null)} onSubmit={submitNewPlace} />
       )}
 
-      {loginPrompt && <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />}
+      {loginPrompt && <LoginRequiredDialog {...loginPrompt} onClose={() => setLoginPrompt(null)} />}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight, Siren, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref } from "@/lib/loginNext";
 
 type ReportStatus = "pending" | "resolved" | "dismissed";
 
@@ -153,7 +154,7 @@ export default function MyReportsPage() {
           <p className="mt-4 text-base font-bold text-gray-900">로그인이 필요해요</p>
           <p className="mt-1.5 text-sm text-gray-500">로그인하면 내가 접수한 신고와 처리 결과를 볼 수 있어요.</p>
           <Link
-            href="/login"
+            href={loginHref("/settings/reports")}
             className="mt-6 flex h-12 w-full max-w-[260px] items-center justify-center rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
           >
             로그인하기

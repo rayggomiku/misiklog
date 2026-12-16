@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { nextFromUrl, rememberLoginNext } from "@/lib/loginNext";
 
 type Provider = "kakao" | "google";
 
@@ -12,20 +15,36 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // 이미 로그인했다면 홈으로, 콜백에서 실패해 돌아왔다면 안내 문구 표시
+    // 이미 로그인했다면 보던 화면(없으면 홈)으로, 콜백에서 실패해 돌아왔다면 안내 문구 표시
     createClient()
       .auth.getUser()
       .then(({ data }) => {
-        if (data.user) return router.replace("/");
+        if (data.user) return router.replace(nextFromUrl() ?? "/");
         if (new URLSearchParams(window.location.search).get("error")) {
           setError("로그인에 실패했어요. 다시 시도해 주세요.");
         }
       });
   }, [router]);
 
+  // 카카오·구글 화면에서 브라우저 뒤로가기로 돌아오면 '이동 중…'에 멈춰 있지 않게
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => e.persisted && setLoading(null);
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
+  /** 로그인하지 않고 돌아가기: 보던 화면으로. 로그인에 실패해 돌아왔거나 이전 화면이 없으면 주소로 바로 연다 */
+  function goBack() {
+    const next = nextFromUrl();
+    const failed = new URLSearchParams(window.location.search).has("error");
+    if (!failed && window.history.length > 1) router.back();
+    else router.replace(next ?? "/");
+  }
+
   async function signIn(provider: Provider) {
     setLoading(provider);
     setError(null);
+    rememberLoginNext(nextFromUrl());
     const { error } = await createClient().auth.signInWithOAuth({
       provider,
       options: {
@@ -43,7 +62,16 @@ export default function LoginPage() {
   }
 
   return (
-    <section className="flex min-h-[calc(100dvh-4rem)] flex-col px-6 pb-10 pt-24">
+    <section className="flex min-h-[calc(100dvh-4rem)] flex-col px-6 pb-6 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+      {/* 하단 탭이 없는 화면이라 나갈 길을 따로 둔다: 왼쪽 위 뒤로가기 · 맨 아래 둘러보기 */}
+      <button
+        type="button"
+        onClick={goBack}
+        aria-label="뒤로가기"
+        className="-ml-3 mb-10 flex h-11 w-11 items-center justify-center rounded-full text-gray-700 active:bg-gray-100"
+      >
+        <ArrowLeft size={22} />
+      </button>
       <div className="flex-1">
         <p className="text-sm font-medium text-orange-500">스푼마크</p>
         <h1 className="mt-2 text-2xl font-bold leading-snug">
@@ -84,6 +112,13 @@ export default function LoginPage() {
           {loading === "google" ? "이동 중…" : "Google로 시작하기"}
         </button>
       </div>
+      <Link
+        href="/"
+        replace
+        className="mt-3 flex h-12 items-center justify-center rounded-xl text-sm font-medium text-gray-500 active:bg-gray-100"
+      >
+        로그인 없이 둘러보기
+      </Link>
     </section>
   );
 }

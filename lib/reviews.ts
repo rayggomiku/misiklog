@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withOptionalColumns } from "@/lib/optionalColumns";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
+import type { VisitPrecision } from "@/lib/visitDate";
 
 /** 리뷰 사진 버킷 (supabase/storage.sql) */
 export const REVIEW_PHOTO_BUCKET = "review-photos";
@@ -50,6 +52,62 @@ export async function removeReviewPhotoIfUnused(
   if ((res.data ?? []).length > 0) return;
   const { error } = await supabase.storage.from(REVIEW_PHOTO_BUCKET).remove([path]);
   if (error) console.error("[reviews] 사진 정리 실패", error);
+}
+
+/** 한 매장에 남긴 내 기록 (최신순 판정에 필요한 칸) */
+export type MyPlaceRecord = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  photo_url: string | null;
+  visited_at: string;
+  visited_precision: VisitPrecision;
+  recommended_menu?: string | null;
+  price_range?: string | null;
+};
+
+/**
+ * 별점만 있는 빠른 별점 (날짜 미지정 · 코멘트 · 사진 · 메뉴 · 가격대 없음).
+ * 같은 매장에 정식 리뷰를 쓰면 새로 쌓지 않고 이 기록을 정식 리뷰로 바꾼다 — 방문 횟수로도 세지 않는다.
+ */
+export const isBareQuickRating = (r: MyPlaceRecord) =>
+  r.visited_precision === "none" && !r.comment?.trim() && !r.photo_url && !r.recommended_menu && !r.price_range;
+
+/** 이 매장에 남긴 내 기록 (최신순: visited_at → created_at) */
+export async function fetchMyPlaceRecords(supabase: SupabaseClient, userId: string, placeId: string) {
+  const { data, error } = await withOptionalColumns(["recommended_menu", "price_range"], (enabled) =>
+    supabase
+      .from("reviews")
+      .select(["id, rating, comment, photo_url, visited_at, visited_precision", ...enabled].join(", "))
+      .eq("user_id", userId)
+      .eq("place_id", placeId)
+      .order("visited_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .overrideTypes<MyPlaceRecord[], { merge: false }>(),
+  );
+  if (error) console.error("[reviews] 내 방문 기록 조회 실패", error);
+  return data ?? [];
+}
+
+/**
+ * 날짜를 적은 리뷰를 저장한 뒤: 같은 매장의 '날짜 미지정' 기록이 그보다 최신으로 잡히지 않게 한다.
+ * 미지정 기록의 visited_at 은 저장한 날을 넣어 둔 정렬용 값이라(화면에는 안 보임) 방금 적은 날짜로 맞춘다
+ * → 날짜가 같으면 나중에 쓴 리뷰가 최신 (place_stats 의 visited_at → created_at 규칙 그대로).
+ */
+export async function keepUndatedBehind(
+  supabase: SupabaseClient,
+  userId: string,
+  placeId: string,
+  visitedAt: string,
+) {
+  const { error } = await supabase
+    .from("reviews")
+    .update({ visited_at: visitedAt })
+    .eq("user_id", userId)
+    .eq("place_id", placeId)
+    .eq("visited_precision", "none")
+    .gt("visited_at", visitedAt);
+  if (error) console.error("[reviews] 날짜 미지정 기록 순서 맞추기 실패", error);
 }
 
 /**

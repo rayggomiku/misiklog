@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Settings, UserRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { BLOCKED_NICKNAME_MESSAGE, isBlockedNicknameError, isUniqueViolation, validateNickname } from "@/lib/nickname";
+import { currentPath, loginHref, onboardingHref } from "@/lib/loginNext";
+import { BLOCKED_NICKNAME_MESSAGE, isBlockedNicknameError, isNicknameBlocked, validateNickname } from "@/lib/nickname";
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
 import BadgeMedal from "@/components/BadgeMedal";
@@ -60,7 +61,7 @@ export default function MyPage() {
       );
       // 조회 실패는 "신규 유저"가 아니므로 온보딩으로 보내지 않고 다시 시도하게 한다
       if (error) return setStatus("error");
-      if (!data || !data.agreed_terms) return router.replace("/onboarding");
+      if (!data || !data.agreed_terms) return router.replace(onboardingHref(currentPath()));
       setProfile({
         id: data.id,
         nickname: data.nickname ?? "",
@@ -97,12 +98,13 @@ export default function MyPage() {
         <UserRound size={48} className="text-gray-300" />
         <h1 className="mt-4 text-lg font-bold">로그인이 필요해요</h1>
         <p className="mt-2 text-sm text-gray-500">로그인하면 내 기록과 통계를 볼 수 있어요.</p>
-        <Link
-          href="/login"
+        <button
+          type="button"
+          onClick={() => router.push(loginHref(currentPath()))}
           className="mt-6 flex h-12 w-full max-w-[280px] items-center justify-center rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
         >
           로그인하러 가기
-        </Link>
+        </button>
       </section>
     );
   }
@@ -113,7 +115,6 @@ export default function MyPage() {
 function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileChange: (p: Profile) => void }) {
   const [editing, setEditing] = useState(false);
   const [nickname, setNickname] = useState(profile.nickname);
-  const [verified, setVerified] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 대표 뱃지 메달 → [뱃지] 탭 열기 요청 */
@@ -123,7 +124,6 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
 
   function startEdit() {
     setNickname(profile.nickname);
-    setVerified(null);
     setError(null);
     setEditing(true);
     fetchUserSanctions(createClient(), profile.id).then((s) => setNicknameLock(s.nickname));
@@ -140,7 +140,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
   }, []);
 
   const trimmed = nickname.trim();
-  const canSave = !saving && !nicknameLock && trimmed !== profile.nickname && trimmed === verified && !validateNickname(trimmed);
+  // 다른 사람과 같은 닉네임도 허용 — 형식·금지어만 본다
+  const canSave = !saving && !nicknameLock && trimmed !== profile.nickname && !validateNickname(trimmed);
 
   async function saveNickname() {
     if (!canSave) return;
@@ -149,7 +150,13 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
     if (invalid) return setError(invalid);
     setSaving(true);
     setError(null);
-    const { error } = await createClient().from("users").update({ nickname: trimmed }).eq("id", profile.id);
+    const supabase = createClient();
+    // 운영자가 초기화한 닉네임(되돌리기 전)인지 확인 — 확인에 실패해도 저장할 때 DB 트리거(SM001)가 막는다
+    if (await isNicknameBlocked(supabase, trimmed).catch(() => false)) {
+      setSaving(false);
+      return setError(BLOCKED_NICKNAME_MESSAGE);
+    }
+    const { error } = await supabase.from("users").update({ nickname: trimmed }).eq("id", profile.id);
     setSaving(false);
     if (error) {
       if (isNicknameLockedError(error)) {
@@ -160,11 +167,8 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
           ? NICKNAME_LOCKED_MESSAGE
           : isBlockedNicknameError(error)
           ? BLOCKED_NICKNAME_MESSAGE
-          : isUniqueViolation(error)
-            ? "이미 사용 중인 닉네임이에요."
-            : "저장하지 못했어요. 다시 시도해 주세요.",
+          : "저장하지 못했어요. 다시 시도해 주세요.",
       );
-      setVerified(null);
       return;
     }
     onProfileChange({ ...profile, nickname: trimmed });
@@ -257,12 +261,12 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
               </>
             ) : (
               <NicknameField
-                userId={profile.id}
                 value={nickname}
-                onChange={setNickname}
+                onChange={(v) => {
+                  setNickname(v);
+                  setError(null);
+                }}
                 original={profile.nickname}
-                verified={verified}
-                onVerified={setVerified}
               />
             )}
             {error && <p className="mt-1 text-xs text-red-500">{error}</p>}

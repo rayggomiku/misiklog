@@ -18,17 +18,6 @@ export function generateRandomNickname(length = 4) {
   return `미식가_${suffix}`;
 }
 
-/** 다른 유저가 이미 쓰고 있는 닉네임인지 확인 */
-export async function isNicknameTaken(supabase: SupabaseClient, nickname: string, myId: string) {
-  const { count, error } = await supabase
-    .from("users")
-    .select("id", { count: "exact", head: true })
-    .eq("nickname", nickname)
-    .neq("id", myId);
-  if (error) throw error;
-  return (count ?? 0) > 0;
-}
-
 /**
  * 동명이인 구분용 식별 태그: "#" + 유저 id(uuid) 앞 4자리 (예: #12D2).
  * 닉네임은 중복을 허용하므로 리뷰 작성자 옆에 함께 보여준다.

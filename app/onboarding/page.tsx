@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref, nextFromUrl } from "@/lib/loginNext";
 import { BLOCKED_NICKNAME_MESSAGE, NICKNAME_RULE, isBlockedNicknameError, validateNickname } from "@/lib/nickname";
 import {
   NICKNAME_LOCKED_MESSAGE,
@@ -53,12 +54,12 @@ export default function OnboardingPage() {
     const supabase = createClient();
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return router.replace("/login");
+      if (!user) return router.replace(loginHref(nextFromUrl()));
       const [{ data }, sanctions] = await Promise.all([
         supabase.from("users").select("nickname, agreed_terms").eq("id", user.id).maybeSingle(),
         fetchUserSanctions(supabase, user.id),
       ]);
-      if (data?.agreed_terms) return router.replace("/");
+      if (data?.agreed_terms) return router.replace(nextFromUrl() ?? "/");
       // 닉네임이 아직 없으면 바꾸는 게 아니라 처음 정하는 것 (DB 도 허용)
       setNicknameLock(data?.nickname ? sanctions.nickname : null);
       setUserId(user.id);
@@ -100,7 +101,7 @@ export default function OnboardingPage() {
       setSaving(false);
       return;
     }
-    router.replace("/");
+    router.replace(nextFromUrl() ?? "/"); // 로그인 전에 보던 화면으로
     router.refresh();
   }
 

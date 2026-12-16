@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Search, Send, ShieldAlert, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
 import {
   NOTIFICATION_BODY_MAX,
@@ -164,7 +165,7 @@ export default function AdminNotificationsPage() {
             {access === "login" ? "운영자 계정으로 로그인해 주세요." : "이 화면은 운영자만 볼 수 있어요."}
           </p>
           <Link
-            href={access === "login" ? "/login" : "/"}
+            href={access === "login" ? loginHref("/admin/notifications") : "/"}
             replace
             className="mt-6 flex h-12 w-full max-w-[260px] items-center justify-center rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
           >

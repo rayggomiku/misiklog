@@ -192,6 +192,8 @@ export type HotData = {
   fiveReviewIds: Set<string>;
   /** 보강용: 최근 기록이 올라온 매장 (최신순) */
   recentPlaceIds: string[];
+  /** 보강 매장의 최근 평균 별점: 최근 30일 기록 평균, 30일 안에 기록이 없으면 받아 온 최신 기록들의 평균 */
+  recentAvg: Map<string, number>;
   places: Map<string, Place>;
   stats: Map<string, RankStats>;
   reviewCount: Map<string, number>;
@@ -201,6 +203,15 @@ export type HotData = {
   /** 매장의 가장 최근 기록 (보강 매장 포함) */
   latest: Map<string, PeriodReview>;
 };
+
+const averageRating = (list: { rating: number }[]) => list.reduce((s, r) => s + Number(r.rating), 0) / list.length;
+
+/** 매장별 평균 별점 */
+function averageByPlace(rows: PeriodReview[]) {
+  const groups = new Map<string, PeriodReview[]>();
+  for (const r of rows) groups.set(r.place_id, [...(groups.get(r.place_id) ?? []), r]);
+  return new Map([...groups].map(([id, list]) => [id, averageRating(list)]));
+}
 
 export async function fetchHotData(supabase: SupabaseClient): Promise<HotData> {
   const now = Date.now();
@@ -268,6 +279,7 @@ export async function fetchHotData(supabase: SupabaseClient): Promise<HotData> {
     bookmarksAvailable,
     fiveReviewIds,
     recentPlaceIds,
+    recentAvg: new Map([...averageByPlace(recent), ...averageByPlace(reviews)]), // 30일 평균이 있으면 그것으로
     places,
     stats,
     reviewCount,
@@ -319,7 +331,7 @@ export function hotItems(d: HotData, days: HotWindow): HotItem[] {
   for (const [id, list] of groups) {
     const base = basePlace(d, id);
     if (!base) continue;
-    const periodAvg = list.reduce((s, r) => s + Number(r.rating), 0) / list.length;
+    const periodAvg = averageRating(list);
     if (periodAvg < HOT_MIN_AVG) continue;
     const periodReviewers = new Set(list.map((r) => r.user_id)).size;
     const bookmarks = d.bookmarks[days].get(id) ?? 0;
@@ -349,11 +361,13 @@ export function hotItems(d: HotData, days: HotWindow): HotItem[] {
   return items.sort((a, b) => b.score - a.score || b.latestAt.localeCompare(a.latestAt));
 }
 
-/** 보강용: 최신 기록이 올라온 매장 (exclude 에 든 매장 제외, 최신순) */
+/** 보강용: 최신 기록이 올라온 매장 (exclude 에 든 매장 · 최근 평균 별점 3.0 미만 제외, 최신순) */
 export function recentSupplement(d: HotData, exclude: Set<string>): HotItem[] {
   const out: HotItem[] = [];
   for (const id of d.recentPlaceIds) {
     if (exclude.has(id)) continue;
+    // hotItems 에서 악평으로 빠진 매장이 보강으로 다시 들어오지 않게 같은 기준으로 거른다
+    if ((d.recentAvg.get(id) ?? 0) < HOT_MIN_AVG) continue;
     const base = basePlace(d, id);
     const latest = d.latest.get(id);
     if (!base || !latest) continue;

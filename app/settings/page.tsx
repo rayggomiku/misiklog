@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Database, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
 import WelcomeModal from "@/components/WelcomeModal";
 import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
@@ -142,7 +143,7 @@ export default function SettingsPage() {
             <Row icon={<LogOut size={19} />} label={loggingOut ? "로그아웃 중…" : "로그아웃"} onClick={logout} disabled={loggingOut} />
           </>
         ) : (
-          <Row icon={<LogIn size={19} />} label="로그인" href="/login" />
+          <Row icon={<LogIn size={19} />} label="로그인" href={loginHref("/settings")} />
         )}
       </Group>
 

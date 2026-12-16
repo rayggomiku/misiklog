@@ -385,7 +385,7 @@ export default function ExploreView({
   }
 
   // 거리 기준
-  //  - 내 주변 · 전국: 내 위치 (모르면 '내 주변'은 서울시청)
+  //  - 내 주변 · 전국: 내 위치 (모르면 거리 표시 없음 — 서울시청에서 잰 거리를 내 거리로 오해하지 않게)
   //  - 우리동네: 내가 그 범위 안에 있으면 내 위치, 아니면 동 중심 (멀리서 보면 "241km" 처럼 모두 같은 거리가 되므로)
   //  - 다른 지역: 내가 그 지역 안에 있을 때만 내 위치, 아니면 거리 표시 없음
   const userInTown = !!userPos && !!center && townKm !== null && distanceMeters(center, userPos) <= townKm * 1000;
@@ -398,7 +398,9 @@ export default function ExploreView({
       ? userInOther
         ? userPos
         : null
-      : (userPos ?? (nearbyTab ? FALLBACK : null));
+      : userPos;
+  /** '내 주변'인데 위치를 몰라 서울시청 주변을 대신 보여 주는 중 */
+  const nearFallback = nearbyTab && !userPos;
   // 기본 정렬: 내 주변 · 전국은 내 위치를 알면 거리 순, 우리동네 · 다른 지역은 별점 순 (지역 맛집 보기)
   const sort: Sort =
     sortChoice === "distance" && !distanceFrom
@@ -446,7 +448,8 @@ export default function ExploreView({
   const loading = !fetchKey || result?.key !== fetchKey || (!!other && !otherMatch) || firstNearbyLoading;
   const items = loading ? null : (result?.items ?? null);
   // '내 주변' 반경: 기준 좌표(내 위치, 모르면 서울시청)에서 직선거리로 자른다 — 정렬은 반경 안 매장끼리만
-  const radiusM = nearbyTab && radius !== null && distanceFrom ? radius * 1000 : null;
+  const radiusM = nearbyTab && radius !== null && center ? radius * 1000 : null;
+  const radiusText = `${nearFallback ? `${FALLBACK.label} ` : ""}${radiusLabel(radius)}`;
   // 다음 단계 반경 (10km 면 undefined → '전체' 만 제안)
   const nextRadius = nearbyTab && radius !== null ? WIDEN_STEPS.find((km) => km > radius) : undefined;
   // 거리순 페이지를 쓸 수 있으면: 리뷰 있는 매장(별점·사진 포함, 반경 안 전부) + 가까운 순으로 받은 나머지 매장.
@@ -474,7 +477,7 @@ export default function ExploreView({
   }, [sort, mergedIds]);
   const withDistance = merged
     ?.map((p) => ({ ...p, distance: distanceFrom ? distanceMeters(distanceFrom, p) : undefined }))
-    .filter((p) => radiusM === null || (p.distance ?? 0) <= radiusM)
+    .filter((p) => radiusM === null || !center || distanceMeters(center, p) <= radiusM)
     // 우리 동네: 동 중심에서 범위 반경 안 (내 위치와 무관)
     .filter((p) => townKm === null || !center || distanceMeters(center, p) <= townKm * 1000)
     // 다른 지역: 그 시·도 / 시·군·구 / 상권 안
@@ -529,7 +532,7 @@ export default function ExploreView({
     window.scrollTo({ top: 0 });
     router.replace(exploreHref(OTHER_TAB, mode, value, { other: r }));
   }
-  /** '내 주변' 위치를 못 쓸 때: 저장된 동네가 있으면 바로, 없으면 설정 시트 */
+  /** '내 주변' 위치를 모를 때: 저장된 동네가 있으면 바로, 없으면 설정 시트 */
   function showTownInstead() {
     if (town) goTown(town);
     else setTownSheetOpen(true);
@@ -726,47 +729,41 @@ export default function ExploreView({
         )}
       </div>
 
-      {/* 위치 안내 ('내 주변'인데 위치를 모를 때) */}
-      {nearbyTab && !userPos && geo !== "checking" && (
-        <div className="mx-4 mt-1 flex items-center gap-3 rounded-2xl bg-orange-50 px-4 py-3">
-          <MapPin size={18} className="shrink-0 text-orange-500" />
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-gray-600">
-            {geo === "locating"
-              ? "내 위치를 찾고 있어요…"
-              : geo === "unsupported"
-                ? `이 기기에서는 위치를 쓸 수 없어 ${FALLBACK.label} 기준으로 보여 드려요.`
-                : `내 위치를 몰라 ${FALLBACK.label} 기준으로 보여 드려요.`}
+      {/* '내 주변'인데 위치를 모를 때: 거리는 숨기고, 우리동네 기준으로 보기를 먼저 권한다 */}
+      {nearFallback && geo === "locating" && (
+        <p role="status" className="mx-4 mt-2 flex items-center gap-2 rounded-2xl bg-orange-50 px-4 py-3 text-xs text-gray-600">
+          <MapPin size={16} className="shrink-0 text-orange-500" /> 내 위치를 찾고 있어요…
+        </p>
+      )}
+      {nearFallback && geo !== "checking" && geo !== "locating" && (
+        <section className="mx-4 mt-2 rounded-2xl bg-orange-50 p-4" aria-label="위치 안내">
+          <p className="text-sm font-bold text-gray-900">
+            {geo === "unsupported" ? "이 기기에서는 내 위치를 쓸 수 없어요" : "아직 내 위치를 몰라요"}
           </p>
-          {geo !== "unsupported" && geo !== "locating" && (
+          <p className="mt-1 text-xs leading-relaxed text-gray-600">
+            지금은 <b className="font-semibold text-gray-800">{FALLBACK.label} 기준</b>으로 찾은 매장이라 거리를 표시하지 않아요.{" "}
+            {town ? `${town.dong} 기준으로 볼까요?` : "우리동네를 설정하면 동네 매장을 볼 수 있어요."}
+          </p>
+          <div className="mt-3 flex gap-2">
             <button
               type="button"
-              onClick={geo === "denied" ? () => setGuideOpen(true) : locate}
-              className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-orange-500 px-3 text-xs font-semibold text-white active:bg-orange-600"
+              onClick={showTownInstead}
+              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-500 px-3 text-[13px] font-semibold text-white active:bg-orange-600"
             >
-              <LocateFixed size={14} /> 내 위치 찾기
+              <Home size={15} className="shrink-0" />
+              <span className="truncate">{town ? `${town.dong} 보기` : "우리동네 설정하기"}</span>
             </button>
-          )}
-        </div>
-      )}
-      {/* 위치를 쓸 수 없으면 '우리 동네' 기준으로 이어 보기 */}
-      {nearbyTab && !userPos && (geo === "denied" || geo === "unsupported" || geo === "error") && (
-        <button
-          type="button"
-          onClick={showTownInstead}
-          className="mx-4 mt-2 flex w-[calc(100%-2rem)] items-center gap-2 rounded-2xl border border-orange-100 px-4 py-2.5 text-left active:bg-orange-50"
-        >
-          <Home size={16} className="shrink-0 text-orange-500" />
-          <span className="min-w-0 flex-1 text-xs text-gray-600">
-            {town ? (
-              <>
-                <b className="text-gray-900">{town.dong}</b> 기준으로 보기
-              </>
-            ) : (
-              "우리동네를 설정하면 동네 기준으로 볼 수 있어요"
+            {geo !== "unsupported" && (
+              <button
+                type="button"
+                onClick={geo === "denied" ? () => setGuideOpen(true) : locate}
+                className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-orange-200 bg-white px-3 text-[13px] font-semibold text-gray-700 active:bg-orange-100"
+              >
+                <LocateFixed size={15} /> {geo === "denied" ? "위치 켜는 방법" : "내 위치 찾기"}
+              </button>
             )}
-          </span>
-          <span className="shrink-0 text-xs font-semibold text-orange-600">{town ? "우리동네" : "설정하기"} ›</span>
-        </button>
+          </div>
+        </section>
       )}
 
       {/* 우리 동네가 아직 없을 때 */}
@@ -826,7 +823,7 @@ export default function ExploreView({
       ) : sorted.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <p className="text-sm text-gray-400">
-            {radiusM !== null ? `${radiusLabel(radius)} 안에` : townTab && town ? `${townSummary(town)} 안에` : other ? `${other.name}에` : nationTab ? "전국에" : "근처에"} 등록된{" "}
+            {radiusM !== null ? `${radiusText} 안에` : townTab && town ? `${townSummary(town)} 안에` : other ? `${other.name}에` : nationTab ? "전국에" : "근처에"} 등록된{" "}
             {valueLabel} 매장이 없어요.
           </p>
           {radiusM !== null && (
@@ -842,7 +839,7 @@ export default function ExploreView({
           {radiusM !== null && shownCount < FEW_RESULTS && (
             <div className="mx-4 mt-2 rounded-2xl bg-gray-50 px-4 py-3">
               <p className="text-xs leading-relaxed text-gray-600">
-                {radiusLabel(radius)} 안에 {shownCount}곳뿐이에요. 반경을 넓혀 더 찾아볼까요?
+                {radiusText} 안에 {shownCount}곳뿐이에요. 반경을 넓혀 더 찾아볼까요?
               </p>
               <WidenRadiusButtons next={nextRadius} onChoose={chooseRadius} className="mt-2" />
             </div>

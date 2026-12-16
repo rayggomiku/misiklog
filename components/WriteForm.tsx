@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Camera, CircleHelp, MapPin, Search, UserRound, X, Zap } from "lucide-react";
+import { Camera, CircleHelp, MapPin, Plus, Search, UserRound, X, Zap } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
+import { PLACE_COLUMNS, formatDistance, distanceMeters, pickPlace, type Place } from "@/lib/places";
+import { searchPlaces } from "@/lib/placeSearch";
 import { compressImage } from "@/lib/imageCompress";
 import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { prefersMonthVisit } from "@/lib/preferences";
@@ -44,8 +45,15 @@ import {
 import { hasMenuPhoto } from "@/lib/menuPhotos";
 import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 import { withOptionalColumns } from "@/lib/optionalColumns";
-import { REVIEW_PHOTO_BUCKET as PHOTO_BUCKET, removeReviewPhotoIfUnused } from "@/lib/reviews";
+import {
+  REVIEW_PHOTO_BUCKET as PHOTO_BUCKET,
+  fetchMyPlaceRecords,
+  isBareQuickRating,
+  keepUndatedBehind,
+  removeReviewPhotoIfUnused,
+} from "@/lib/reviews";
 import { categoryLabel } from "@/lib/categories";
+import { currentPath, loginHref, onboardingHref } from "@/lib/loginNext";
 import {
   REVIEW_SUSPENDED_MESSAGE,
   fetchUserSanctions,
@@ -65,7 +73,8 @@ const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+/** 매장 검색에서 한 번에 보여주는 최대 매장 수 */
+const PLACE_SEARCH_LIMIT = 100;
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MULTI_NOT_READY = "사진 여러 장 · 추천 메뉴 2개 기능이 아직 준비 중이에요. 사진 1장 · 추천 메뉴 1개로 저장해 주세요.";
@@ -74,6 +83,8 @@ const MULTI_NOT_READY = "사진 여러 장 · 추천 메뉴 2개 기능이 아�
 type PhotoItem = { kind: "existing"; url: string } | { kind: "new"; key: string; blob: Blob; previewUrl: string };
 /** 고른 추천 메뉴 (price: 새 메뉴로 등록할 때 쓸 가격, 없으면 null) */
 type PickedMenu = { name: string; price: number | null };
+/** 매장 검색 결과 (query: 어떤 검색어의 결과인지 — 입력 중인 검색어와 같을 때만 보여준다) */
+type PlaceSearch = { query: string; items: Place[]; error: boolean };
 type LastVisit = { visited_at: string; visited_precision: VisitPrecision };
 
 /** 수정할 내 리뷰 (/write?edit=리뷰id) */
@@ -116,7 +127,9 @@ export default function WriteForm() {
 
   const [place, setPlace] = useState<Place | null>(null);
   const [placeQuery, setPlaceQuery] = useState("");
-  const [placeResults, setPlaceResults] = useState<Place[]>([]);
+  const [placeSearch, setPlaceSearch] = useState<PlaceSearch | null>(null);
+  /** 내 위치 (권한이 이미 허용된 경우만) — 가까운 지점을 먼저 보여주는 데 쓴다 */
+  const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null);
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
@@ -144,6 +157,8 @@ export default function WriteForm() {
   const [noDate, setNoDate] = useState(false);
   /** 이 매장에 남긴 내 기존 리뷰 수 (null = 아직 조회 전). 방문 횟수는 이 값 + 1 로 자동 고정 */
   const [previousCount, setPreviousCount] = useState<number | null>(null);
+  /** 이 매장에 남겨 둔 별점만 있는 빠른 별점 — 저장하면 이 기록이 정식 리뷰로 바뀐다 */
+  const [quickRecord, setQuickRecord] = useState<{ id: string; rating: number } | null>(null);
   const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
   /** 첨부 사진 (최대 REVIEW_PHOTO_MAX 장, 첫 장이 대표 사진) */
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
@@ -173,12 +188,13 @@ export default function WriteForm() {
     }
   }
 
-  /** 매장 선택 → 내 기존 리뷰 수(N)와 마지막 방문일 조회 → N+1 번째 방문으로 자동 고정 */
+  /** 매장 선택 → 내 기존 리뷰 수(N, 별점만 있는 빠른 별점 제외)와 마지막 방문일 조회 → N+1 번째 방문으로 자동 고정 */
   async function choosePlace(next: Place, uid: string) {
     setPlace(next);
     setPlaceQuery("");
-    setPlaceResults([]);
+    setPlaceSearch(null);
     setPreviousCount(null);
+    setQuickRecord(null);
     setLastVisit(null);
     clearMenus();
     setPlaceMenus([]);
@@ -188,17 +204,13 @@ export default function WriteForm() {
     // 그 사이 다른 매장으로 바꿨으면 늦게 온 결과는 버린다
     fetchPlaceMenus(createClient(), next.id).then((list) => menuPlaceRef.current === next.id && setPlaceMenus(list));
     hasMenuPhoto(createClient(), next.id).then((has) => menuPlaceRef.current === next.id && setMenuPhotoMissing(has === false));
-    const { data, count } = await createClient()
-      .from("reviews")
-      .select("visited_at, visited_precision", { count: "exact" })
-      .eq("user_id", uid)
-      .eq("place_id", next.id)
-      .order("visited_at", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .overrideTypes<LastVisit[], { merge: false }>();
-    setPreviousCount(count ?? 0);
-    setLastVisit(data?.[0] ?? null);
+    const records = await fetchMyPlaceRecords(createClient(), uid, next.id);
+    if (menuPlaceRef.current !== next.id) return;
+    const quick = records.find(isBareQuickRating);
+    const visits = records.filter((r) => r !== quick);
+    setPreviousCount(visits.length);
+    setQuickRecord(quick ? { id: quick.id, rating: Number(quick.rating) } : null);
+    setLastVisit(visits[0] ?? null);
   }
 
   /** /write?edit=리뷰id : 내 리뷰의 기존 내용을 폼에 모두 채운다 (식당은 고정) */
@@ -239,7 +251,7 @@ export default function WriteForm() {
     });
     setPlace(p);
     setPlaceQuery("");
-    setPlaceResults([]);
+    setPlaceSearch(null);
     setRating(Number(data.rating));
     setComment(data.comment ?? "");
     clearMenus();
@@ -273,7 +285,7 @@ export default function WriteForm() {
       if (cancelled) return;
       if (!user) return setAuth("guest");
       const { data: profile } = await supabase.from("users").select("agreed_terms").eq("id", user.id).maybeSingle();
-      if (profile && !profile.agreed_terms) return router.replace("/onboarding");
+      if (profile && !profile.agreed_terms) return router.replace(onboardingHref(currentPath()));
       setUserId(user.id);
       // 이용 제한은 다른 조회와 함께 미리 불러 둔다 (기간이 지났으면 제한 없음으로 나온다)
       const sanctionsPromise = fetchUserSanctions(supabase, user.id);
@@ -349,21 +361,51 @@ export default function WriteForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  // 매장 검색 (입력 멈춘 뒤 0.3초)
+  // 위치 권한이 이미 허용돼 있으면 조용히 내 위치를 받아 둔다 (여기서 새로 묻지는 않는다)
   useEffect(() => {
-    const q = placeQuery.trim();
-    if (!q) return;
+    let cancelled = false;
+    navigator.permissions
+      ?.query({ name: "geolocation" })
+      .then((status) => {
+        if (cancelled || status.state !== "granted") return;
+        navigator.geolocation.getCurrentPosition(
+          ({ coords }) => !cancelled && setMyPos({ lat: coords.latitude, lng: coords.longitude }),
+          () => {}, // 못 받으면 거리 없이 검색
+          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 5 * 60_000 },
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 매장 검색: 검색 화면(/search)과 같은 통합 검색 — 단어마다 상호명 · 지역 · 음식 종류를 맞춰 본다
+  // (입력 멈춘 뒤 0.3초, 새 입력이 오면 이전 요청은 끊는다)
+  const trimmedQuery = placeQuery.trim();
+  useEffect(() => {
+    if (!trimmedQuery) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const { data } = await createClient()
-        .from("places")
-        .select(PLACE_COLUMNS)
-        .ilike("name", `%${escapeLike(q)}%`)
-        .limit(20)
-        .overrideTypes<Place[], { merge: false }>();
-      setPlaceResults(data ?? []);
+      try {
+        const items = await searchPlaces(createClient(), trimmedQuery, {
+          limit: PLACE_SEARCH_LIMIT,
+          near: myPos,
+          areaInName: true,
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setPlaceSearch({ query: trimmedQuery, items, error: false });
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        console.error("[WriteForm] 매장 검색 실패", e);
+        setPlaceSearch({ query: trimmedQuery, items: [], error: true });
+      }
     }, 300);
-    return () => clearTimeout(timer);
-  }, [placeQuery]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [trimmedQuery, myPos]);
 
   /** 사진 여러 장 고르기 → 한 장씩 압축해서 뒤에 붙인다 (최대 REVIEW_PHOTO_MAX 장) */
   async function onPickPhotos(fileList: FileList | null) {
@@ -428,7 +470,7 @@ export default function WriteForm() {
 
   /** 직접 입력한 메뉴 추가 (가게 메뉴와 이름이 같으면 그 메뉴로) */
   function addTypedMenu() {
-    const typed = menuInput.trim().replace(/s+/g, " ");
+    const typed = menuInput.trim().replace(/\s+/g, " ");
     if (!typed) return;
     if (isPicked(typed)) {
       setMenuInput("");
@@ -458,6 +500,7 @@ export default function WriteForm() {
     setMonthOnly(prefersMonthVisit()); // 개인 설정 '월 단위 기본'이면 월까지만으로 시작
     setNoDate(false);
     setPreviousCount(null);
+    setQuickRecord(null);
     setLastVisit(null);
     setError(null);
     setEditing(null);
@@ -612,6 +655,7 @@ export default function WriteForm() {
         setSaving(false);
         return;
       }
+      if (visitFields.visited_at) await keepUndatedBehind(supabase, userId, place.id, visitFields.visited_at);
       // 뺀 예전 사진 파일 정리
       for (const url of editing.originalPhotoUrls) {
         if (!finalPhotoUrls.includes(url)) await removeReviewPhotoIfUnused(supabase, userId, url, editing.id);
@@ -642,7 +686,27 @@ export default function WriteForm() {
       ...(finalPhotoUrls.length > 1 ? { photo_urls: finalPhotoUrls } : {}),
       ...(priceRange ? { price_range: priceRange } : {}),
     };
-    const { error: insertError } = await supabase.from("reviews").insert(row);
+    // 별점만 있는 빠른 별점이 있으면 새로 쌓지 않고 그 기록을 정식 리뷰로 바꾼다 (일반 가중치 · 지금 작성한 것으로).
+    // 그대로 두면 정렬용 날짜(빠른 별점을 남긴 날) 때문에 과거 방문일로 쓴 이 리뷰 대신 빠른 별점이 반영된다.
+    let insertError: { code?: string; message?: string } | null = null;
+    let replaced = false;
+    if (quickRecord) {
+      // 리뷰 작성 제한은 DB 가 새 글(INSERT)만 막으므로 여기서 직접 확인한다
+      if ((await fetchUserSanctions(supabase, userId)).review) insertError = { code: "SM003" };
+      else {
+        const { data, error: replaceError } = await supabase
+          .from("reviews")
+          .update({ ...row, is_quick: false, created_at: new Date().toISOString() })
+          .eq("id", quickRecord.id)
+          .eq("user_id", userId)
+          .eq("place_id", place.id)
+          .eq("visited_precision", "none")
+          .select("id");
+        insertError = replaceError;
+        replaced = (data ?? []).length > 0; // 그 사이 지웠거나 날짜를 적었으면 0줄 → 아래에서 새로 저장
+      }
+    }
+    if (!insertError && !replaced) ({ error: insertError } = await supabase.from("reviews").insert(row));
     if (insertError) {
       console.error("[WriteForm] 리뷰 저장 실패", insertError);
       await removeUploads(); // 올린 사진 정리
@@ -665,6 +729,8 @@ export default function WriteForm() {
       setSaving(false);
       return;
     }
+
+    await keepUndatedBehind(supabase, userId, place.id, row.visited_at);
 
     // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록
     await registerMenus(menus);
@@ -699,12 +765,14 @@ export default function WriteForm() {
         <UserRound size={48} className="text-gray-300" />
         <h1 className="mt-4 text-lg font-bold">로그인이 필요해요</h1>
         <p className="mt-2 text-sm text-gray-500">로그인하면 다녀온 맛집을 기록할 수 있어요.</p>
-        <Link
-          href="/login"
+        {/* 누르는 순간의 주소로 (?placeId= 로 들어왔으면 그 매장을 고른 채 돌아온다) */}
+        <button
+          type="button"
+          onClick={() => router.push(loginHref(currentPath()))}
           className="mt-6 flex h-12 w-full max-w-[280px] items-center justify-center rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
         >
           로그인하러 가기
-        </Link>
+        </button>
       </section>
     );
   }
@@ -737,7 +805,10 @@ export default function WriteForm() {
     return <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />;
   }
 
-  const trimmedQuery = placeQuery.trim();
+  /** 지금 검색어의 결과 (아직 찾는 중이면 null) */
+  const found = placeSearch?.query === trimmedQuery ? placeSearch : null;
+  /** 지도의 장소 직접 등록으로 (검색어를 가게 이름으로 미리 채움, 이름 칸은 최대 50자) */
+  const addPlaceHref = `/map?add=${encodeURIComponent([...trimmedQuery].slice(0, 50).join(""))}`;
 
   return (
     <section className="px-5 pt-5">
@@ -801,6 +872,12 @@ export default function WriteForm() {
                     마지막 방문: {formatVisitDate(lastVisit.visited_at, lastVisit.visited_precision)}
                   </span>
                 )}
+                {quickRecord && !editing && (
+                  <p className="w-full break-keep text-xs leading-relaxed text-gray-500">
+                    빠른 별점 <b className="font-semibold text-gray-700">★ {quickRecord.rating.toFixed(1)}</b>을 남긴 곳이에요. 저장하면 이
+                    기록으로 바뀌어요.
+                  </p>
+                )}
               </>
             )}
           </div>
@@ -812,31 +889,68 @@ export default function WriteForm() {
               <input
                 value={placeQuery}
                 onChange={(e) => setPlaceQuery(e.target.value)}
-                placeholder="가게 이름으로 검색"
+                placeholder="가게 이름, 지역 (예: 스타벅스 강남)"
+                enterKeyHint="search"
                 className="h-12 w-full rounded-xl border border-gray-300 pl-11 pr-4 text-base outline-none focus:border-orange-500"
               />
             </div>
-            {trimmedQuery && placeResults.length > 0 && (
+            {trimmedQuery && !found && (
+              <p role="status" className="mt-2 rounded-xl border border-gray-200 px-4 py-4 text-sm text-gray-400">
+                매장을 찾는 중…
+              </p>
+            )}
+            {trimmedQuery && found?.error && (
+              <p role="alert" className="mt-2 rounded-xl border border-gray-200 px-4 py-4 text-sm text-gray-500">
+                검색하지 못했어요. 잠시 후 다시 시도해 주세요.
+              </p>
+            )}
+            {trimmedQuery && found && !found.error && found.items.length === 0 && (
+              <div className="mt-2 rounded-xl border border-gray-200 px-4 py-5 text-center">
+                <p role="status" className="break-words text-sm font-medium text-gray-700">
+                  &lsquo;{trimmedQuery}&rsquo; 검색 결과가 없어요
+                </p>
+                <p className="mt-1 text-xs text-gray-400">가게 이름만 짧게 검색해 보거나, 새 장소로 등록해 주세요.</p>
+                <Link
+                  href={addPlaceHref}
+                  className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-orange-500 text-sm font-semibold text-white active:bg-orange-600"
+                >
+                  <Plus size={17} /> 장소 직접 등록
+                </Link>
+              </div>
+            )}
+            {trimmedQuery && found && found.items.length > 0 && (
               <ul className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-gray-200">
-                {placeResults.map((p) => (
+                {found.items.map((p) => (
                   <li key={p.id} className="border-b border-gray-100 last:border-0">
                     <button
                       type="button"
-                      onClick={() => userId && choosePlace(p, userId)}
+                      onClick={() => userId && choosePlace(pickPlace(p), userId)}
                       className="w-full px-4 py-3 text-left active:bg-gray-50"
                     >
                       <span className="block truncate text-sm font-medium">{p.name}</span>
                       <span className="block truncate text-xs text-gray-400">
+                        {myPos && `${formatDistance(distanceMeters(myPos, p))} · `}
                         {categoryLabel(p.category)} · {p.road_address ?? p.address ?? ""}
                       </span>
                     </button>
                   </li>
                 ))}
+                {found.items.length >= PLACE_SEARCH_LIMIT && (
+                  <li className="px-4 py-3 text-xs text-gray-400">
+                    결과가 많아 {PLACE_SEARCH_LIMIT}곳만 보여 드려요. 동네 이름을 함께 입력하면 더 정확해요.
+                  </li>
+                )}
               </ul>
             )}
-            <p className="mt-2 text-xs text-gray-400">
-              찾는 가게가 없으면 지도 화면의 [+] 버튼으로 직접 등록할 수 있어요.
-            </p>
+            {/* 결과는 있지만 찾는 가게가 없을 때 (0곳이면 위의 큰 버튼이 대신한다) */}
+            {!(found && !found.error && found.items.length === 0 && trimmedQuery) && (
+              <Link
+                href={addPlaceHref}
+                className="mt-1 inline-flex h-10 items-center gap-1 text-xs text-gray-500 active:opacity-60"
+              >
+                찾는 가게가 없나요? <span className="font-semibold text-orange-600">장소 직접 등록</span>
+              </Link>
+            )}
           </div>
         )}
       </div>

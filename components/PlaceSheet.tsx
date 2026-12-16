@@ -396,7 +396,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
         </div>
       </section>
 
-      {loginPrompt && <LoginRequiredDialog message={loginPrompt} onClose={() => setLoginPrompt(null)} />}
+      {loginPrompt && <LoginRequiredDialog message={loginPrompt} next={`/map?placeId=${place.id}`} onClose={() => setLoginPrompt(null)} />}
     </>
   );
 }
