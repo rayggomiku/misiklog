@@ -2,7 +2,8 @@
 
 import { useRef, type ReactNode } from "react";
 import { Share2 } from "lucide-react";
-import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import { MapAppLinks } from "@/components/place/MapAppButtons";
+import type { Place } from "@/lib/places";
 import { sharePlace } from "@/lib/share";
 
 const BUTTON = "flex h-11 items-center justify-center whitespace-nowrap rounded-xl text-[13px] font-semibold";
@@ -34,22 +35,7 @@ export function ShareButton({ place, onToast, className, children }: Props & { c
 export default function PlaceActions({ place, onToast }: Props) {
   return (
     <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-2">
-      <a
-        href={kakaoMapUrl(place)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`${BUTTON} bg-[#FEE500] text-black/85 active:brightness-95`}
-      >
-        카카오맵
-      </a>
-      <a
-        href={naverMapUrl(place)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`${BUTTON} bg-[#03C75A] text-white active:brightness-95`}
-      >
-        네이버 지도
-      </a>
+      <MapAppLinks place={place} className={BUTTON} />
       <ShareButton
         place={place}
         onToast={onToast}

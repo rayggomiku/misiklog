@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronRight, LocateFixed, Plus, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -63,6 +64,8 @@ const DISTANCE_BANDS = [500, 1000, 3000, 10_000, Infinity];
 const SEARCH_FETCH_LIMIT = 50;
 /** 띄어쓰기 · 중간 글자 무시 전체 검색에서 가져오는 최대 행 수 */
 const SEARCH_FLEX_LIMIT = 30;
+/** 이 시간(ms) 안에 다시 누른 식당 선택은 무시 (연타로 상세 페이지가 두 번 쌓이지 않게) */
+const DETAIL_TAP_GUARD_MS = 1000;
 
 type SearchResult = Place & { distance: number; avg_rating: number | null; reviewer_count: number };
 
@@ -89,6 +92,7 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const inBox = (p: Place, b: Box) => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng;
 
 export default function MapView() {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<KakaoMap | null>(null);
   const kakaoRef = useRef<KakaoMaps | null>(null);
@@ -190,7 +194,24 @@ export default function MapView() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2500);
   }, []);
 
-  /** 매장 상세 시트 열기. 고정 매장이 아닌 다른 매장을 고르면 고정 해제 */
+  /**
+   * 핀 · 검색 결과 · 묶음 목록 · 미니 바에서 식당 선택 → 가게 상세 페이지(/places/[id]).
+   * 지도 화면은 숨겨진 채 유지되므로(cacheComponents) 뒤로가기 하면 보던 위치·확대 그대로 돌아온다.
+   */
+  const lastDetailTapRef = useRef(0);
+  const openDetail = useCallback(
+    (place: Place) => {
+      const now = Date.now();
+      if (now - lastDetailTapRef.current < DETAIL_TAP_GUARD_MS) return;
+      lastDetailTapRef.current = now;
+      setSelected(null);
+      setPinned((prev) => (prev && prev.place.id === place.id ? prev : null));
+      router.push(`/places/${place.id}`);
+    },
+    [router],
+  );
+
+  /** 요약 시트 열기 (지도 위치를 함께 보여줄 때만: /map?placeId=… · 장소 등록 직후). 고정 매장이 아닌 다른 매장이면 고정 해제 */
   const openPlace = useCallback((place: Place) => {
     setGroup(null);
     setSelected(place);
@@ -727,7 +748,7 @@ export default function MapView() {
               setSelected(null);
               setGroup(members);
             }
-          : () => openPlace(rep);
+          : () => openDetail(rep);
       const overlay = new kakao.CustomOverlay({
         position: new kakao.LatLng(rep.lat, rep.lng),
         content: createPinElement(rep.kind, isSelected, rep.name, onClick, score, variant, members.length - 1),
@@ -739,7 +760,7 @@ export default function MapView() {
       overlay.setMap(map);
       return overlay;
     });
-  }, [places, pool, selected, pinned, scores, featuredIds, openPlace]);
+  }, [places, pool, selected, pinned, scores, featuredIds, openDetail]);
 
   // 3) 상호명 검색: 모드·카테고리와 무관하게 항상 전체 매장에서 (입력 멈춘 뒤 0.3초)
   //    프랜차이즈처럼 같은 이름이 많아도 내 주변 매장이 빠지지 않도록
@@ -833,7 +854,7 @@ export default function MapView() {
     refresh();
   }
 
-  /** 검색 결과 선택: 그 매장을 지도에 고정(pinned)하고 상세 시트 열기 */
+  /** 검색 결과 선택: 그 매장을 지도에 고정(pinned)해 두고 상세 페이지로 → 뒤로 오면 그 매장 위치 + 미니 바 */
   function selectResult(result: SearchResult) {
     const map = mapRef.current;
     const kakao = kakaoRef.current;
@@ -841,11 +862,13 @@ export default function MapView() {
     setSearchOpen(false);
     setQuery(place.name);
     setGroup(null);
-    setSelected(place);
     setPinned({ place, stats: { avg_rating: result.avg_rating, reviewer_count: result.reviewer_count } });
-    if (!map || !kakao) return;
-    map.setLevel(3);
-    map.setCenter(new kakao.LatLng(place.lat, place.lng));
+    if (map && kakao) {
+      locateSeqRef.current++; // 늦게 도착한 GPS 응답이 이 위치를 덮어쓰지 않게
+      map.setLevel(3);
+      map.setCenter(new kakao.LatLng(place.lat, place.lng));
+    }
+    openDetail(place);
   }
 
   /**
@@ -1111,7 +1134,7 @@ export default function MapView() {
       {/* 검색으로 고정한 매장: 시트를 접어도 하단 미니 바로 남아 바로 다시 열 수 있다 */}
       {miniBar && (
         <div className="absolute bottom-4 left-4 right-20 z-20 flex items-center gap-1.5 rounded-2xl bg-white py-2 pl-4 pr-1.5 shadow-lg">
-          <button type="button" onClick={() => openPlace(pinned.place)} className="min-w-0 flex-1 py-1 text-left">
+          <button type="button" onClick={() => openDetail(pinned.place)} className="min-w-0 flex-1 py-1 text-left">
             <span className="block truncate text-sm font-bold text-gray-900">{pinned.place.name}</span>
             <span className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
               <RatingBadge stats={pinnedStats} size="sm" />
@@ -1120,7 +1143,7 @@ export default function MapView() {
           </button>
           <button
             type="button"
-            onClick={() => openPlace(pinned.place)}
+            onClick={() => openDetail(pinned.place)}
             className="h-10 shrink-0 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-white active:bg-orange-600"
           >
             상세 보기
@@ -1164,7 +1187,7 @@ export default function MapView() {
                   <li key={p.id}>
                     <button
                       type="button"
-                      onClick={() => openPlace(p)}
+                      onClick={() => openDetail(p)}
                       className="flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left active:bg-gray-50"
                     >
                       <span className="min-w-0 flex-1">

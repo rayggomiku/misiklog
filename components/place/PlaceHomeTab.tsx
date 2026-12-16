@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Clock, Map as MapIcon, MapPin, Store, TrainFront, Wallet } from "lucide-react";
-import { kakaoMapUrl, naverMapUrl, type Place } from "@/lib/places";
+import type { Place } from "@/lib/places";
+import MapAppButtons from "@/components/place/MapAppButtons";
 import { loadKakaoMaps } from "@/lib/kakao";
 import { createPinElement } from "@/lib/mapPin";
 import { normalizeMenuName, type PlaceMenu, type PriceRange } from "@/lib/placeMenus";
@@ -100,26 +101,10 @@ export default function PlaceHomeTab({
           {mapOpen && (
             <div className="mt-3 animate-[fade-in_0.15s_ease-out]">
               <MiniMap place={place} />
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <a
-                  href={kakaoMapUrl(place)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex h-11 items-center justify-center rounded-xl bg-[#FEE500] text-sm font-semibold text-black/85 active:brightness-95"
-                >
-                  카카오맵
-                </a>
-                <a
-                  href={naverMapUrl(place)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex h-11 items-center justify-center rounded-xl bg-[#03C75A] text-sm font-semibold text-white active:brightness-95"
-                >
-                  네이버 지도
-                </a>
-              </div>
             </div>
           )}
+          {/* 외부 지도(길찾기)는 지도를 접어도 보이게 */}
+          <MapAppButtons place={place} />
         </InfoRow>
 
         <InfoRow icon={<Wallet size={17} />}>
