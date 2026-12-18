@@ -38,7 +38,8 @@ import AddPlacePanel, { type AddPanelMode, type NewPlaceInput, type PinAddressFi
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import RatingBadge from "@/components/RatingBadge";
 import { compareRating, type RatingStats } from "@/lib/ratingTier";
-import { flexibleNameFilter, nameMatchScore, searchTokens } from "@/lib/placeSearch";
+import { fetchPlacesByName, searchTokens } from "@/lib/placeSearch";
+import { nameMatchScore, searchTerms } from "@/lib/searchNormalize";
 
 type MapPlace = Place & { kind: PinKind };
 type Filter = "전체" | Category;
@@ -56,8 +57,6 @@ const GROUP_RADIUS_M = 5;
 /** 골목 확대(레벨 1~2)에서 화면 안 일반 매장을 가져오는 최대 개수 (넓은 줌은 별점 있는 매장만이라 조회하지 않는다) */
 const FETCH_CAP_CLOSE = 400;
 
-/** 상호명 검색에서 "내 주변"으로 먼저 찾는 범위 (위도 ±0.05° ≈ 5.5km) */
-const SEARCH_NEAR_DEG = 0.05;
 /** 검색 결과 거리 구간(m). 같은 구간 안에서는 공식 별점이 높은 매장을 먼저 보여준다 */
 const DISTANCE_BANDS = [500, 1000, 3000, 10_000, Infinity];
 /** 상호명 검색: 주변 / 전체 검색 각각 가져오는 최대 행 수 */
@@ -85,9 +84,6 @@ const statsOfScore = (s: PinScore | undefined): RatingStats =>
     : s?.kind === "reference"
       ? { avg_rating: s.rating, reviewer_count: s.reviewers }
       : null;
-
-/** ilike 검색어의 특수문자(%, _) 이스케이프 */
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 const inBox = (p: Place, b: Box) => p.lat >= b.minLat && p.lat <= b.maxLat && p.lng >= b.minLng && p.lng <= b.maxLng;
 
@@ -775,39 +771,22 @@ export default function MapView() {
       const supabase = createClient();
       const c = mapRef.current?.getCenter();
       const center = c ? { lat: c.getLat(), lng: c.getLng() } : SEOUL_CITY_HALL;
-      // 단어마다 상호명에 포함 (AND). flex = 띄어쓰기 · 중간 글자 무시 ("등촌칼국수" → 등촌샤브칼국수)
+      // 단어마다 상호명에 포함 (AND). 띄어쓰기 · 브랜드 표기 차이는 정규화한 이름으로 맞춘다 (lib/searchNormalize.ts)
       const tokens = searchTokens(q);
-      if (tokens.length === 0) return;
-      const byName = (flex: boolean) =>
-        tokens.reduce((nq, t) => {
-          const loose = flex ? flexibleNameFilter(t) : null;
-          return loose ? nq.or(loose) : nq.ilike("name", `%${escapeLike(t)}%`);
-        }, supabase.from("places").select(PLACE_COLUMNS));
-      const needsFlex = tokens.some((t) => flexibleNameFilter(t) !== null);
-
-      const [near, all, flexAll] = await Promise.all([
-        // 주변은 그대로 포함만 (위치 범위 + 나눠 찾기 조합은 DB 가 느린 계획을 골라 시간 초과가 날 수 있음)
-        byName(false)
-          .gte("lat", center.lat - SEARCH_NEAR_DEG)
-          .lte("lat", center.lat + SEARCH_NEAR_DEG)
-          .gte("lng", center.lng - SEARCH_NEAR_DEG * 1.27)
-          .lte("lng", center.lng + SEARCH_NEAR_DEG * 1.27)
-          .limit(SEARCH_FETCH_LIMIT)
-          .abortSignal(controller.signal)
-          .overrideTypes<Place[], { merge: false }>(),
-        byName(false).limit(SEARCH_FETCH_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>(),
-        needsFlex
-          ? byName(true).limit(SEARCH_FLEX_LIMIT).abortSignal(controller.signal).overrideTypes<Place[], { merge: false }>()
-          : Promise.resolve({ data: [] as Place[] }),
-      ]);
+      const terms = searchTerms(tokens);
+      if (terms.length === 0) return;
+      const { places: found } = await fetchPlacesByName(supabase, tokens, {
+        limit: SEARCH_FETCH_LIMIT,
+        nearLimit: SEARCH_FETCH_LIMIT,
+        flexLimit: SEARCH_FLEX_LIMIT,
+        near: center,
+        signal: controller.signal,
+      });
       if (!active) return;
 
-      // 합치고(중복 제거) 가까운 순으로 상위 40개만 별점 조회
-      const merged = new Map<string, Place>();
-      [...(near.data ?? []), ...(all.data ?? []), ...(flexAll.data ?? [])].forEach((p) => merged.set(p.id, pickPlace(p)));
-      // 상호명 일치도(시작 > 포함 > 흩어져 포함) → 가까운 순으로 상위 40개만 별점 조회
-      const matchOf = new Map([...merged.values()].map((p) => [p.id, nameMatchScore(p.name, tokens)]));
-      const candidates = [...merged.values()]
+      // 상호명 일치도(시작 > 포함 > 흩어져 포함, 적은 지점 우선) → 가까운 순으로 상위 40개만 별점 조회
+      const matchOf = new Map(found.map((p) => [p.id, nameMatchScore(p.name, terms)]));
+      const candidates = found
         .map((p) => ({ ...p, distance: distanceMeters(center, p) }))
         .sort((a, b) => matchOf.get(b.id)! - matchOf.get(a.id)! || a.distance - b.distance)
         .slice(0, 40);
