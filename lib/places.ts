@@ -93,10 +93,25 @@ export function mapSearchQuery(p: SearchablePlace) {
   return [name, placeRegionKeyword(p)].filter(Boolean).join(" ");
 }
 
-/** 카카오맵 웹: 등록된 매장 검색. 빗금은 (인코딩해도) 경로로 읽혀 링크가 깨지므로 쉼표와 함께 공백으로 바꾼다 */
+/** 카카오맵 웹 검색어. 빗금은 (인코딩해도) 경로로 읽혀 링크가 깨지므로 쉼표와 함께 공백으로 바꾼다 */
+const kakaoQuery = (p: SearchablePlace) => mapSearchQuery(p).replace(/[,/\\\s]+/g, " ").trim();
+
+/** 카카오맵 웹: 등록된 매장 검색 */
 export function kakaoMapUrl(p: SearchablePlace) {
-  const query = mapSearchQuery(p).replace(/[,/\\\s]+/g, " ").trim();
+  const query = kakaoQuery(p);
   return query ? `https://map.kakao.com/link/search/${encodeURIComponent(query)}` : "https://map.kakao.com";
+}
+
+/**
+ * iOS 에서 여는 카카오맵 주소 (앱 스킴 대신). 둘 다 카카오가 유니버설 링크로 등록한 주소라
+ * 앱이 있으면 iOS 가 앱으로, 없으면 오류 팝업 없이 웹으로 연다.
+ *  - 매장을 찾았으면(webUrl = place.map.kakao.com/{id}) 그 상세 그대로
+ *  - 못 찾았으면 모바일 웹 검색 — /link/search 는 iPhone 에서 '앱 설치' 안내 페이지를 거쳐서 쓰지 않는다
+ */
+export function kakaoMapIosUrl(p: SearchablePlace, webUrl: string) {
+  if (webUrl.startsWith("https://place.map.kakao.com/")) return webUrl;
+  const query = kakaoQuery(p);
+  return query ? `https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(query)}` : "https://m.map.kakao.com/";
 }
 
 /** 네이버 지도 웹: 등록된 매장 검색. detailQuery(정식 상호명 + 도로명 주소)가 있으면 그것으로 — 결과가 한 곳이면 상세가 바로 열린다 */
@@ -120,4 +135,20 @@ export function kakaoMapAppUrl(p: SearchablePlace & { lat?: number | null; lng?:
 export function naverMapAppUrl(p: SearchablePlace, appname: string, detailQuery?: string | null) {
   const query = detailQuery || mapSearchQuery(p);
   return query ? `nmap://search?query=${encodeURIComponent(query)}&appname=${encodeURIComponent(appname)}` : null;
+}
+
+/**
+ * iOS 에서 여는 네이버 지도 주소 (앱 스킴 대신). appUrl 은 naverMapAppUrl 이 만든 nmap://search?… 주소.
+ *  - Safari 등 일반 브라우저: 네이버의 유니버설 링크 — 앱이 있으면 앱으로, 없으면 네이버가 fallbackUrl(모바일 웹 검색)로 보낸다
+ *  - 앱 안 브라우저(카카오톡 등): 위 페이지가 앱 스킴을 부를 수 있어 바로 모바일 웹 검색으로
+ * 웹 지도(/p/search)는 iPhone 에서 앱 실행 안내 페이지를 거쳐서 쓰지 않는다
+ */
+export function naverMapIosUrl(appUrl: string | null, inAppBrowser: boolean) {
+  const [, rest] = appUrl?.split("nmap://") ?? [];
+  const query = rest && new URLSearchParams(rest.split("?")[1]).get("query");
+  if (!query) return "https://m.map.naver.com/";
+  const mobileWeb = `https://m.map.naver.com/search?query=${encodeURIComponent(query)}`;
+  return inAppBrowser
+    ? mobileWeb
+    : `https://app.map.naver.com/launchApp/${rest}&fallbackUrl=${encodeURIComponent(mobileWeb)}`;
 }

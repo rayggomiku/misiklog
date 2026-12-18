@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent } from "react";
-import type { Place } from "@/lib/places";
+import { kakaoMapIosUrl, naverMapIosUrl, type Place } from "@/lib/places";
 import {
   buildExternalLinks,
   findSamePlace,
@@ -10,7 +10,7 @@ import {
   type MapLink,
 } from "@/lib/externalPlace";
 import { loadKakaoMaps, searchKakaoPlaces } from "@/lib/kakao";
-import { openMapApp, openMapWhenReady } from "@/lib/openMapApp";
+import { iosWebUrlOf, isInAppBrowser, openMapApp, openMapWhenReady } from "@/lib/openMapApp";
 
 /** 한 번 찾은 링크는 다시 찾지 않는다 (새로고침 전까지) */
 const cache = new Map<string, ExternalLinks>();
@@ -59,6 +59,7 @@ async function findLinks(place: Place): Promise<ExternalLinks> {
 
 /**
  * [카카오맵] [네이버 지도] 링크 2개: 각 지도의 매장 상세로 — 휴대폰은 앱 먼저(안 열리면 웹), PC 는 웹 새 탭.
+ * iOS 는 앱 스킴을 부르지 않고 https 주소로 연다 (앱이 없을 때 Safari 오류 팝업 방지, kakaoMapIosUrl · naverMapIosUrl).
  * 화면에 보일 때 미리 찾아 두고, 찾기 전에 누르면 잠깐 기다렸다 연다. 끝까지 못 찾으면 상호명 + 동네 검색.
  * 배치는 쓰는 곳의 grid 가 정한다.
  */
@@ -85,17 +86,29 @@ export function MapAppLinks({ place, className }: { place: Place; className: str
   const ready = found?.key === key ? found.links : cache.get(key);
   const links = ready ?? buildExternalLinks(place, NO_MATCH, origin);
 
-  const openApp = (e: MouseEvent, map: "kakao" | "naver", androidPackage: string) => {
-    const { appUrl, webUrl }: MapLink = links[map];
+  const openApp = (e: MouseEvent<HTMLAnchorElement>, map: "kakao" | "naver", androidPackage: string) => {
+    const linkOf = (l: MapLink) => ({
+      ...l,
+      androidPackage,
+      iosWebUrl: map === "kakao" ? kakaoMapIosUrl(place, l.webUrl) : naverMapIosUrl(l.appUrl, isInAppBrowser()),
+    });
+    const link = linkOf(links[map]);
     if (!ready && !(e.ctrlKey || e.metaKey || e.shiftKey)) {
       e.preventDefault();
       openMapWhenReady(
-        lookupLinks(place).then((l) => ({ ...l[map], androidPackage })),
-        { appUrl, webUrl, androidPackage },
+        lookupLinks(place).then((l) => linkOf(l[map])),
+        link,
       );
       return;
     }
-    if (appUrl && openMapApp({ appUrl, androidPackage, webUrl })) e.preventDefault();
+    const iosUrl = iosWebUrlOf(link);
+    if (iosUrl) {
+      // 코드로 이동하지 않고 링크 자체를 따라가게 둔다 → 앱이 있으면 iOS 가 앱으로 열고, 없으면 새 탭에 웹
+      e.currentTarget.href = iosUrl;
+      return;
+    }
+    const { appUrl } = link;
+    if (appUrl && openMapApp({ ...link, appUrl })) e.preventDefault();
   };
 
   return (
