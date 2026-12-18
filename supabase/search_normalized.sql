@@ -4,7 +4,7 @@
 --   "한국맥도날드장안 사거리점" → "맥도날드장안사거리점" / "메가엠지씨커피 방학점" → "메가커피방학점" / "케이에프씨KFC목동점 코리아" → "kfc목동점코리아"
 -- 지점명(○○점)은 남겨 둔다 (지점 구분은 앱의 검색 순위에서).
 --
--- ⚠️ 1 → 2 → 3단계를 "한 단계씩 드래그로 선택해서" 실행한다. 새 앱 코드를 배포하기 전에 3단계까지 끝낸다
+-- ⚠️ 1 → 2 → 3 → 4단계를 "한 단계씩 드래그로 선택해서" 실행한다. 새 앱 코드를 배포하기 전에 3단계까지 끝낸다
 --    (칸이 없으면 앱이 예전 name 검색을 쓰지만, 칸만 있고 백필·인덱스가 덜 됐으면 검색에서 빠지는 매장이 생긴다).
 -- 여러 번 실행해도 안전하다. 파일 전체를 한 번에 실행하지 않는다.
 
@@ -144,6 +144,24 @@ select cron.schedule('places-normalized-index', '10 seconds', $job$
 $job$);
 
 -- 3-2) 완료 확인: 두 줄(places_normalized_name_idx, places_normalized_name_trgm_idx)만 나오면 끝
+select indexname from pg_indexes where schemaname = 'public' and indexname like 'places_normalized%';
+
+-- ═════════════════════════════════════════════
+-- 4단계. '내 주변' 첫 검색 속도용 인덱스 — 3단계가 끝난 뒤 한 번 (이것도 DB 안에서 만든다)
+--   이름 + 좌표를 한 인덱스에 묶어, 전국의 그 브랜드 매장을 다 읽지 않고 근처 것만 읽는다
+--   시작 일치·정렬도 이 인덱스가 대신하므로 이름만 있던 places_normalized_name_idx 는 지운다
+-- ═════════════════════════════════════════════
+
+-- 4-1) 예약 걸기
+select cron.schedule('places-normalized-geo-index', '10 seconds', $job$
+  set statement_timeout = '30min';
+  create index if not exists places_normalized_name_geo_idx on public.places (normalized_name, lat, lng);
+  drop index if exists public.places_normalized_name_idx;
+  analyze public.places;
+  select cron.unschedule('places-normalized-geo-index');
+$job$);
+
+-- 4-2) 완료 확인: places_normalized_name_geo_idx, places_normalized_name_trgm_idx 두 줄이면 끝
 select indexname from pg_indexes where schemaname = 'public' and indexname like 'places_normalized%';
 
 -- ═════════════════════════════════════════════

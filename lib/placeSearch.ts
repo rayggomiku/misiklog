@@ -94,6 +94,13 @@ const sanitize = (s: string) => s.replace(/[,()"\\*%:]/g, "").trim();
 export const SEARCH_RESULT_LIMIT = 50;
 /** 띄어쓰기 · 중간 글자 무시 검색 · 주변 검색에서 각각 가져오는 최대 행 수 */
 const FLEX_FETCH_LIMIT = 30;
+/**
+ * 주변 '시작 일치' 후보를 받는 최대 행 수. 도심에는 5km 안에 같은 브랜드가 200곳 넘게 있어,
+ * 넉넉히 받아 가까운 순으로 추려야 바로 앞 지점이 빠지지 않는다
+ */
+const NEAR_CANDIDATES = 300;
+/** 주변 매장을 이미 찾았을 때, 순위가 뒤인 '포함' 보충 검색을 기다려 주는 최대 시간(ms) */
+const NEAR_EXTRA_WAIT_MS = 500;
 /** 주변 상호명 검색 반경 (위도 ±0.05° ≈ 5.5km) */
 const NEAR_SEARCH_DEG = 0.05;
 
@@ -128,7 +135,7 @@ let hasNormalizedName = true;
 
 /**
  * 상호명으로 매장 찾기 (모든 단어 AND). /search 와 지도 검색이 함께 쓴다. 정렬은 하지 않는다 → nameMatchScore.
- *  - 주변: near 주변(≈5km)에서 포함 — 프랜차이즈 근처 지점이 빠지지 않게
+ *  - 주변: near 주변(≈5km)에서 시작 일치 → 모자라면 포함 — 프랜차이즈 근처 지점이 빠지지 않게
  *  - 시작 일치: 붙여 쓴 검색어로 시작, 이름순이라 똑같은 이름이 맨 앞 — 2글자 브랜드(교촌·공차)도 인덱스를 탄다
  *  - 포함 / 중간 글자 무시
  * 2글자 이하 단어뿐이면 '포함' 은 trigram 을 못 타 시간 초과가 나기 쉬우므로, 시작 일치로 limit 을 채웠으면 건너뛴다 (full).
@@ -177,22 +184,58 @@ export async function fetchPlacesByName(
       .lte("lng", c.lng + lngDeg);
   };
   /** build(정규화 칸 사용 여부). 칸이 아직 없는 DB 면 예전처럼 name 으로 다시 찾는다 */
-  const run = async (build: (normalized: boolean) => Query | null, rows: number): Promise<Place[]> => {
+  const run = async (
+    build: (normalized: boolean) => Query | null,
+    rows: number,
+    { onFail, stop = signal }: { onFail?: () => void; stop?: AbortSignal } = {}
+  ): Promise<Place[]> => {
     const normalized = hasNormalizedName;
     const query = build(normalized)?.limit(rows);
     if (!query) return [];
-    const { data, error } = await (signal ? query.abortSignal(signal) : query).overrideTypes<Place[], { merge: false }>();
+    const { data, error } = await (stop ? query.abortSignal(stop) : query).overrideTypes<Place[], { merge: false }>();
     if (normalized && isMissingSchema(error)) {
       hasNormalizedName = false;
-      return run(build, rows);
+      return run(build, rows, { onFail, stop });
     }
     // 보조 검색이 실패(시간 초과 등)해도 나머지 결과는 보여 준다
-    if (error && !signal?.aborted) console.warn("[placeSearch] 상호명 검색 실패", error.message);
+    if (error) {
+      onFail?.();
+      if (!stop?.aborted) console.warn("[placeSearch] 상호명 검색 실패", error.message);
+    }
     return (data ?? []).map(pickPlace);
   };
 
   const joined = terms.map((t) => t.text).join("");
-  const nearby = run((n) => (near ? inNearBox(contains(n), near) : null), options.nearLimit);
+  // 주변: 첫 단어로 시작하는 매장부터 — (normalized_name, lat, lng) 인덱스 안에서 위치까지 걸러 첫 검색도 빠르다.
+  // 모자랄 때만 포함으로 더 찾는다 (전국의 그 브랜드를 다 읽어 캐시에 없으면 몇 초 걸릴 수 있다)
+  const findNearby = async (c: { lat: number; lng: number }) => {
+    let failed = false;
+    const startsWithFirst = (n: boolean) => {
+      if (!n) return null;
+      const q = base().like("normalized_name", `${terms[0].text}%`);
+      return inNearBox(terms.slice(1).reduce((acc, t) => acc.like("normalized_name", `%${t.text}%`), q), c)
+        // 이름순 정렬 = 위 인덱스의 순서 → DB 가 위치 인덱스로 주변 매장을 다 훑는 느린 길 대신 이 인덱스를 고르게
+        .order("normalized_name");
+    };
+    const candidates = await run(startsWithFirst, NEAR_CANDIDATES, { onFail: () => (failed = true) });
+    const first = candidates
+      .map((p) => ({ p, d: distanceMeters(c, p) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, options.nearLimit)
+      .map(({ p }) => p);
+    // 시간 초과였다면 더 무거운 포함 검색으로 또 기다리게 하지 않는다
+    if (failed || first.length >= options.nearLimit || signal?.aborted) return first;
+    const extra = new AbortController();
+    const stop = () => extra.abort();
+    signal?.addEventListener("abort", stop);
+    // 앞세울 주변 매장이 이미 있으면 보충 검색은 잠깐만 기다린다 (없으면 끝까지)
+    const timer = first.length > 0 ? setTimeout(stop, NEAR_EXTRA_WAIT_MS) : undefined;
+    const more = await run((n) => inNearBox(contains(n), c), options.nearLimit, { stop: extra.signal });
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+    return [...first, ...more];
+  };
+  const nearby = near ? findNearby(near) : [];
   const prefixed = run(
     (n) => (n ? base().like("normalized_name", `${joined}%`).order("normalized_name") : null),
     options.limit
