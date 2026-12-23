@@ -12,12 +12,12 @@ export async function GET(request: Request, { params }: RouteContext<"/api/matpl
   const spec = parseExportFile(file);
   if (!isUuid(id) || !spec) return new Response("잘못된 주소예요.", { status: 400 });
   const supabase = await createClient();
-  const { data, error } = await supabase.from("matply_exports").select("kind, snapshot").eq("id", id).maybeSingle();
+  const { data, error } = await supabase.from("matply_exports").select("kind, snapshot, created_at").eq("id", id).maybeSingle();
   if (error) console.error("[matply] 내보내기 조회 실패", error);
   if (!data || data.kind !== spec.kind) return new Response("이미지를 찾을 수 없어요.", { status: 404 });
   const download = new URL(request.url).searchParams.has("download");
   try {
-    const image = await renderExport(data.snapshot as MatplySnapshot, spec, {
+    const image = await renderExport(data.snapshot as MatplySnapshot, spec, data.created_at, {
       "Cache-Control": "private, max-age=86400",
       ...(download ? { "Content-Disposition": `attachment; filename="matply-${file}"` } : {}),
     });

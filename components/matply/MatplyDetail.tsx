@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bookmark, EllipsisVertical, Heart, ImageDown, MessageCircle, Navigation, Share2 } from "lucide-react";
+import { Bookmark, EllipsisVertical, Heart, ImageDown, LayoutGrid, List, MessageCircle, Navigation, Share2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { currentPath, loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
@@ -19,7 +19,7 @@ import ExpandableText from "@/components/ui/ExpandableText";
 import { SortButton } from "@/components/rankings/RankingControls";
 import MatplyComments from "@/components/matply/MatplyComments";
 import MatplyMap from "@/components/matply/MatplyMap";
-import { EmptyState, MatplyHeader, PRIMARY, RatingGauge, RatingValue, SafeImg, SECONDARY, Sheet, SponsorBadge, useMyId, useNotices } from "@/components/matply/ui";
+import { EmptyState, MatplyCover, MatplyHeader, PhotoCell, PRIMARY, RatingValue, SafeImg, SECONDARY, Sheet, SponsorBadge, useMyId, useNotices } from "@/components/matply/ui";
 
 type Sort = "order" | "rating" | "near";
 const SORTS: { key: Sort; label: string }[] = [
@@ -40,6 +40,7 @@ export default function MatplyDetail({ id }: { id: string }) {
   const [error, setError] = useState<"missing" | "failed" | null>(null);
   const [reload, setReload] = useState(0);
   const [sort, setSort] = useState<Sort>("order");
+  const [view, setView] = useState<"grid" | "list">("grid");
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<"menu" | "share" | "created" | null>(null);
@@ -253,6 +254,10 @@ export default function MatplyDetail({ id }: { id: string }) {
     showToast(m.is_team_pick ? "팀 추천에서 뺐어요" : "팀 추천에 올렸어요");
   }
 
+  /** 지도 핀과 같은 번호 */
+  const number = (placeId: string) => (
+    <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gray-900/80 px-1 text-[11px] font-semibold text-white">{numbers.get(placeId)}</span>
+  );
   const iconButton = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-700 active:bg-gray-100";
   const menuItem = "flex h-13 min-h-12 w-full items-center text-left text-[15px] font-medium active:bg-gray-50";
 
@@ -276,19 +281,25 @@ export default function MatplyDetail({ id }: { id: string }) {
       </p>
 
       <section className="px-5 pb-5 pt-5">
-        <h1 className="break-keep text-[28px] font-[850] leading-tight tracking-tight">{m.title}</h1>
-        {m.description && <ExpandableText maxLines={4} wrapperClassName="mt-2" className="whitespace-pre-line text-[15px] leading-relaxed text-gray-700">{m.description}</ExpandableText>}
-        <div className="mt-4 flex items-center gap-2.5">
-          <Link href={`/users/${m.author.id}`} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
-            <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-orange-100 text-sm font-bold text-orange-600">
-              {authorName[0]}
-              {m.author.avatar_url && <SafeImg src={m.author.avatar_url} className="absolute inset-0 h-full w-full object-cover" />}
-            </span>
-            <span className="truncate text-[15px] font-bold">{authorName}</span>
-          </Link>
-          {!guest && !m.is_mine && <FollowButton following={m.following} busy={busy} onClick={toggleFollow} size="md" />}
+        <div className="flex gap-4">
+          <div className="w-[148px] shrink-0">
+            <MatplyCover covers={m.places.flatMap((p) => p.photo_url ?? [])} words={m.places.filter((p) => !p.photo_url).map((p) => p.menu || p.name)} count={m.places.length} />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col justify-end">
+            <h1 className="break-keep text-xl font-semibold leading-snug">{m.title}</h1>
+            <Link href={`/users/${m.author.id}`} className="mt-1 flex min-h-11 min-w-0 items-center gap-2">
+              <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-100 text-xs font-semibold text-gray-600">
+                {authorName[0]}
+                {m.author.avatar_url && <SafeImg src={m.author.avatar_url} className="absolute inset-0 h-full w-full object-cover" />}
+              </span>
+              <span className="truncate text-[13px] font-medium">{authorName}</span>
+            </Link>
+            {m.published_at && <p className="text-xs text-gray-500">{new Date(m.published_at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })} 올림</p>}
+            {!guest && !m.is_mine && <div className="mt-2"><FollowButton following={m.following} busy={busy} onClick={toggleFollow} size="md" /></div>}
+          </div>
         </div>
-        <div className="mt-3 flex items-center gap-4 text-sm font-semibold text-gray-700">
+        {m.description && <ExpandableText maxLines={3} wrapperClassName="mt-4" className="whitespace-pre-line text-[13px] leading-relaxed text-gray-700">{m.description}</ExpandableText>}
+        <div className="mt-3 flex items-center gap-4 border-t border-gray-100 pt-1 text-[13px] text-gray-700">
           <button type="button" onClick={toggleLike} disabled={guest || m.is_mine} aria-pressed={m.liked} aria-label={`좋아요 ${m.like_count}`} className="flex min-h-11 items-center gap-1.5">
             <Heart size={20} className={m.liked ? "fill-orange-500 text-orange-500" : ""} /> {m.like_count}
           </button>
@@ -296,8 +307,8 @@ export default function MatplyDetail({ id }: { id: string }) {
           <span className="flex items-center gap-1.5" aria-label={`담은 사람 ${m.save_count}명`}><Bookmark size={20} /> {m.save_count}</span>
         </div>
         {!guest && !m.is_mine && (
-          <p className="mt-2 rounded-xl bg-orange-50 px-4 py-3 text-[15px] font-bold text-gray-900">
-            {m.places.length}곳 중 <span className="text-orange-600">{visited}곳</span> 가봤어요
+          <p className="mt-1 text-[13px] text-gray-700">
+            {m.places.length}곳 중 <b className="font-semibold text-gray-900">{visited}곳</b> 가봤어요
           </p>
         )}
       </section>
@@ -305,23 +316,45 @@ export default function MatplyDetail({ id }: { id: string }) {
       <div className="px-5"><MatplyMap places={mapPlaces} onSelect={scrollToPlace} /></div>
 
       <div className="mt-3 flex h-11 items-center border-b border-gray-100 px-5">
-        <p className="min-w-0 flex-1 text-[13px] text-gray-500">{m.places.length}곳</p>
+        <h2 className="min-w-0 flex-1 text-[15px] font-semibold">가게 <span className="font-normal text-gray-500">{m.places.length}</span></h2>
         <SortButton tone="light" sorts={SORTS} sort={sort} onSort={(key) => (key === "near" ? sortNear() : setSort(key))} />
+        {([["grid", "격자로 보기", LayoutGrid], ["list", "목록으로 보기", List]] as const).map(([key, label, Icon]) => (
+          <button key={key} type="button" aria-label={label} aria-pressed={view === key} onClick={() => setView(key)} className={`flex h-11 w-10 shrink-0 items-center justify-center last:-mr-2.5 ${view === key ? "text-gray-900" : "text-gray-300"}`}><Icon size={19} strokeWidth={1.8} /></button>
+        ))}
       </div>
 
+      {view === "grid" ? (
+        <ol className="grid grid-cols-3 gap-x-2 gap-y-[18px] px-5 py-4">
+          {sorted.map((p) => (
+            <li key={p.id} id={`place-${p.id}`} className="min-w-0">
+              <Link href={`/places/${p.id}`} className="block active:opacity-80">
+                <span className="relative block">
+                  <PhotoCell src={p.photo_url} word={p.menu || categoryLabel(p.category)} className="rounded-md border border-gray-200" />
+                  {number(p.id)}
+                  {p.is_sponsored && <span className="absolute bottom-1.5 left-1.5 flex"><SponsorBadge /></span>}
+                </span>
+                <span className="mt-2 block truncate text-[13px] font-medium">{p.name}</span>
+                <span className="flex items-center gap-1.5 text-xs text-gray-500">
+                  {p.rating != null ? <RatingValue rating={p.rating} className="shrink-0 font-semibold text-gray-900" /> : <span className="shrink-0">가고 싶은 곳</span>}
+                  <span className="truncate">{here && sort === "near" ? formatDistance(distanceMeters(here, p)) : dongOf(p)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      ) : (
       <ol className="divide-y divide-gray-100 px-5">
         {sorted.map((p) => (
-          <li key={p.id} id={`place-${p.id}`} className="py-5">
+          <li key={p.id} id={`place-${p.id}`} className="py-4">
             <div className="flex gap-3.5">
-              <Link href={`/places/${p.id}`} className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-orange-500" aria-label={`${p.name} 상세`}>
-                <span className="absolute inset-0 flex items-center justify-center p-1.5 pt-7 text-center text-[13px] font-extrabold leading-tight text-white">{p.menu || p.name}</span>
-                {p.photo_url && <SafeImg src={p.photo_url} className="absolute inset-0 h-full w-full object-cover" />}
-                <span className="absolute left-1.5 top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-orange-500 px-1 text-xs font-extrabold text-white ring-2 ring-white">{numbers.get(p.id)}</span>
+              <Link href={`/places/${p.id}`} className="relative block w-[72px] shrink-0 self-start" aria-label={`${p.name} 상세`}>
+                <PhotoCell src={p.photo_url} word={p.menu || categoryLabel(p.category)} className="rounded-md border border-gray-200" />
+                {number(p.id)}
               </Link>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start gap-1">
                   <Link href={`/places/${p.id}`} className="min-w-0 flex-1">
-                    <span className="block truncate text-[17px] font-extrabold">{p.name}</span>
+                    <span className="block truncate text-[15px] font-medium">{p.name}</span>
                     <span className="block truncate text-[13px] text-gray-500">
                       {[here && sort === "near" ? formatDistance(distanceMeters(here, p)) : null, dongOf(p), p.menu ?? categoryLabel(p.category)].filter(Boolean).join(" · ")}
                     </span>
@@ -333,20 +366,13 @@ export default function MatplyDetail({ id }: { id: string }) {
                     </button>
                   )}
                 </div>
-                {p.rating != null ? (
-                  <div className="mt-1.5 flex items-center gap-2.5">
-                    <RatingValue rating={p.rating} className="text-lg font-extrabold leading-none text-orange-600" />
-                    <RatingGauge rating={p.rating} />
-                  </div>
-                ) : (
-                  <span className="mt-1.5 inline-block rounded-full border border-orange-300 px-2 py-0.5 text-xs font-bold text-orange-600">가고 싶은 곳</span>
-                )}
+                <p className="mt-1 text-[13px]">{p.rating != null ? <RatingValue rating={p.rating} className="font-semibold text-gray-900" /> : <span className="text-gray-500">가고 싶은 곳</span>}</p>
                 {!guest && !m.is_mine && (
                   <p className="mt-1 text-[13px] text-gray-500">내 별점 {p.my_rating != null ? <RatingValue rating={p.my_rating} className="font-bold text-gray-900" /> : "없음"}</p>
                 )}
+                {p.memo && <p className="mt-1 break-keep text-[13px] leading-snug text-gray-700">{p.memo}</p>}
               </div>
             </div>
-            {p.memo && <p className="mt-3 break-keep text-[15px] leading-relaxed text-gray-800">{p.memo}</p>}
             <a
               href={naverRouteLink(p, "", false).webUrl}
               target="_blank"
@@ -359,7 +385,8 @@ export default function MatplyDetail({ id }: { id: string }) {
           </li>
         ))}
       </ol>
-      <p className="px-5 pb-6 text-xs text-gray-500">별점은 5점 만점이에요. 게이지의 세로선은 3.0 맛집선이에요.</p>
+      )}
+      <p className="px-5 pb-6 text-xs text-gray-500">별점은 5점 만점, 3.0부터 맛집이에요.</p>
 
       {m.status === "published" && (
         <MatplyComments
@@ -382,7 +409,7 @@ export default function MatplyDetail({ id }: { id: string }) {
           )
         ) : (
           <button type="button" onClick={guest ? saveAsGuest : saveAll} disabled={busy || myId === undefined || allSaved} className={`${PRIMARY} w-full shadow-lg`}>
-            <Bookmark size={18} /> {allSaved ? `${m.places.length}곳 모두 저장했어요` : `${m.places.length}곳 내 스푼마크에 저장`}
+            <Bookmark size={18} /> {allSaved ? `${m.places.length}곳 모두 담았어요` : `${m.places.length}곳 통째로 담기`}
           </button>
         )}
       </div>

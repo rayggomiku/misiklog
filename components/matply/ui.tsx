@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Heart, Bookmark, Star } from "lucide-react";
+import { ArrowLeft, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
-import { formatRating, titleLines, VISIBILITY, type MatplyCard } from "@/lib/matply";
+import { formatRating, VISIBILITY, type MatplyCard } from "@/lib/matply";
 
-/** 5칸 게이지 + 3.0 맛집선 — 맛플리 공통 시그니처 (이미지는 lib/matplyImages.tsx 의 Gauge 와 같은 모양) */
+/** 5칸 게이지 + 3.0 맛집선 — 맛플리 공통 시그니처 */
 export function RatingGauge({ rating, label = false }: { rating: number; label?: boolean }) {
   return (
     <div role="img" aria-label={`별점 ${formatRating(rating)}점, 맛집 기준 3.0점`} className="relative w-full">
@@ -37,45 +37,46 @@ export function SafeImg({ src, alt = "", className }: { src: string; alt?: strin
   return <img src={src} alt={alt} loading="lazy" className={className} onError={() => setBroken(src)} />;
 }
 
-/** 자동 표지: 사진 4장이면 2×2, 1~3장이면 첫 사진, 없으면 메뉴 이름 카드 */
-export function MatplyCover({ covers, names, title }: { covers: string[]; names: string[]; title: string }) {
-  const shown = covers.length >= 4 ? covers.slice(0, 4) : covers.slice(0, 1);
+/** 액자 한 칸 (3:4). 사진이 없거나 불러오지 못하면 메뉴 이름이 보인다 */
+export function PhotoCell({ src, word, className = "" }: { src?: string | null; word: string; className?: string }) {
   return (
-    <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl bg-orange-500">
-      <div className="absolute inset-0 flex flex-col justify-between p-3 text-lg font-extrabold leading-tight text-white/90" aria-hidden>
-        <span className="line-clamp-2 break-all">{names[0]}</span>
-        <span className="line-clamp-2 break-all text-right">{names[1]}</span>
-      </div>
-      <div className={`absolute inset-0 grid ${shown.length === 4 ? "grid-cols-2 grid-rows-2" : ""}`}>
-        {shown.map((src, i) => (
-          <SafeImg key={src + i} src={src} className="h-full min-h-0 w-full object-cover" />
-        ))}
-      </div>
-      <div className={`absolute inset-x-0 top-1/2 -translate-y-1/2 px-3 py-3 text-white ${covers.length ? "bg-orange-500" : "bg-gray-900"}`}>
-        {titleLines(title || "제목 없음").map((line, i) => (
-          <span key={i} className="block whitespace-nowrap text-[15px] font-[850] leading-snug tracking-tight">{line}</span>
-        ))}
-      </div>
+    <span className={`relative block aspect-[3/4] w-full overflow-hidden bg-white ${className}`}>
+      <span className="absolute inset-0 flex items-center justify-center p-1.5 text-center text-xs leading-tight text-gray-600"><span className="line-clamp-3 break-words">{word}</span></span>
+      {src && <SafeImg src={src} className="absolute inset-0 h-full w-full object-cover" />}
+    </span>
+  );
+}
+
+/** 자동 표지 = 액자: 사진 4장을 얇은 틀에. 모자란 칸은 사진 없는 가게의 메뉴 이름, 사진이 1장이면 그 한 장만 크게 */
+export function MatplyCover({ covers, words, count }: { covers: string[]; words: string[]; count: number }) {
+  const rest = `가게 ${count}곳`;
+  return (
+    <div className="overflow-hidden rounded-md bg-gray-300 p-[3px]" aria-hidden>
+      {covers.length === 1 ? (
+        <PhotoCell src={covers[0]} word={rest} className="rounded-[3px]" />
+      ) : (
+        <div className="grid grid-cols-2 gap-[3px]">
+          {[0, 1, 2, 3].map((i) => <PhotoCell key={i} src={covers[i]} word={covers[i] ? "" : words[i - covers.length] ?? rest} className="rounded-[3px]" />)}
+        </div>
+      )}
     </div>
   );
 }
 
 export function MatplyCardItem({ m, href, children }: { m: MatplyCard; href?: string; children?: ReactNode }) {
+  const counts = [`가게 ${m.place_count}곳`, `좋아요 ${m.like_count.toLocaleString("ko-KR")}`, m.comment_count != null ? `댓글 ${m.comment_count}` : null].filter(Boolean).join(" · ");
   return (
     <li className="min-w-0">
       <Link href={href ?? `/matply/${m.id}`} className="block active:opacity-80">
-        <MatplyCover covers={m.covers} names={m.names} title={m.title} />
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-500">
+        <MatplyCover covers={m.covers} words={m.words ?? []} count={m.place_count} />
+        <p className="mt-2.5 line-clamp-2 break-keep text-[15px] font-medium leading-snug">{m.title || "제목 없음"}</p>
+        {m.description && <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-gray-500">{m.description}</p>}
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs text-gray-700">
           {m.is_sponsored && <SponsorBadge />}
           <span className="truncate">{m.author.nickname ?? "스푼마크 회원"}</span>
-          <span className="shrink-0">· {m.place_count}곳</span>
+          {m.visibility !== "public" && <span className="shrink-0 text-gray-400">{VISIBILITY.find((v) => v.key === m.visibility)?.label}</span>}
         </p>
-        {m.description && <p className="mt-0.5 line-clamp-1 text-[13px] text-gray-800">{m.description}</p>}
-        <p className="mt-1 flex items-center gap-2.5 text-xs font-semibold text-gray-600">
-          <span className="flex items-center gap-0.5" aria-label={`담은 사람 ${m.save_count}명`}><Bookmark size={13} />{m.save_count}</span>
-          <span className="flex items-center gap-0.5" aria-label={`좋아요 ${m.like_count}개`}><Heart size={13} />{m.like_count}</span>
-          {m.visibility !== "public" && <span className="text-gray-400">{VISIBILITY.find((v) => v.key === m.visibility)?.label}</span>}
-        </p>
+        <p className="mt-0.5 truncate text-xs tracking-tight text-gray-500">{counts}</p>
       </Link>
       {children}
     </li>

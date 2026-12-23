@@ -8,14 +8,14 @@ import { loginHref } from "@/lib/loginNext";
 import { copyText } from "@/lib/share";
 import { isInAppBrowser } from "@/lib/openMapApp";
 import { EXPORT_MAX, fetchMatply, matplyErrorMessage, matplyUrl, MATPLY_MIN, postText, replyText, type Matply, type MatplySnapshot } from "@/lib/matply";
-import { exportImageUrl, feedFiles, STICKER_VARIANTS, stickerFiles, type ExportKind, type StickerBoard, type StickerVariant } from "@/lib/matplyExport";
+import { exportImageUrl, feedFiles, STICKER_VARIANTS, stickerFiles, type ExportKind, type StickerVariant } from "@/lib/matplyExport";
 import { preloadFile, saveImages, type SaveItem } from "@/lib/matplySave";
 import { EmptyState, MatplyHeader, PRIMARY, RatingValue, SECONDARY, useMyId, useNotices } from "@/components/matply/ui";
 
 const KINDS: { key: ExportKind; label: string; hint: string }[] = [
-  { key: "feed", label: "피드 묶음", hint: "표지 · 가게 · 지도" },
-  { key: "story", label: "스토리", hint: "한 장" },
-  { key: "sticker", label: "릴스 스티커", hint: "투명 배경" },
+  { key: "feed", label: "피드 묶음", hint: "메뉴판 · 가게 사진" },
+  { key: "story", label: "스토리", hint: "영수증 한 장" },
+  { key: "sticker", label: "릴스 스티커", hint: "작은 메뉴판" },
 ];
 type Made = { id: string; kind: ExportKind; snapshot: MatplySnapshot };
 
@@ -76,7 +76,6 @@ function OwnerExport({ m }: { m: Matply }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [variant, setVariant] = useState<StickerVariant>("basic");
-  const [board, setBoard] = useState<StickerBoard>("clear");
   const resultRef = useRef<HTMLDivElement>(null);
 
   // 내 맛플리의 '길찾기 1위 가게' 제안에서 온 경우: ?kind=sticker&place=
@@ -117,9 +116,9 @@ function OwnerExport({ m }: { m: Matply }) {
   const items = useMemo<SaveItem[]>(() => {
     if (!made) return [];
     const n = made.snapshot.places.length;
-    const files = made.kind === "feed" ? feedFiles(n) : made.kind === "story" ? ["story"] : stickerFiles(n, variant, board);
+    const files = made.kind === "feed" ? feedFiles(n) : made.kind === "story" ? ["story"] : stickerFiles(n, variant);
     return files.map((f) => ({ name: `matply-${f}.png`, url: exportImageUrl(made.id, f), downloadUrl: exportImageUrl(made.id, f, true) }));
-  }, [made, variant, board]);
+  }, [made, variant]);
   const link = m.visibility === "private" ? null : typeof window === "undefined" ? "" : matplyUrl(m.id);
   const copyThis = async (text: string, what: string) => showToast((await copyText(text)) ? `${what} 복사했어요` : "복사하지 못했어요. 글을 길게 눌러 복사해 주세요.");
   const post = made ? postText(made.snapshot, link) : "";
@@ -171,8 +170,6 @@ function OwnerExport({ m }: { m: Matply }) {
                 <button key={v.key} type="button" aria-pressed={variant === v.key} onClick={() => setVariant(v.key)}
                   className={`h-10 rounded-full border px-4 text-sm ${variant === v.key ? "border-gray-900 bg-gray-900 font-bold text-white" : "border-gray-200"}`}>{v.label}</button>
               ))}
-              <button type="button" role="switch" aria-checked={board === "dark"} onClick={() => setBoard(board === "dark" ? "clear" : "dark")}
-                className={`h-10 rounded-full border px-4 text-sm ${board === "dark" ? "border-orange-500 bg-orange-50 font-bold text-orange-700" : "border-gray-200"}`}>어두운 판</button>
             </div>
           )}
           <Images key={items[0]?.url} items={items} kind={made.kind} />
@@ -232,7 +229,7 @@ function Images({ items, kind }: { items: SaveItem[]; kind: ExportKind }) {
     }
     if (result === "long-press") setMode("long-press");
   }
-  const size = kind === "feed" ? "aspect-[3/4] w-56" : kind === "story" ? "aspect-[9/16] w-56" : "aspect-[720/460] w-72";
+  const size = kind === "feed" ? "aspect-[3/4] w-56" : kind === "story" ? "aspect-[9/16] w-56" : "aspect-[800/330] w-72";
 
   return (
     <section aria-label="만든 이미지">

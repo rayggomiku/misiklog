@@ -43,3 +43,7 @@ next-env.d.ts
 # raw CSV data (large files)
 /data/
 .claude/worktrees/
+
+# 맛플리 시안 비교용 (내부에서만 보는 사진·캡처 — 커밋·배포 금지)
+/design-refs/
+/design-lab-output/
