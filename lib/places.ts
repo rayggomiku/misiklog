@@ -102,6 +102,14 @@ export function kakaoMapUrl(p: SearchablePlace) {
   return query ? `https://map.kakao.com/link/search/${encodeURIComponent(query)}` : "https://map.kakao.com";
 }
 
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return "";
+  }
+};
+
 /**
  * iOS 에서 여는 카카오맵 주소 (앱 스킴 대신). 둘 다 카카오가 유니버설 링크로 등록한 주소라
  * 앱이 있으면 iOS 가 앱으로, 없으면 오류 팝업 없이 웹으로 연다.
@@ -110,7 +118,9 @@ export function kakaoMapUrl(p: SearchablePlace) {
  */
 export function kakaoMapIosUrl(p: SearchablePlace, webUrl: string) {
   if (webUrl.startsWith("https://place.map.kakao.com/")) return webUrl;
-  const query = kakaoQuery(p);
+  // 웹 검색 링크와 같은 검색어 (다른 지도에서 찾은 정식 상호명으로 바뀌었을 수 있다)
+  const linked = webUrl.match(/^https:\/\/map\.kakao\.com\/link\/search\/([^?#]+)/)?.[1];
+  const query = (linked && safeDecode(linked)) || kakaoQuery(p);
   return query ? `https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(query)}` : "https://m.map.kakao.com/";
 }
 
