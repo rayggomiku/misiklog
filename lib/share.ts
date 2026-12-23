@@ -5,7 +5,7 @@ import type { Place } from "@/lib/places";
 export type ShareResult = "shared" | "cancelled" | "copied" | "failed";
 
 /** 클립보드 복사. 최신 API 를 막아 둔 브라우저(일부 인앱 브라우저)에서는 예전 방식으로 한 번 더 */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -26,21 +26,25 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** 가게 공유: 휴대폰 기본 공유 창(카카오톡 등) → 안 되면 가게 상세 링크 복사 */
-export async function sharePlace(place: Place): Promise<ShareResult> {
-  const url = `${window.location.origin}/places/${place.id}`;
-  const address = place.road_address ?? place.address;
+/** 링크 공유: 휴대폰 기본 공유 창 → 안 되면 링크 복사 */
+export async function shareLink(data: { title: string; text: string; url: string }): Promise<ShareResult> {
   if (typeof navigator.share === "function") {
     try {
-      await navigator.share({
-        title: `${place.name} | 스푼마크`,
-        text: [`${place.name} · ${categoryLabel(place.category)}`, address].filter(Boolean).join("\n"),
-        url,
-      });
+      await navigator.share(data);
       return "shared";
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
     }
   }
-  return (await copyText(url)) ? "copied" : "failed";
+  return (await copyText(data.url)) ? "copied" : "failed";
+}
+
+/** 가게 공유: 휴대폰 기본 공유 창(카카오톡 등) → 안 되면 가게 상세 링크 복사 */
+export async function sharePlace(place: Place): Promise<ShareResult> {
+  const address = place.road_address ?? place.address;
+  return shareLink({
+    title: `${place.name} | 스푼마크`,
+    text: [`${place.name} · ${categoryLabel(place.category)}`, address].filter(Boolean).join("\n"),
+    url: `${window.location.origin}/places/${place.id}`,
+  });
 }

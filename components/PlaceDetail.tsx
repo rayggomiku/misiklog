@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bookmark, Pencil, PenLine, Share2, Sparkles } from "lucide-react";
+import { ArrowLeft, Bookmark, ListPlus, Pencil, PenLine, Share2, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { PLACE_COLUMNS, pickPlace, type Place } from "@/lib/places";
 import {
@@ -21,6 +21,7 @@ import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import { ShareButton } from "@/components/place/PlaceActions";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PredictedRating from "@/components/place/PredictedRating";
+import AddToMatplySheet from "@/components/matply/AddToMatplySheet";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 import { usePlaceHours } from "@/components/place/BusinessHours";
 import { categoryLabel } from "@/lib/categories";
@@ -62,6 +63,7 @@ export default function PlaceDetail({ id }: { id: string }) {
   const [loginPrompt, setLoginPrompt] = useState<string | null>(null);
   /** 가게 정보 수정 시트: false = 닫힘, "hours" = [영업시간 추가/수정] 으로 열어 영업시간 칸에 바로 커서 */
   const [editOpen, setEditOpen] = useState<false | "info" | "hours">(false);
+  const [matplyOpen, setMatplyOpen] = useState(false);
   const [hours, setHours] = usePlaceHours(id);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -334,6 +336,15 @@ export default function PlaceDetail({ id }: { id: string }) {
               >
                 <PenLine size={17} />이 곳에 기록 남기기
               </Link>
+              {/* 비로그인은 바로 새 맛플리 만들기로 (저장할 때 로그인) */}
+              <button
+                type="button"
+                disabled={myId === undefined}
+                onClick={() => (myId ? setMatplyOpen(true) : router.push(`/matply/new?placeId=${place.id}`))}
+                className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-gray-200 text-[15px] font-semibold text-gray-800 active:bg-gray-50"
+              >
+                <ListPlus size={18} />맛플리에 담기
+              </button>
             </section>
           </>
 
@@ -417,6 +428,17 @@ export default function PlaceDetail({ id }: { id: string }) {
         >
           {toast}
         </p>
+      )}
+      {matplyOpen && place && (
+        <AddToMatplySheet
+          placeId={place.id}
+          placeName={place.name}
+          onClose={() => setMatplyOpen(false)}
+          onDone={(message) => {
+            setMatplyOpen(false);
+            showToast(message);
+          }}
+        />
       )}
       {editOpen && place && hours !== undefined && (
         <PlaceEditSheet
