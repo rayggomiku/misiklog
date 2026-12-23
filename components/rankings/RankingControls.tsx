@@ -390,7 +390,7 @@ function RegionSheet({
 }
 
 /** 단일 정렬 버튼 → 작은 선택 메뉴 (바깥 누르기 · Esc 로 닫힘) */
-function SortButton<S extends string>({
+export function SortButton<S extends string>({
   sorts,
   sort,
   onSort,

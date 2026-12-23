@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`, 맛플리 `supabase/matply.sql` — **`notify_report_result` · reports 신고 추가 정책 최신 정의**, 위 파일들 다음에 실행)
 
 > **외래키 인덱스 규칙**: users 를 참조하는 칸을 새로 만들면 그 칸 인덱스도 함께 만든다 (탈퇴 시 cascade·set null 이 테이블 전체를 훑지 않도록). 작성자·처리자처럼 null 이 많은 칸은 `where … is not null` 부분 인덱스. 점검 쿼리는 `withdraw_perf.sql` 맨 아래.
 
@@ -186,8 +186,8 @@ AI 는 서버 환경변수 `GEMINI_API_KEY` (모델 기본 gemini-3.5-flash-lite
 | --- | --- | --- |
 | id | uuid | PK, 자동 생성 |
 | reporter_id | uuid | not null, 신고한 사람, 기본 `auth.uid()`, `users.id` 참조 (cascade — 탈퇴하면 신고 내역도 삭제) |
-| target_type | text | not null, `'review'` / `'place'` |
-| target_id | uuid | not null, 신고 대상 id (reviews.id 또는 places.id, 외래키 없음 — 대상이 지워져도 신고는 남음) |
+| target_type | text | not null, `'review'` / `'place'` / `'matply'` / `'matply_comment'` (`matply.sql`) |
+| target_id | uuid | not null, 신고 대상 id (reviews.id · places.id · matplies.id · matply_comments.id, 외래키 없음 — 대상이 지워져도 신고는 남음) |
 | reason | text | not null, 1~30자. 리뷰 사유: `'욕설·비방'` / `'광고·홍보성 리뷰'` / `'허위 정보'` / `'부적절한 사진'` / `'기타'` (`components/ReportSheet.tsx`) |
 | detail | text | 추가 내용 (선택, 최대 500자) |
 | created_at | timestamptz | 기본 now() |
@@ -303,6 +303,41 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 > reviews 에서 작성자를 붙일 때는 반드시 외래키 이름을 지정한다: `user:users!reviews_user_id_fkey(nickname, avatar_url)`
 > (그냥 `users(...)` 로 쓰면 PGRST201 에러로 리뷰 목록 전체가 실패한다.) follows 에서 붙일 때도 `users!follows_follower_id_fkey` / `users!follows_following_id_fkey` 로 지정한다.
 
+### 맛플리 (`matply.sql`) — 가게 3~50곳을 묶은 목록
+> **matplies · matply_places · matply_events 는 앱에서 직접 조회·수정할 수 없다** (권한 없음). 아래 RPC 로만 — '링크만' 맛플리가 목록 조회로 새지 않게 하고, 곳 수·협찬 규칙을 우회하지 못하게.
+> **별점은 저장하지 않는다.** 볼 때마다 만든 사람의 최신 리뷰(`visited_at` → `created_at`) 별점을 붙이고, 리뷰가 없으면 "가고 싶은 곳". 이미 뽑은 이미지는 `matply_exports.snapshot` 의 별점 그대로.
+
+**matplies**: id uuid PK · user_id (cascade) · title 최대 18자 · description 최대 200자 · visibility `'public'` 전체 공개 / `'link'` 링크만 / `'private'` 나만 보기 · status `'draft'` / `'published'` (되돌아가지 않음) · is_sponsored (한 곳이라도 협찬이면 true, **올린 뒤에는 false 로 돌아가지 않음**) · is_team_pick (운영자만) · published_at · created_at · updated_at
+
+**matply_places**: PK (matply_id, place_id) · position 1부터 · memo 최대 40자 · photo_url 직접 고른 대표 사진 (**본인 파일만**, null 이면 내 최근 리뷰 사진) · is_sponsored (null = 아직 안 고름, 올릴 때는 필수) · created_at
+
+| 테이블 | 컬럼 | 비고 |
+| --- | --- | --- |
+| matply_likes | user_id, matply_id (PK), created_at | 내 맛플리에는 좋아요 불가 |
+| matply_saves | user_id, matply_id (PK), created_at | 통째로 담은 기록. 가게는 bookmarks 에 저장 |
+| matply_comments | id, matply_id, user_id, body(1~300자), created_at | 답글 없음 |
+| matply_hides | user_id, matply_id (PK), created_at | 내 둘러보기에서만 숨김 |
+| matply_events | id, matply_id, place_id, kind, viewer(해시), day | kind = `'open'` / `'link_open'` / `'directions'`. 같은 사람은 하루 한 번만 |
+| matply_exports | id, matply_id, user_id, kind, place_ids(1~5곳), snapshot jsonb, created_at | kind = `'feed'` / `'story'` / `'sticker'`. 만든 순간의 제목·별점·사진·협찬. 수정 불가 |
+
+| RPC | 누가 | 하는 일 |
+| --- | --- | --- |
+| `get_matply(p_id)` → jsonb | 누구나 | 상세 한 건. 볼 수 없으면 null |
+| `list_matplies(p_scope, p_lat, p_lng, p_km, p_limit, p_offset)` → jsonb | 누구나 | p_scope = `popular`(담은 수순) · `following` · `team` · `mine` · `draft` · `saved` |
+| `list_matply_comments(p_matply, p_limit)` | 누구나 | 댓글 + 작성자, 최신순 |
+| `log_matply_event(p_matply, p_kind, p_place, p_viewer)` | 누구나 | 열림·길찾기 집계 |
+| `save_matply(p_id, p_title, p_description, p_visibility, p_publish, p_places)` → uuid | 로그인 | 만들기(p_id null)·고치기. p_places = `[{place_id, memo, photo_url, is_sponsored}]` 순서대로 |
+| `delete_matply(p_id)` | 본인·운영자 | 삭제 |
+| `add_place_to_matplies(p_place_id, p_matply_ids[], p_is_sponsored)` → int | 로그인 | 가게 하나를 내 맛플리 여러 개에 |
+| `save_all_matply_places(p_matply)` → int | 로그인 | 통째로 담기 (bookmarks + matply_saves), 새로 담긴 수 |
+| `create_matply_export(p_matply, p_kind, p_place_ids[])` → uuid | 본인 | 이미지용 스냅샷. 피드·스토리 3~5곳, 스티커 1~5곳 |
+| `set_matply_team_pick(p_id, p_on)` | 운영자 | 팀 추천 (전체 공개만) |
+| `get_matply_report_targets(p_ids[])` | 로그인 (볼 수 있는 것만) | 신고 목록에 보여줄 대상 |
+
+- **협찬 여부는 화면에서 묻지 않는다** — 앱은 `is_sponsored` 에 항상 false(= 표시 없음)를 보내고, 예전에 true 로 저장된 가게만 값과 '협찬' 표시를 유지한다.
+- 에러: 협찬 값이 비어 있음 **SM008** / 내 사진이 아님 **SM006** / 곳 수·제목 등 값 22023 / 없음 P0002 / 권한 42501.
+- 앱에서는 `lib/matply.ts` · 이미지는 서버에서 `lib/matplyImages.tsx` (`/api/matply/exports/[id]/[file]`, 본인만). 제목·본문·답장 문구는 `content/matply-copy.json`. 화면: `app/matply/`.
+
 ## 뷰
 
 ### place_stats — 식당별 별점 (읽기 전용)
@@ -321,6 +356,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 - 버킷: `review-photos` (public)
 - 누구나 조회, 로그인 유저만 업로드, 본인이 올린 파일만 삭제 가능
 - 업로드 경로 **필수**: `{user_id}/{uuid}.jpg` — 첫 폴더가 본인 `auth.uid()`가 아니면 업로드가 거부된다
+- 맛플리 대표 사진: `{user_id}/matply/{uuid}.jpg` (탈퇴 시 함께 삭제). 만든 이미지는 저장하지 않고 스냅샷으로 매번 그린다
 
 ## 보안 규칙 (RLS) 요약
 
@@ -341,6 +377,11 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | user_sanction_logs | 본인 + 운영자 | (운영자 RPC 만) | 불가 | 불가 |
 | notifications | 본인 | (운영자 RPC `send_notification` · 신고 처리 트리거 · 이용 제한 트리거만) | 본인 (읽음 여부만) | 불가 |
 | reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가, reporter_id·target_type·target_id·reason·detail 칸만) | 운영자만 (처리 상태·메모) | 불가 |
+| matplies · matply_places · matply_events | (RPC 만) | (RPC 만) | (RPC 만) | (RPC 만) |
+| matply_likes · matply_hides | 본인 | 본인 (볼 수 있는 맛플리만, 좋아요는 내 것 제외) | 불가 | 본인 |
+| matply_saves | 본인 | (RPC 만) | 불가 | 본인 |
+| matply_comments | 본인 + 맛플리 주인 + 운영자 (목록은 RPC) | 본인 (볼 수 있는 맛플리만) | 불가 | 본인 + 맛플리 주인 + 운영자 |
+| matply_exports | 본인 | (RPC 만) | 불가 | 불가 |
 
 ## 환경변수
 

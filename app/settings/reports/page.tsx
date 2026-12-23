@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight, Siren, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loginHref } from "@/lib/loginNext";
+import { fetchMatplyReportTargets, REPORT_TARGET_LABEL, type MatplyReportTarget } from "@/lib/matplyReports";
 import ExpandableText from "@/components/ui/ExpandableText";
 
 type ReportStatus = "pending" | "resolved" | "dismissed";
 
 type MyReport = {
   id: string;
-  target_type: "review" | "place";
+  target_type: keyof typeof REPORT_TARGET_LABEL;
   target_id: string;
   reason: string;
   detail: string | null;
@@ -65,6 +66,7 @@ export default function MyReportsPage() {
   const [reports, setReports] = useState<MyReport[] | null>(null);
   const [reviews, setReviews] = useState<Map<string, ReviewTarget>>(new Map());
   const [places, setPlaces] = useState<Map<string, PlaceTarget>>(new Map());
+  const [matplies, setMatplies] = useState<Map<string, MatplyReportTarget>>(new Map());
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
@@ -107,7 +109,7 @@ export default function MyReportsPage() {
 
       const reviewIds = [...new Set(list.filter((r) => r.target_type === "review").map((r) => r.target_id))];
       const placeIds = [...new Set(list.filter((r) => r.target_type === "place").map((r) => r.target_id))];
-      const [reviewRes, placeRes] = await Promise.all([
+      const [reviewRes, placeRes, matplyTargets] = await Promise.all([
         reviewIds.length
           ? supabase
               .from("reviews")
@@ -117,12 +119,14 @@ export default function MyReportsPage() {
         placeIds.length
           ? supabase.from("places").select("id, name").in("id", placeIds)
           : Promise.resolve({ data: [], error: null }),
+        fetchMatplyReportTargets(supabase, list),
       ]);
       if (cancelled) return;
       if (reviewRes.error) console.error("[settings/reports] 신고 리뷰 조회 실패", reviewRes.error);
       if (placeRes.error) console.error("[settings/reports] 신고 매장 조회 실패", placeRes.error);
       setReviews(new Map(((reviewRes.data ?? []) as unknown as ReviewTarget[]).map((r) => [r.id, r])));
       setPlaces(new Map(((placeRes.data ?? []) as unknown as PlaceTarget[]).map((p) => [p.id, p])));
+      setMatplies(matplyTargets);
       setReports(list);
     })();
     return () => {
@@ -184,6 +188,7 @@ export default function MyReportsPage() {
                 report={r}
                 review={r.target_type === "review" ? reviews.get(r.target_id) : undefined}
                 place={r.target_type === "place" ? places.get(r.target_id) : undefined}
+                matply={matplies.get(r.target_id)}
               />
             ))}
           </ul>
@@ -197,10 +202,12 @@ function ReportCard({
   report,
   review,
   place,
+  matply,
 }: {
   report: MyReport;
   review: ReviewTarget | undefined;
   place: PlaceTarget | undefined;
+  matply: MatplyReportTarget | undefined;
 }) {
   const done = report.status !== "pending";
   return (
@@ -211,7 +218,7 @@ function ReportCard({
           {STATUS_LABEL[report.status]}
         </span>
         <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">
-          {report.target_type === "review" ? "리뷰" : "가게"}
+          {REPORT_TARGET_LABEL[report.target_type]}
         </span>
         <span className="ml-auto text-gray-400">{formatDateTime(report.created_at)} 접수</span>
       </div>
@@ -239,6 +246,16 @@ function ReportCard({
             </>
           ) : (
             <p className="text-sm text-gray-400">삭제 처리된 리뷰예요.</p>
+          )
+        ) : report.target_type !== "place" ? (
+          matply ? (
+            <Link href={`/matply/${matply.matply_id}`} className="block active:opacity-70">
+              <p className="truncate text-sm font-semibold text-gray-900">{matply.title}</p>
+              <p className="mt-0.5 text-xs text-gray-500">{matply.nickname ?? "탈퇴한 회원"}</p>
+              {matply.body && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-gray-700">{matply.body}</p>}
+            </Link>
+          ) : (
+            <p className="text-sm text-gray-400">삭제됐거나 볼 수 없는 {REPORT_TARGET_LABEL[report.target_type]}예요.</p>
           )
         ) : place ? (
           <PlaceLink id={place.id} name={place.name} />

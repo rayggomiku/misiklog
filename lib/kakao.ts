@@ -18,6 +18,7 @@ export interface KakaoPoint {
   getY?(): number;
 }
 export interface KakaoLatLngBounds {
+  extend(latlng: KakaoLatLng): void;
   getSouthWest(): KakaoLatLng;
   getNorthEast(): KakaoLatLng;
 }
@@ -29,6 +30,8 @@ export interface KakaoMap {
   getCenter(): KakaoLatLng;
   getBounds(): KakaoLatLngBounds;
   relayout(): void;
+  /** 영역이 모두 보이게 이동·확대 (맛플리 지도) */
+  setBounds(bounds: KakaoLatLngBounds): void;
   /** 지도 좌표 ↔ 화면 픽셀 변환 (지도 핀 충돌 방지 배치) */
   getProjection(): { pointFromCoords(latlng: KakaoLatLng): KakaoPoint };
 }
@@ -39,6 +42,7 @@ export interface KakaoCustomOverlay {
 export interface KakaoMaps {
   load(cb: () => void): void;
   LatLng: new (lat: number, lng: number) => KakaoLatLng;
+  LatLngBounds: new () => KakaoLatLngBounds;
   Map: new (
     el: HTMLElement,
     options: {

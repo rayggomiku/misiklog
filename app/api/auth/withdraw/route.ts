@@ -8,13 +8,13 @@ const DELETE_TIMEOUT_MS = 15_000;
 
 /**
  * 탈퇴한 회원의 개인 사진 정리 — 응답을 보낸 뒤(after) 실행. 실패해도 탈퇴는 이미 끝난 상태라 서버 로그만 남긴다.
- *  · {user_id}/*.jpg 리뷰 사진 · avatars/ 프로필 사진 · hall-of-fame/ 명예의 전당 사진 → 삭제
+ *  · {user_id}/*.jpg 리뷰 사진 · avatars/ 프로필 사진 · hall-of-fame/ 명예의 전당 사진 · matply/ 맛플리 대표 사진 → 삭제
  *  · places/ (직접 등록한 가게 사진) · menus/ (메뉴판 사진 제보) → 다른 회원도 보는 정보라 남긴다
- * 세 폴더를 동시에 훑고(list), 모은 파일을 한 번에 지운다(remove).
+ * 네 폴더를 동시에 훑고(list), 모은 파일을 한 번에 지운다(remove).
  */
 async function removePersonalPhotos(userId: string) {
   const storage = createAdminClient().storage.from(PHOTO_BUCKET);
-  const folders = [userId, `${userId}/avatars`, `${userId}/hall-of-fame`];
+  const folders = [userId, `${userId}/avatars`, `${userId}/hall-of-fame`, `${userId}/matply`];
   const listed = await Promise.all(
     folders.map(async (folder) => {
       const { data, error } = await storage.list(folder, { limit: 1000 });

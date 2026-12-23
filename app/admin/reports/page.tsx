@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount, isMissingRpc } from "@/lib/myAccount";
 import { categoryLabel } from "@/lib/categories";
+import { deleteMatplyReportTarget, fetchMatplyReportTargets, REPORT_TARGET_LABEL, type MatplyReportTarget } from "@/lib/matplyReports";
 import {
   NO_SANCTIONS,
   SANCTION_COLUMNS,
@@ -48,7 +49,7 @@ type Filter = "all" | ReportStatus;
 
 type Report = {
   id: string;
-  target_type: "review" | "place";
+  target_type: keyof typeof REPORT_TARGET_LABEL;
   target_id: string;
   reason: string;
   detail: string | null;
@@ -150,6 +151,7 @@ export default function AdminReportsPage() {
   const [reports, setReports] = useState<Report[] | null>(null);
   const [reviews, setReviews] = useState<Map<string, ReviewTarget>>(new Map());
   const [places, setPlaces] = useState<Map<string, PlaceTarget>>(new Map());
+  const [matplies, setMatplies] = useState<Map<string, MatplyReportTarget>>(new Map());
   /** 리뷰 작성자별 되돌릴 수 있는 닉네임 초기화 기록 */
   const [resetLogs, setResetLogs] = useState<Map<string, ResetLog>>(new Map());
   /** 리뷰 작성자별 지금 걸려 있는 이용 제한 */
@@ -175,7 +177,7 @@ export default function AdminReportsPage() {
 
     const reviewIds = [...new Set(list.filter((r) => r.target_type === "review").map((r) => r.target_id))];
     const placeIds = [...new Set(list.filter((r) => r.target_type === "place").map((r) => r.target_id))];
-    const [reviewRes, placeRes] = await Promise.all([
+    const [reviewRes, placeRes, matplyTargets] = await Promise.all([
       reviewIds.length
         ? supabase
             .from("reviews")
@@ -187,6 +189,7 @@ export default function AdminReportsPage() {
       placeIds.length
         ? supabase.from("places").select("id, name, category, road_address, address").in("id", placeIds)
         : Promise.resolve({ data: [], error: null }),
+      fetchMatplyReportTargets(supabase, list),
     ]);
     if (reviewRes.error) console.error("[admin/reports] 신고 리뷰 조회 실패", reviewRes.error);
     if (placeRes.error) console.error("[admin/reports] 신고 매장 조회 실패", placeRes.error);
@@ -195,6 +198,7 @@ export default function AdminReportsPage() {
     const [logs, authorSanctions] = await Promise.all([fetchActiveResetLogs(authorIds), fetchAuthorSanctions(authorIds)]);
     setReviews(new Map(reviewList.map((r) => [r.id, r])));
     setPlaces(new Map(((placeRes.data ?? []) as unknown as PlaceTarget[]).map((p) => [p.id, p])));
+    setMatplies(matplyTargets);
     setResetLogs(logs);
     setSanctions(authorSanctions);
     setReports(list);
@@ -367,6 +371,8 @@ export default function AdminReportsPage() {
                   report={r}
                   review={r.target_type === "review" ? reviews.get(r.target_id) : undefined}
                   place={r.target_type === "place" ? places.get(r.target_id) : undefined}
+                  matply={matplies.get(r.target_id)}
+                  onMatplyDeleted={() => load()}
                   resetLog={r.target_type === "review" ? resetLogs.get(reviews.get(r.target_id)?.user_id ?? "") : undefined}
                   sanctions={r.target_type === "review" ? sanctions.get(reviews.get(r.target_id)?.user_id ?? "") : undefined}
                   onUpdated={applyUpdate}
@@ -390,6 +396,8 @@ function ReportCard({
   report,
   review,
   place,
+  matply,
+  onMatplyDeleted,
   resetLog,
   sanctions,
   onUpdated,
@@ -400,6 +408,8 @@ function ReportCard({
   report: Report;
   review: ReviewTarget | undefined;
   place: PlaceTarget | undefined;
+  matply: MatplyReportTarget | undefined;
+  onMatplyDeleted: () => void;
   /** 리뷰 작성자의 되돌릴 수 있는 닉네임 초기화 기록 */
   resetLog: ResetLog | undefined;
   /** 리뷰 작성자에게 지금 걸려 있는 이용 제한 */
@@ -419,6 +429,7 @@ function ReportCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmMatplyDelete, setConfirmMatplyDelete] = useState(false);
   /** 닉네임 초기화 확인 창 (null = 닫힘) */
   const [resetForm, setResetForm] = useState<{ note: string; resolve: boolean } | null>(null);
   const [resetDone, setResetDone] = useState<string | null>(null);
@@ -633,6 +644,21 @@ function ReportCard({
     await setStatus("resolved", note.trim() || "신고된 리뷰 삭제");
   }
 
+  /** 신고된 맛플리 · 댓글 삭제 (운영자 권한은 DB 가 확인) */
+  async function deleteMatplyTarget() {
+    if (!matply) return;
+    setBusy(true);
+    setError(null);
+    const failed = await deleteMatplyReportTarget(createClient(), matply);
+    if (failed) {
+      setBusy(false);
+      setConfirmMatplyDelete(false);
+      return setError("삭제하지 못했어요. 권한을 확인해 주세요.");
+    }
+    await setStatus("resolved", note.trim() || `신고된 ${REPORT_TARGET_LABEL[report.target_type]} 삭제`);
+    onMatplyDeleted();
+  }
+
   const pending = report.status === "pending";
 
   return (
@@ -643,7 +669,7 @@ function ReportCard({
           {STATUS_LABEL[report.status]}
         </span>
         <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">
-          {report.target_type === "review" ? "리뷰 신고" : "가게 신고"}
+          {REPORT_TARGET_LABEL[report.target_type]} 신고
         </span>
         <span className="ml-auto text-gray-400">{formatDateTime(report.created_at)}</span>
       </div>
@@ -690,6 +716,16 @@ function ReportCard({
           ) : (
             <p className="text-sm text-gray-400">삭제된 리뷰예요.</p>
           )
+        ) : report.target_type !== "place" ? (
+          matply ? (
+            <Link href={`/matply/${matply.matply_id}`} className="block active:opacity-70">
+              <p className="truncate text-sm font-semibold text-gray-900">{matply.title}</p>
+              <p className="mt-0.5 text-xs text-gray-500">{matply.nickname ?? "탈퇴한 회원"}</p>
+              {matply.body && <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-gray-700">{matply.body}</p>}
+            </Link>
+          ) : (
+            <p className="text-sm text-gray-400">삭제됐거나 볼 수 없는 {REPORT_TARGET_LABEL[report.target_type]}예요.</p>
+          )
         ) : place ? (
           <Link href={`/places/${place.id}`} className="flex items-center gap-2 active:opacity-70">
             <div className="min-w-0 flex-1">
@@ -704,6 +740,18 @@ function ReportCard({
           <p className="text-sm text-gray-400">삭제된 가게예요.</p>
         )}
       </div>
+
+      {matply && pending && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => (confirmMatplyDelete ? deleteMatplyTarget() : setConfirmMatplyDelete(true))}
+          className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 text-sm font-semibold text-red-600 active:bg-red-50 disabled:opacity-50"
+        >
+          <Trash2 size={15} />
+          {confirmMatplyDelete ? "한 번 더 누르면 삭제돼요" : `${REPORT_TARGET_LABEL[report.target_type]} 삭제`}
+        </button>
+      )}
 
       {/* 처리 */}
       {report.reviewed_at && !pending && (

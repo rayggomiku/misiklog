@@ -10,7 +10,7 @@ type Item = {
   label: string;
   /** 왓챠피디아 스타일 컬러 그라데이션 그래픽 (배경 패드 없이 흰 화면 위에 바로) */
   icon: ReactNode;
-} & ({ href: string; loginMessage: string } | { soon: { title: string; message: string } });
+} & ({ href: string; /** 없으면 비로그인도 바로 이동 */ loginMessage?: string } | { soon: { title: string; message: string } });
 
 const ICON_SIZE = 44;
 
@@ -156,17 +156,14 @@ const ITEMS: Item[] = [
   {
     key: "matply",
     label: "맛플리",
-    soon: {
-      title: "맛플리는 준비 중이에요",
-      message: "상황별·테마별 나만의 맛집 리스트를 만들고 공유하는 '맛플리' 기능을 준비 중이에요. 조금만 기다려 주세요!",
-    },
+    href: "/matply",
     icon: PlaylistIcon,
   },
 ];
 
 /**
  * 홈 4열 퀵 메뉴 (카테고리 아래 · '최근 기록이 올라온 매장' 위).
- * 나의 기록 · 입맛 분석 → 마이페이지 해당 탭 (비로그인이면 로그인 안내) / 추천 매장 · 맛플리 → 준비중 안내
+ * 나의 기록 · 입맛 분석 → 마이페이지 해당 탭 (비로그인이면 로그인 안내) / 맛플리 → /matply (비로그인도 가능) / 추천 매장 → 준비중 안내
  */
 export default function HomeQuickMenu() {
   const router = useRouter();
@@ -175,6 +172,7 @@ export default function HomeQuickMenu() {
 
   async function open(item: Item) {
     if ("soon" in item) return setSoon(item.soon);
+    if (!item.loginMessage) return router.push(item.href);
     // 기기에 저장된 로그인 정보만 확인 (마이페이지와 같은 방식)
     const { data } = await createClient().auth.getSession();
     if (!data.session) return setLoginPrompt({ message: item.loginMessage, next: item.href });
