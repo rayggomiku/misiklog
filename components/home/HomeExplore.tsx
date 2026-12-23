@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
-import { ChevronDown, MapPinOff, Navigation, Plus } from "lucide-react";
+import { ChevronDown, MapPinOff, Navigation, Plus, Star } from "lucide-react";
 import { HOME_TABS, NEARBY_TAB, OTHER_TAB, TOWN_TAB, exploreHref, type HomeTab } from "@/lib/homeRegions";
 import { MENU_CATEGORIES } from "@/lib/menuCategories";
 import { CAFE_CATEGORY, GLOBAL_CATEGORY, MEAT_CATEGORY } from "@/lib/categories";
@@ -11,7 +11,6 @@ import MenuIcon, { MENU_ICONS } from "@/components/home/MenuIcons";
 import MyTownSheet from "@/components/home/MyTownSheet";
 import OtherRegionSheet from "@/components/home/OtherRegionSheet";
 import { useHomeRegion } from "@/components/home/HomeRegionContext";
-import { SoonDialog } from "@/components/home/HomeQuickMenu";
 
 /**
  * [업종별] places.category 표준 + 전체. 아이콘은 테두리 · 배경 없는 컬러 그래픽 (components/home/CategoryIcons.tsx)
@@ -33,15 +32,9 @@ const TYPE_ITEMS: CategoryIconKey[] = [
 
 type Mode = "type" | "menu";
 
-/** [5.0] 준비중 안내 (인생 맛집 모아보기 /five-star 는 아직 홈에서 열지 않는다) */
-const FIVE_STAR_SOON = {
-  title: "5.0 인생 맛집은 준비 중이에요",
-  message: "5.0 인생 맛집 모아보기는 곧 오픈 예정이에요!",
-};
-
 /**
  * 홈 본문: 상단 탭 [내 주변 | 전국 | 우리동네 | 다른 지역 | 요즘 핫 | 5.0] → [업종별]/[메뉴별] 카테고리 아이콘.
- * 앞 4개는 홈 지역 필터, [요즘 핫]은 /hot 전용 화면, [5.0]은 준비중 안내.
+ * 앞 4개는 홈 지역 필터, [요즘 핫]은 /hot 전용 화면, [5.0]은 /five-star 전용 화면.
  * 아이콘을 누르면 선택한 지역 기준 전용 리스트(/explore)로 넘어간다. 첫 화면은 '내 주변'.
  *  - 우리동네: 미설정 "우리동네 +", 설정 후 "고산1동 ▾" — 처음 누르거나 선택된 상태에서 다시 누르면 동네 설정 시트 (저장됨)
  *  - 다른 지역: 미선택 "다른 지역 ▾", 선택 후 "해운대구 ▾" — 같은 방식으로 지역 선택 시트 (이 탭 세션에만, 우리동네와 별개)
@@ -52,7 +45,6 @@ export default function HomeExplore() {
   const [mode, setMode] = useState<Mode>("type");
   const [townSheetOpen, setTownSheetOpen] = useState(false);
   const [otherSheetOpen, setOtherSheetOpen] = useState(false);
-  const [fiveSoonOpen, setFiveSoonOpen] = useState(false);
   /** '내 주변'인데 위치 권한이 거절돼 있으면 우리동네 설정으로 이어 주는 안내 */
   const [geoDenied, setGeoDenied] = useState(false);
 
@@ -148,7 +140,7 @@ export default function HomeExplore() {
 
   return (
     <>
-      {/* 상단 탭 6개: 지역 필터 4개 | 전용 페이지 2개([요즘 핫] → /hot, [5.0] → 준비중 안내).
+      {/* 상단 탭 6개: 지역 필터 4개 | 전용 페이지 2개([요즘 핫] → /hot, [5.0] → /five-star).
           예전 지역 탭과 같은 크기 그대로 한 줄 — 폭이 모자라면 스크롤바 없이 가로로 민다 (터치 스와이프 · 마우스 드래그) */}
       <div className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
         <div
@@ -189,7 +181,7 @@ export default function HomeExplore() {
             );
           })}
           </div>
-          {/* 뒤쪽 2개는 홈 필터가 아니라 전용 화면: [요즘 핫] → /hot, [5.0] → 준비중 안내 (구분선 없이 이어서) */}
+          {/* 뒤쪽 2개는 홈 필터가 아니라 전용 화면: [요즘 핫] → /hot, [5.0] → /five-star (구분선 없이 이어서) */}
           <nav className="flex shrink-0 gap-1" aria-label="랭킹">
             <Link
               href="/hot"
@@ -198,17 +190,14 @@ export default function HomeExplore() {
             >
               요즘 핫
             </Link>
-            <button
-              type="button"
-              onClick={() => setFiveSoonOpen(true)}
-              aria-label="5.0 (준비중)"
+            <Link
+              href="/five-star"
+              draggable={false}
               className="flex h-12 shrink-0 items-center gap-1 whitespace-nowrap px-2.5 text-[15px] text-gray-400 active:text-gray-900"
             >
+              <Star size={14} className="fill-orange-500 text-orange-500" aria-hidden />
               5.0
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-orange-500">
-                준비중
-              </span>
-            </button>
+            </Link>
           </nav>
         </div>
       </div>
@@ -323,7 +312,6 @@ export default function HomeExplore() {
           }}
         />
       )}
-      {fiveSoonOpen && <SoonDialog {...FIVE_STAR_SOON} onClose={() => setFiveSoonOpen(false)} />}
       {otherSheetOpen && (
         <OtherRegionSheet
           current={other}

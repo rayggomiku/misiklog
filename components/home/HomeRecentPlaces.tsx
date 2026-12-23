@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import RatingBadge from "@/components/RatingBadge";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { shortAddress } from "@/lib/placeSearch";
 import type { HomeSnapshot } from "@/lib/homeData";
 import { categoryLabel } from "@/lib/categories";
@@ -108,7 +109,11 @@ export default function HomeRecentPlaces({ recent: nationwide }: { recent: HomeS
                       {area && ` · ${area}`}
                       {recent.agoById[p.id] && <span className="text-orange-500"> · {recent.agoById[p.id]} 기록</span>}
                     </p>
-                    {comment && <p className="mt-1 truncate text-[13px] text-gray-600">“{comment}”</p>}
+                    {comment && (
+                      <ExpandableText maxLines={1} wrapperClassName="mt-1" className="text-[13px] text-gray-600">
+                        “{comment}”
+                      </ExpandableText>
+                    )}
                   </div>
                   {p.latest.photo_url && (
                     // eslint-disable-next-line @next/next/no-img-element

@@ -15,6 +15,7 @@ import EquippedBadge from "@/components/EquippedBadge";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import ReportSheet from "@/components/ReportSheet";
 import ReviewPhotos from "@/components/ReviewPhotos";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { REVIEW_MEDIA_COLUMNS, reviewMenusOf, reviewPhotosOf } from "@/lib/reviewMedia";
 
 type Review = {
@@ -428,15 +429,14 @@ export default function PlaceReviews({
                     </span>
                   </div>
                 </div>
-                {r.comment && (
-                  <p
-                    className={`mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-gray-700 ${
-                      preview ? "line-clamp-3" : ""
-                    }`}
-                  >
-                    {r.comment}
-                  </p>
-                )}
+                {r.comment &&
+                  (preview ? (
+                    <ExpandableText maxLines={3} wrapperClassName="mt-2" className="whitespace-pre-line text-sm leading-relaxed text-gray-700">
+                      {r.comment}
+                    </ExpandableText>
+                  ) : (
+                    <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-gray-700">{r.comment}</p>
+                  ))}
                 {/* 추천 메뉴 · 1인당 가격대 */}
                 {(reviewMenusOf(r).length > 0 || r.price_range) && (
                   <div className="mt-2 flex flex-wrap gap-1.5">

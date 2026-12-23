@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, Check, ChevronRight, ImagePlus, Plus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -9,8 +9,10 @@ import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { categoryLabel } from "@/lib/categories";
-import { reviewPhotosOf } from "@/lib/reviewMedia";
+import { REVIEW_MEDIA_COLUMNS, reviewPhotosOf } from "@/lib/reviewMedia";
+import { withOptionalColumns } from "@/lib/optionalColumns";
 import GoldFrame from "@/components/mypage/GoldFrame";
+import ExpandableText from "@/components/ui/ExpandableText";
 import HallOfFameGala from "@/components/mypage/HallOfFameGala";
 
 /** 명예의 전당 전용 한 줄 평 최대 글자 수 (DB 제약과 같음) */
@@ -24,16 +26,30 @@ type Entry = {
   name: string;
   category: string;
   region: string;
-  /** 화면에 보일 사진: 직접 고른 것 → 매장 사진 → 내 리뷰 사진 */
+  /**
+   * 화면에 보일 사진: 직접 고른 것 → 내 최신 5.0 리뷰 사진 → 같은 매장 내 다른 리뷰 사진(최신순)
+   * → 같은 매장 다른 유저 리뷰 사진(최신순) → 매장 대표 사진 → 없으면 null (기본 카드)
+   */
   photo: string | null;
   /** 직접 고른 사진 (없으면 null = 자동) */
   chosenPhoto: string | null;
-  /** 고를 수 있는 사진: 이 매장에 올린 내 리뷰 사진들 + 매장 대표 사진 */
+  /** 고를 수 있는 사진: 내 리뷰 사진들 + 다른 유저 리뷰 사진(내 사진이 없을 때) + 매장 대표 사진 */
   candidates: string[];
   /** 이 매장에 남긴 내 최신 리뷰 = 5.0점 리뷰 (한 줄 평 · 사진은 여기에 저장) */
   latest: MyReview;
+  /** 명예의 전당 전용 한 줄 평 (편집 대상) */
+  hofNote: string | null;
+  /** 화면에 보일 글: 전용 한 줄 평 → 5.0 리뷰 본문 → 같은 매장 내 예전 리뷰 본문(최신순) */
   note: string | null;
+  /** note 가 리뷰 본문에서 온 것이면 true (전용 한 줄 평 아님) */
+  noteFromReview: boolean;
 };
+
+/** 앞뒤 공백 · 빈 글 정리 */
+function clean(text: string | null | undefined) {
+  const t = text?.trim();
+  return t ? t : null;
+}
 
 /** "서울특별시 성북구 고려대로…" → "서울 성북구" */
 function regionOf(address: string | null | undefined) {
@@ -57,8 +73,9 @@ function hofPathOf(url: string | null, userId: string) {
  * 내 리뷰(최신 방문순)에서 명예의 전당 목록을 만든다.
  * 매장마다 가장 최근 리뷰 1개만 보고 5.0점이면 등록 (lib/ratingGuide 의 5점 슬롯과 같은 기준).
  * 한 줄 평 · 고른 사진은 최신 리뷰 것 → 없으면 같은 매장 예전 리뷰에 남긴 것을 이어서 보여준다.
+ * othersPhotos: 매장별 다른 유저 리뷰 사진 (최신순, fetchOthersPhotos)
  */
-function buildEntries(reviews: MyReview[]): Entry[] {
+function buildEntries(reviews: MyReview[], othersPhotos: Map<string, string[]>): Entry[] {
   const byPlace = new Map<string, MyReview[]>();
   for (const r of reviews) {
     const list = byPlace.get(r.place_id);
@@ -69,24 +86,60 @@ function buildEntries(reviews: MyReview[]): Entry[] {
   for (const [placeId, list] of byPlace) {
     const latest = list[0];
     if (Number(latest.rating) !== 5) continue;
-    const reviewPhotos = list.flatMap((r) => reviewPhotosOf(r));
+    // list 는 최신 방문순 → [0] 이 5.0 리뷰, 나머지는 같은 매장 내 예전 리뷰(최신순)
+    const myPhotos = list.flatMap((r) => reviewPhotosOf(r));
+    const others = othersPhotos.get(placeId) ?? [];
     const placePhoto = latest.place?.image_url ?? null;
     const chosenPhoto =
       latest.hall_of_fame_photo_url ?? list.find((r) => r.hall_of_fame_photo_url)?.hall_of_fame_photo_url ?? null;
+    const hofNote = clean(latest.hall_of_fame_note) ?? clean(list.find((r) => clean(r.hall_of_fame_note))?.hall_of_fame_note);
+    const reviewNote = clean(latest.comment) ?? clean(list.find((r) => clean(r.comment))?.comment);
     entries.push({
       placeId,
       name: latest.place?.name ?? "삭제된 식당",
       category: categoryLabel(latest.place?.category),
       region: regionOf(latest.place?.road_address ?? latest.place?.address),
-      photo: chosenPhoto ?? placePhoto ?? reviewPhotos[0] ?? null,
+      photo: chosenPhoto ?? myPhotos[0] ?? others[0] ?? placePhoto ?? null,
       chosenPhoto,
       // 지금 고른 사진(갤러리에서 올린 것 포함)을 맨 앞에
-      candidates: [...new Set([...(chosenPhoto ? [chosenPhoto] : []), ...reviewPhotos, ...(placePhoto ? [placePhoto] : [])])],
+      candidates: [
+        ...new Set([...(chosenPhoto ? [chosenPhoto] : []), ...myPhotos, ...others, ...(placePhoto ? [placePhoto] : [])]),
+      ],
       latest,
-      note: latest.hall_of_fame_note ?? list.find((r) => r.hall_of_fame_note)?.hall_of_fame_note ?? null,
+      hofNote,
+      note: hofNote ?? reviewNote,
+      noteFromReview: !hofNote && !!reviewNote,
     });
   }
   return entries;
+}
+
+/**
+ * 내 리뷰 사진이 하나도 없는 매장들의 다른 유저 리뷰 사진 — 매장 수와 상관없이 쿼리 한 번 (.in('place_id', ids)).
+ * 매장별 최신순 사진 목록 (매장당 최대 9장).
+ */
+async function fetchOthersPhotos(userId: string, placeIds: string[]): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (placeIds.length === 0) return map;
+  const supabase = createClient();
+  const { data, error } = await withOptionalColumns(REVIEW_MEDIA_COLUMNS.filter((c) => c === "photo_urls"), (enabled) =>
+    supabase
+      .from("reviews")
+      .select(["place_id", "photo_url", ...enabled].join(", "))
+      .in("place_id", placeIds)
+      .neq("user_id", userId)
+      .not("photo_url", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(200),
+  );
+  if (error) throw error;
+  for (const r of (data ?? []) as unknown as { place_id: string; photo_url: string | null; photo_urls?: string[] | null }[]) {
+    const list = map.get(r.place_id) ?? [];
+    if (list.length >= 9) continue;
+    for (const url of reviewPhotosOf(r)) if (!list.includes(url) && list.length < 9) list.push(url);
+    map.set(r.place_id, list);
+  }
+  return map;
 }
 
 export default function HallOfFame({
@@ -105,7 +158,28 @@ export default function HallOfFame({
   /** 시상식 창 제목용. undefined 면 창이 userId 로 직접 조회 */
   nickname?: string | null;
 }) {
-  const entries = useMemo(() => buildEntries(reviews), [reviews]);
+  const [othersPhotos, setOthersPhotos] = useState<Map<string, string[]>>(() => new Map());
+  // 내 사진이 하나도 없는 5.0 매장만 다른 유저 사진을 찾는다 (한 번에 묶어서)
+  const needIds = useMemo(
+    () =>
+      buildEntries(reviews, new Map())
+        .filter((e) => !e.chosenPhoto && !reviews.some((r) => r.place_id === e.placeId && reviewPhotosOf(r).length > 0))
+        .map((e) => e.placeId)
+        .sort()
+        .join(","),
+    [reviews],
+  );
+  useEffect(() => {
+    if (!needIds) return;
+    let cancelled = false;
+    fetchOthersPhotos(userId, needIds.split(","))
+      .then((map) => !cancelled && setOthersPhotos(map))
+      .catch((e) => console.warn("[HallOfFame] 다른 유저 사진 조회 실패", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, needIds]);
+  const entries = useMemo(() => buildEntries(reviews, othersPhotos), [reviews, othersPhotos]);
   /** [전체 보기] 시상식 창 */
   const [galaOpen, setGalaOpen] = useState(false);
   /** 내 명예의 전당: 시상식 엔딩의 [한 줄 평 · 사진 편집] → 편집 시트 */
@@ -248,13 +322,13 @@ function EntryBar({
   onUpdated: (review: MyReview) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(entry.note ?? "");
+  const [draft, setDraft] = useState(entry.hofNote ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickingPhoto, setPickingPhoto] = useState(false);
 
   function startEdit() {
-    setDraft(entry.note ?? "");
+    setDraft(entry.hofNote ?? "");
     setError(null);
     setEditing(true);
   }
@@ -348,15 +422,24 @@ function EntryBar({
             </div>
           </div>
         ) : entry.note ? (
-          <button
-            type="button"
-            onClick={startEdit}
-            aria-label="한 줄 평 수정"
-            className="block w-full rounded-lg py-1 text-left active:bg-white/60"
-          >
-            <p className="text-[15px] font-medium leading-relaxed text-stone-800">&ldquo;{entry.note}&rdquo;</p>
-            <p className="mt-1 text-[11px] text-stone-400">눌러서 수정</p>
-          </button>
+          <div className="py-1">
+            <ExpandableText maxLines={3} className="text-[15px] font-medium leading-relaxed text-stone-800" iconClassName="text-stone-400">
+              &ldquo;{entry.note}&rdquo;
+            </ExpandableText>
+            <button
+              type="button"
+              onClick={startEdit}
+              className="-ml-1 mt-0.5 flex h-9 items-center gap-1 rounded-full px-1 text-[12px] font-medium text-stone-500 active:bg-white/60 active:text-stone-700"
+            >
+              {entry.noteFromReview ? (
+                <>
+                  <Plus size={13} /> 리뷰 본문이에요 · 나만의 한 줄 평 남기기
+                </>
+              ) : (
+                "한 줄 평 수정"
+              )}
+            </button>
+          </div>
         ) : (
           <button
             type="button"

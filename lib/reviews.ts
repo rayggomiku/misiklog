@@ -119,10 +119,12 @@ export async function deleteMyReview(
   userId: string,
   review: { id: string; photo_url: string | null; photo_urls?: string[] | null },
 ) {
-  const { error } = await supabase.from("reviews").delete().eq("id", review.id).eq("user_id", userId);
-  if (error) {
-    console.error("[reviews] 리뷰 삭제 실패", error);
-    return error;
+  const { data, error } = await supabase.from("reviews").delete().eq("id", review.id).eq("user_id", userId).select("id");
+  // 권한(RLS)에 막히면 에러 없이 0줄만 지워진다 → 실패로 본다 (화면에서만 사라지고 DB 에 남는 일 방지)
+  const failed = error ?? ((data ?? []).length === 0 ? new Error("삭제된 리뷰가 없어요") : null);
+  if (failed) {
+    console.error("[reviews] 리뷰 삭제 실패", failed);
+    return failed;
   }
   // 첨부 사진 전체 (photo_urls, 예전 리뷰는 photo_url 한 장)
   for (const url of reviewPhotosOf(review)) await removeReviewPhotoIfUnused(supabase, userId, url, review.id);

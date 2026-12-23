@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight, Siren, Star } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loginHref } from "@/lib/loginNext";
+import ExpandableText from "@/components/ui/ExpandableText";
 
 type ReportStatus = "pending" | "resolved" | "dismissed";
 
@@ -228,9 +229,13 @@ function ReportCard({
                   {Number(review.rating).toFixed(1)}
                 </span>
               </div>
-              <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-gray-700">
-                {review.comment?.trim() || <span className="text-gray-400">(코멘트 없음)</span>}
-              </p>
+              {review.comment?.trim() ? (
+                <ExpandableText maxLines={2} wrapperClassName="mt-1" className="text-sm leading-relaxed text-gray-700">
+                  {review.comment.trim()}
+                </ExpandableText>
+              ) : (
+                <p className="mt-1 text-sm leading-relaxed text-gray-400">(코멘트 없음)</p>
+              )}
             </>
           ) : (
             <p className="text-sm text-gray-400">삭제 처리된 리뷰예요.</p>

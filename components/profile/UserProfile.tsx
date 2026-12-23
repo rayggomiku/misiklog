@@ -15,6 +15,7 @@ import FollowButton from "@/components/FollowButton";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import { categoryLabel } from "@/lib/categories";
 import { ReviewThumb } from "@/components/ReviewPhotos";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { REVIEW_MEDIA_COLUMNS, reviewPhotosOf } from "@/lib/reviewMedia";
 import type { PlaceLocation } from "@/lib/regions";
 import type { MyReview } from "@/components/mypage/MyReviewList";
@@ -323,7 +324,14 @@ function ReviewRowItem({ r, href }: { r: MyReview; href: string }) {
             {r.visit_count > 1 && ` · ${r.visit_count}번째 방문`}
           </p>
           {r.comment && (
-            <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-stone-700">{r.comment}</p>
+            <ExpandableText
+              maxLines={3}
+              wrapperClassName="mt-1.5"
+              className="whitespace-pre-line text-sm leading-relaxed text-stone-700"
+              iconClassName="text-stone-400"
+            >
+              {r.comment}
+            </ExpandableText>
           )}
         </div>
         <ReviewThumb photos={reviewPhotosOf(r)} className="h-16 w-16" />

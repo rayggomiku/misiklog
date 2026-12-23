@@ -10,6 +10,7 @@ import { distanceMeters, formatDistance } from "@/lib/places";
 import { shortAddress } from "@/lib/placeSearch";
 import { categoryLabel } from "@/lib/categories";
 import RatingBadge from "@/components/RatingBadge";
+import ExpandableText from "@/components/ui/ExpandableText";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
 import { LocationNeeded, RankingFilterBar, RankingHeader, useRankingFilters } from "@/components/rankings/RankingControls";
 
@@ -184,9 +185,9 @@ export default function HotView() {
                     </p>
                     <HotTags p={p} periodWord={periodWord} />
                     {p.latestComment && (
-                      <p className="mt-1.5 truncate text-[13px] text-gray-600">
+                      <ExpandableText maxLines={1} wrapperClassName="mt-1.5" className="text-[13px] text-gray-600">
                         “{p.latestComment}” <span className="text-[11px] text-gray-400">· {agoText(p.latestAt)}</span>
-                      </p>
+                      </ExpandableText>
                     )}
                   </div>
                 </Link>

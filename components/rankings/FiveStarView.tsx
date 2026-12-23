@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { PenLine, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, PenLine } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchFiveStarRanking, type FiveStarItem } from "@/lib/placeRankings";
 import { fetchFollowingIds } from "@/lib/social";
@@ -10,10 +11,8 @@ import { compareRating } from "@/lib/ratingTier";
 import { distanceMeters, formatDistance } from "@/lib/places";
 import { shortAddress } from "@/lib/placeSearch";
 import { categoryLabel } from "@/lib/categories";
-import RatingBadge from "@/components/RatingBadge";
-import GoldFrame from "@/components/mypage/GoldFrame";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
-import { LocationNeeded, RankingFilterBar, RankingHeader, useRankingFilters } from "@/components/rankings/RankingControls";
+import { LocationNeeded, RankingFilterBar, useRankingFilters } from "@/components/rankings/RankingControls";
 
 type Sort = "five" | "rating" | "reviews" | "recent" | "distance";
 const SORTS: { key: Sort; label: string }[] = [
@@ -25,15 +24,14 @@ const SORTS: { key: Sort; label: string }[] = [
 ];
 const PAGE = 20;
 
-/** 샴페인 파치먼트 & 골드 라인 톤 */
-const GOLD_LINE = "border-[#e4d3a8]";
-
 /**
- * /five-star — 유저들이 5칸 한정 5.0 슬롯을 헌정한 인생 맛집.
+ * /five-star — 유저들이 5칸 한정 5.0 슬롯을 준 인생 맛집.
  *  - 대상: 유저별 그 매장 '최신' 리뷰가 5.0 인 서로 다른 유저 1명 이상 (lib/placeRankings.ts)
- *  - 상단: 5.0 헌정이 가장 많은 TOP 1~3 금박 액자 스포트라이트 / 아래: 전체 아카이브
+ *  - 2열 포스터 그리드: 사진 위에 순위 · ★ 5.0 준 사람 수, TOP 3 은 진하게. 위쪽 [전체 / 친구 픽] 탭
+ *  - 사진이 없으면 업종 색 + 상호명 포스터 카드 (NoPhoto)
  */
 export default function FiveStarView() {
+  const router = useRouter();
   const f = useRankingFilters();
   const { matches } = f;
   const [items, setItems] = useState<FiveStarItem[] | null | "error">(null);
@@ -107,154 +105,185 @@ export default function FiveStarView() {
         }
       })
     : null;
-  // 스포트라이트는 정렬과 무관하게 '5.0 헌정 최다' TOP 3
-  const spotlight = withDistance ? [...withDistance].sort(byFive).slice(0, 3) : [];
   const loading = items === null || (f.regionPending && !f.regionBlocked);
 
   return (
-    <div className="min-h-dvh bg-[#f8f3e6] pb-24 text-[#3b2c12]">
+    <div className="min-h-dvh bg-white pb-24 text-gray-900">
       {/* backdrop-blur 를 쓰지 않는다 — 안에서 여는 지역 · 동네 시트(fixed)가 이 상자 안에 갇힌다 */}
-      <div className="sticky top-0 z-30 border-b border-[#e9dcba] bg-[#f8f3e6] pb-2">
-        <RankingHeader title="5.0" subtitle="유저들이 5칸 한정 5.0 슬롯을 헌정한 인생 맛집" tone="five" />
-        <RankingFilterBar
-          f={f}
-          sorts={SORTS}
-          sort={sort}
-          onSort={chooseSort}
-          tone="five"
-          extra={
-            myId && (
+      <div className="sticky top-0 z-30 border-b border-gray-100 bg-white pb-2">
+        <header className="px-2 pt-2">
+          <button
+            type="button"
+            onClick={() => (window.history.length > 1 ? router.back() : router.push("/"))}
+            aria-label="뒤로가기"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-gray-800 active:bg-gray-100"
+          >
+            <ArrowLeft size={22} />
+          </button>
+          <div className="px-3 pb-1">
+            <h1 className="text-[26px] font-black leading-tight tracking-tight">
+              인생 맛집 <span className="text-orange-600">5.0</span>
+            </h1>
+            <p className="mt-1 text-[13.5px] leading-snug text-gray-600">
+              한 사람당 5곳만 줄 수 있는 5.0점. 가장 많이 받은 곳부터 보여 드려요.
+            </p>
+          </div>
+        </header>
+
+        {myId && (
+          <div role="tablist" aria-label="보기" className="mx-4 mt-3 grid grid-cols-2 rounded-xl bg-gray-100 p-1">
+            {[
+              { on: false, label: "전체" },
+              { on: true, label: "친구 픽" },
+            ].map((t) => (
               <button
+                key={t.label}
                 type="button"
-                role="switch"
-                aria-checked={friendsOnly}
+                role="tab"
+                aria-selected={friendsOnly === t.on}
                 onClick={() => {
-                  setFriendsOnly((v) => !v);
+                  setFriendsOnly(t.on);
                   setVisible(PAGE);
                 }}
-                className={`flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-[12.5px] font-semibold ${
-                  friendsOnly ? "border-[#b8955a] bg-[#3b2c12] text-[#f5ebd2]" : "border-[#e2d3ad] text-[#6b5730]"
+                className={`h-10 rounded-[9px] text-[14px] ${
+                  friendsOnly === t.on ? "bg-white font-bold text-gray-900 shadow-sm" : "font-medium text-gray-600"
                 }`}
               >
-                <Users size={14} /> 친구 픽만
+                {t.label}
               </button>
-            )
-          }
-        />
+            ))}
+          </div>
+        )}
+
+        <div className="mt-3">
+          <RankingFilterBar f={f} sorts={SORTS} sort={sort} onSort={chooseSort} />
+        </div>
       </div>
 
       {items === "error" ? (
-        <p className="px-6 py-16 text-center text-sm text-[#8a7450]">5.0 매장을 불러오지 못했어요.</p>
+        <p className="px-6 py-16 text-center text-sm text-gray-500">5.0 매장을 불러오지 못했어요.</p>
       ) : f.regionBlocked ? (
-        <LocationNeeded f={f} tone="five" />
+        <LocationNeeded f={f} />
       ) : loading || !sorted ? (
-        <div className="space-y-3 px-5 pt-5" aria-hidden>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-5 pt-5" aria-hidden>
           {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="flex gap-3">
-              <div className="h-24 w-[72px] animate-pulse rounded bg-[#efe4c8]" />
-              <div className="flex-1 space-y-2 pt-2">
-                <div className="h-4 w-32 animate-pulse rounded bg-[#efe4c8]" />
-                <div className="h-3 w-48 animate-pulse rounded bg-[#efe4c8]" />
-              </div>
+            <div key={i} className="space-y-2">
+              <div className="aspect-[3/4] animate-pulse rounded-[14px] bg-gray-100" />
+              <div className="h-4 w-24 animate-pulse rounded bg-gray-100" />
+              <div className="h-3 w-16 animate-pulse rounded bg-gray-100" />
             </div>
           ))}
         </div>
       ) : sorted.length === 0 ? (
         <div className="px-8 py-16 text-center">
-          <p className="font-serif text-[17px] font-semibold">아직 이곳엔 5.0 헌정이 없어요</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-[#8a7450]">
-            {friendsOnly ? "친구들이 아껴둔 5.0 매장이 이 조건엔 없어요." : `${f.regionLabel}${f.category !== "전체" ? ` · ${f.category}` : ""} 조건의 5.0 매장이 아직 없어요.`}
+          <p className="text-[17px] font-bold">아직 이곳엔 5.0이 없어요</p>
+          <p className="mt-2 text-[13px] leading-relaxed text-gray-500">
+            {friendsOnly
+              ? "친구들이 아껴둔 5.0 매장이 이 조건엔 없어요."
+              : `${f.regionLabel}${f.category !== "전체" ? ` · ${f.category}` : ""} 조건의 5.0 매장이 아직 없어요.`}
             <br />
             인생 맛집이 있다면 첫 5.0을 남겨 주세요.
           </p>
           <Link
             href="/write"
-            className="mt-5 inline-flex h-11 items-center gap-1.5 rounded-full bg-[#3b2c12] px-5 text-[14px] font-semibold text-[#f5ebd2] active:opacity-90"
+            className="mt-5 inline-flex h-11 items-center gap-1.5 rounded-full bg-gray-900 px-5 text-[14px] font-semibold text-white active:opacity-90"
           >
             <PenLine size={16} /> 기록 남기기
           </Link>
         </div>
       ) : (
-        <>
-          {/* 5.0 헌정 TOP 3 스포트라이트 */}
-          <section className="px-5 pt-5" aria-label="5.0 헌정 TOP 3">
-            <p className="text-center font-serif text-[11px] tracking-[0.35em] text-[#a88a52]">HALL OF 5.0</p>
-            <ol className="mt-3 space-y-5">
-              {spotlight.map((p, i) => (
+        <section className="px-5 pt-4" aria-label="5.0 매장">
+          <p className="text-[13px] text-gray-600">
+            {f.regionLabel}
+            {f.category !== "전체" && ` · ${f.category}`} · <b className="text-gray-900">{sorted.length.toLocaleString("ko-KR")}곳</b>
+          </p>
+          <ol className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5">
+            {sorted.slice(0, visible).map((p, i) => {
+              const top = i < 3;
+              return (
                 <li key={p.id}>
-                  <Link href={`/places/${p.id}`} className="flex gap-4 active:opacity-80">
-                    <GoldFrame photo={p.framePhoto} name={p.name} size={i === 0 && p.framePhoto ? "lg" : "md"} className={`${i === 0 ? "w-[128px]" : "w-[96px]"} aspect-[3/4] shrink-0`} />
-                    <div className="min-w-0 flex-1 pt-1">
-                      <p className="font-serif text-[13px] italic text-[#a88a52]">No.{i + 1}</p>
-                      <p className={`mt-0.5 font-serif font-bold leading-snug ${i === 0 ? "text-[20px]" : "text-[17px]"}`}>{p.name}</p>
-                      <p className="mt-1 truncate text-[12px] text-[#8a7450]">
-                        {categoryLabel(p.category)}
-                        {shortAddress(p) && ` · ${shortAddress(p)}`}
-                        {p.distance !== undefined && effectiveSort === "distance" && ` · ${formatDistance(p.distance)}`}
-                      </p>
-                      <span className="mt-2 inline-flex items-center gap-1 border-y border-[#d8c08a] px-1.5 py-0.5 font-serif text-[12px] font-semibold text-[#7a5a1e]">
-                        ★ {p.fiveCount}명이 아껴둔 5.0
-                      </span>
-                      {p.note && (
-                        <p className="mt-2 line-clamp-2 font-serif text-[13px] leading-relaxed text-[#5a4626]">
-                          “{p.note}”
-                          {p.noteIsHallOfFame && <span className="ml-1 text-[10.5px] not-italic text-[#a88a52]">명예의 전당</span>}
-                        </p>
+                  <Link href={`/places/${p.id}`} className="flex flex-col gap-1.5 active:opacity-80">
+                    <div className="relative aspect-[3/4] overflow-hidden rounded-[14px] bg-gray-100">
+                      {p.framePhoto ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.framePhoto} alt="" loading={i < 4 ? "eager" : "lazy"} className="h-full w-full object-cover" />
+                      ) : (
+                        <NoPhoto name={p.name} category={p.category} fiveCount={p.fiveCount} />
                       )}
+                      <span
+                        className={`absolute left-2.5 top-2.5 flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-[14px] font-extrabold tabular-nums ${
+                          top && p.framePhoto ? "bg-gray-900 text-white" : top ? "bg-white text-gray-900" : "bg-white/90 text-gray-900"
+                        }`}
+                      >
+                        {i + 1}
+                      </span>
+                      {p.framePhoto && <span
+                        className={`absolute bottom-2.5 right-2.5 flex h-7 items-center rounded-full px-2.5 text-[13px] font-extrabold tabular-nums ${
+                          top ? "bg-orange-600 text-white" : "bg-white/90 text-gray-900"
+                        }`}
+                        aria-label={`${p.fiveCount}명이 5.0`}
+                      >
+                        ★ {p.fiveCount}
+                      </span>}
                     </div>
+                    <p className="mt-0.5 truncate text-[15px] font-bold leading-snug">{p.name}</p>
+                    <p className="truncate text-[12px] text-gray-500">
+                      {effectiveSort === "distance" && p.distance !== undefined && (
+                        <b className="font-semibold text-gray-700">{formatDistance(p.distance)} · </b>
+                      )}
+                      {categoryLabel(p.category)}
+                      {shortAddress(p) && ` · ${shortAddress(p)}`}
+                    </p>
                   </Link>
                 </li>
-              ))}
-            </ol>
-          </section>
-
-          {/* 전체 아카이브 */}
-          <section className="mt-8 px-5" aria-label="5.0 아카이브">
-            <div className={`flex items-baseline justify-between border-b ${GOLD_LINE} pb-2`}>
-              <h2 className="font-serif text-[16px] font-bold">5.0 아카이브</h2>
-              <p className="text-[12px] text-[#8a7450]">
-                {sorted.length.toLocaleString("ko-KR")}곳 · {f.regionLabel}
-              </p>
-            </div>
-            <ul className="divide-y divide-[#e4d3a8]">
-              {sorted.slice(0, visible).map((p, i) => (
-                <li key={p.id}>
-                  <Link href={`/places/${p.id}`} className="flex items-center gap-3 py-3 active:opacity-80">
-                    <span className="w-5 shrink-0 text-center font-serif text-[13px] text-[#a88a52]">{i + 1}</span>
-                    <GoldFrame photo={p.framePhoto} name={p.name} size="sm" className="aspect-[3/4] w-12 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5">
-                        <span className="truncate text-[15px] font-semibold">{p.name}</span>
-                        <RatingBadge stats={p} size="sm" />
-                      </p>
-                      <p className="mt-0.5 truncate text-[12px] text-[#8a7450]">
-                        {effectiveSort === "distance" && p.distance !== undefined && (
-                          <b className="font-semibold text-[#5a4626]">{formatDistance(p.distance)} · </b>
-                        )}
-                        {categoryLabel(p.category)}
-                        {shortAddress(p) && ` · ${shortAddress(p)}`}
-                        {` · 리뷰 ${p.review_count}`}
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-serif text-[13px] font-semibold text-[#7a5a1e]">★ 5.0 × {p.fiveCount}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            {visible < sorted.length && (
-              <button
-                type="button"
-                onClick={() => setVisible((v) => v + PAGE)}
-                className={`mt-2 h-11 w-full border-y ${GOLD_LINE} text-[13px] font-medium text-[#6b5730] active:bg-[#f1e7cc]`}
-              >
-                더 보기 ({sorted.length - visible}곳)
-              </button>
-            )}
-          </section>
-        </>
+              );
+            })}
+          </ol>
+          {visible < sorted.length && (
+            <button
+              type="button"
+              onClick={() => setVisible((v) => v + PAGE)}
+              className="mt-6 h-11 w-full rounded-xl border border-gray-200 text-[13px] font-medium text-gray-700 active:bg-gray-50"
+            >
+              더 보기 ({sorted.length - visible}곳)
+            </button>
+          )}
+        </section>
       )}
 
       {f.guideOpen && <LocationPermissionGuide onClose={() => f.setGuideOpen(false)} />}
+    </div>
+  );
+}
+
+/** 사진 없는 매장 배경: 업종별 진한 색 (흰 글자가 잘 읽히는 700 단계) */
+const NO_PHOTO_BG: Record<string, string> = {
+  한식: "bg-orange-700",
+  고깃집: "bg-red-700",
+  중식: "bg-rose-700",
+  일식: "bg-sky-700",
+  양식: "bg-amber-700",
+  분식: "bg-pink-700",
+  "카페/디저트": "bg-violet-700",
+  술집: "bg-yellow-700",
+  "글로벌·아시안": "bg-emerald-700",
+  치킨: "bg-amber-700",
+  햄버거: "bg-orange-700",
+  피자: "bg-orange-700",
+  해산물: "bg-cyan-700",
+  회: "bg-cyan-700",
+};
+
+/** 사진 없는 매장: 업종별 진한 색 위에 상호명을 크게 — 잡지 표지처럼 (시안 ②). ★ 수 · 업종은 카드 안에 */
+function NoPhoto({ name, category, fiveCount }: { name: string; category: string; fiveCount: number }) {
+  const label = categoryLabel(category);
+  return (
+    <div className={`flex h-full w-full flex-col justify-end p-3.5 text-white ${NO_PHOTO_BG[label] ?? "bg-gray-700"}`}>
+      <p className="line-clamp-4 break-keep text-[22px] font-black leading-[1.15] tracking-tight">{name}</p>
+      <p className="mt-2 truncate text-[13px] font-extrabold tabular-nums text-white/85">
+        ★ {fiveCount}
+        {label && ` · ${label}`}
+      </p>
     </div>
   );
 }

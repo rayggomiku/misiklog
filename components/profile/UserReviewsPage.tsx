@@ -10,6 +10,7 @@ import { categoryLabel } from "@/lib/categories";
 import { formatVisitLabel } from "@/lib/visitDate";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
 import { ReviewThumb } from "@/components/ReviewPhotos";
+import ExpandableText from "@/components/ui/ExpandableText";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { fetchMyLikeCounts, sortReviews } from "@/components/mypage/MyReviewAll";
 import { BASE_REVIEW_COLUMNS, OPTIONAL_REVIEW_COLUMNS, REVIEW_LIMIT } from "@/components/profile/UserProfile";
@@ -222,7 +223,9 @@ function ReviewItem({ r, likeCount, focused }: { r: MyReview; likeCount: number;
       <div className="flex gap-3">
         <div className="min-w-0 flex-1">
           {r.comment ? (
-            <p className="line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-gray-700">{r.comment}</p>
+            <ExpandableText maxLines={4} className="whitespace-pre-line text-sm leading-relaxed text-gray-700">
+              {r.comment}
+            </ExpandableText>
           ) : (
             <p className="text-sm text-gray-400">별점만 남긴 기록</p>
           )}
