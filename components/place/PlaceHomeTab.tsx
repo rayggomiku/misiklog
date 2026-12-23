@@ -104,7 +104,7 @@ export default function PlaceHomeTab({
             </div>
           )}
           {/* 외부 지도(길찾기)는 지도를 접어도 보이게 */}
-          <MapAppButtons place={place} />
+          <MapAppButtons place={place} onRequireLogin={onRequireLogin} />
         </InfoRow>
 
         <InfoRow icon={<Wallet size={17} />}>

@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`)
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`, 외부 지도 연결 캐시·유저 확인 `supabase/external_links.sql` (`supervisor_reports.sql` 이후))
 
 > **외래키 인덱스 규칙**: users 를 참조하는 칸을 새로 만들면 그 칸 인덱스도 함께 만든다 (탈퇴 시 cascade·set null 이 테이블 전체를 훑지 않도록). 작성자·처리자처럼 null 이 많은 칸은 `where … is not null` 부분 인덱스. 점검 쿼리는 `withdraw_perf.sql` 맨 아래.
 
@@ -268,6 +268,47 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 - 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023
 - 화면: 가게 상세 [정보 수정] 시트의 영업시간 칸 → `components/place/PlaceEditSheet.tsx` ([홈] 탭의 [영업시간 추가]·[수정] 도 이 시트를 연다). 표시는 `components/place/BusinessHours.tsx` (지도 바텀시트는 보기만)
 
+### place_external_links — 외부 지도 연결 캐시·유저 확인 (`external_links.sql`)
+매장마다 한 줄. 지도 버튼(카카오맵·네이버 지도)이 같은 가게 상세를 열도록, 한 번 찾은 결과와 유저가 확인·수정한 연결을 저장해 외부 API 를 다시 부르지 않는다. 동작 전체는 `docs/external-map-links.md`.
+
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| place_id | uuid | PK, `places.id` 참조 (cascade) |
+| kakao_place_id | text | 카카오맵 매장 번호 (숫자 1~20자). null = 연결 없음(검색 결과로 열림) |
+| kakao_place_url | text | **자동 계산 칸(generated)** `https://place.map.kakao.com/{kakao_place_id}` |
+| kakao_place_name | text | 카카오맵에 등록된 이름 (1~100자) — [이 연결이 맞나요?] 표시용 |
+| kakao_confidence | numeric(3,2) | 자동 매칭 신뢰도 0~1 (유저 선택은 1) |
+| kakao_matched_by | text | `keyword@150m:tier1` · `nearby-scan@300m` · `user` · `user-cleared` 등 (60자) |
+| kakao_verified_at | timestamptz | 유저가 [맞아요]·직접 선택·해제한 시각. **값이 있으면 자동 매칭이 카카오 칸을 덮어쓰지 않고 만료도 없음** |
+| kakao_verified_by | uuid | 확인한 유저, `users.id` 참조, 유저 삭제 시 null (부분 인덱스) |
+| naver_query_override | text | 유저가 정한 네이버 지도 검색어 (1~60자) |
+| naver_place_url_override | text | 유저가 붙여 넣은 네이버 지도 링크 (300자, `https://` + `map.naver.com` · `m.map.naver.com` · `naver.me` · `m.place.naver.com` · `pcmap.place.naver.com` · `place.map.naver.com` 만, 앱 `NAVER_URL_HOSTS` 와 같게) — 네이버 버튼 최우선 |
+| naver_verified_by_user | boolean | not null, 기본 false. 유저가 네이버 링크·검색어를 정했으면 true |
+| naver_verified_by | uuid | `users.id` 참조, 유저 삭제 시 null (부분 인덱스) |
+| alias_queries | text[] | not null, 기본 `{}`. 원래 상호명 대신 매장을 찾게 해 준 검색어 (최신순, 최대 10개) |
+| source_fingerprint | text | 자동 매칭 때 매장 이름·주소·좌표 지문 (`lib/externalLinkStore.ts` `fingerprintOf`) — 매장 정보가 바뀌면 다시 찾는다 |
+| last_error_code | text | 자동 매칭이 못 찾은 이유 (`no-candidates` · `below-threshold` · `api-error` · `budget-exceeded` · `no-coords`) |
+| expires_at | timestamptz | 자동 매칭 결과를 다시 확인할 시각 (찾음 30일 · 못 찾음 7일 · 오류 1시간) |
+| created_at · updated_at | timestamptz | not null, 기본 now() |
+
+- **누구나 조회**, 쓰기 정책 없음 — 아래 RPC 와 service_role 만 쓴다. 앱 조회 칸 목록은 `STORE_COLUMNS`.
+- **RPC `record_place_external_auto(p_place_id uuid, p_fingerprint text, p_kakao_place_id text, p_kakao_place_name text, p_kakao_confidence numeric, p_kakao_matched_by text, p_alias_query text, p_error_code text, p_ttl_seconds int)` → void** (security definer, **service_role 만** — 서버 `/api/places/external-link` 가 `SUPABASE_SECRET_KEY` 로): 자동 매칭 결과 저장. 유저 확인 연결이 있으면 카카오 칸은 그대로, 네이버 칸은 절대 건드리지 않음.
+- **RPC `set_place_external_link(p_place_id uuid, p_provider text, p_action text, p_kakao_place_id text default null, p_kakao_place_name text default null, p_naver_url text default null, p_naver_query text default null)` → `place_external_links` 한 행** (security definer, `authenticated` 만 · anon 불가): `p_provider` `'kakao'` — `confirm`(지금 연결이 맞아요) / `set`(다른 매장: 번호 + 이름) / `clear`(검색으로 열기) · `'naver'` — `set`(링크 또는 검색어) / `confirm` / `clear`. 에러: 비로그인 42501 / 매장 없음 P0002 / 값 검사 실패 22023. 모든 변경을 `place_external_link_logs` 에 기록.
+- 화면: 지도 버튼 아래 [이 연결이 맞나요?] 줄 `components/place/ExternalLinkCheck.tsx`, [수정] 시트 `components/place/ExternalLinkSheet.tsx` (지도 바텀시트 · 가게 상세 [홈] 탭).
+
+### place_external_link_logs — 외부 지도 연결 확인·수정 기록 (`external_links.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | uuid | PK, 자동 생성 |
+| place_id | uuid | not null, `places.id` 참조 (cascade) |
+| user_id | uuid | 고친 사람, 기본 `auth.uid()`, `users.id` 참조, 유저 삭제 시 null (부분 인덱스) |
+| provider | text | not null, `'kakao'` / `'naver'` |
+| action | text | not null, `'confirm'` / `'set'` / `'clear'` |
+| prev_value · new_value | jsonb | 바뀌기 전·후 값 (카카오: 번호·이름·확인 시각 / 네이버: 링크·검색어·확인 여부) |
+| created_at | timestamptz | not null, 기본 now() |
+
+**운영자만 조회** (`is_supervisor()`), 쓰기는 `set_place_external_link` RPC 만. 잘못된 수정 되돌리기용.
+
 ### bookmarks — 가고 싶은 곳
 | 컬럼 | 타입 | 비고 |
 | --- | --- | --- |
@@ -329,6 +370,8 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | users | 누구나 (공개 칸만 — 나머지는 본인이 `get_my_account` RPC 로) | (트리거만) | 본인 (role·스푼 등급·이용 제한 칸은 불가, 동의 시각은 DB 가 기록, 초기화된 닉네임으로는 변경 불가, 닉네임 변경 제한 중이면 nickname 불가) | 불가 |
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
+| place_external_links | 누구나 | (서버 RPC `record_place_external_auto` · 로그인 유저 RPC `set_place_external_link` 만) | (위 RPC 만) | 불가 |
+| place_external_link_logs | 운영자만 | (RPC 만) | 불가 | 불가 |
 | reviews | 누구나 | 본인(user_id = 로그인 유저, 리뷰 작성 제한 중이면 불가) | 본인 | 본인 + 운영자(신고 처리) |
 | bookmarks | 본인 (매장별 개수만 누구나: `recent_bookmark_counts` · `place_bookmark_counts` RPC) | 본인 | 불가 | 본인 |
 | follows | 누구나 | 본인(follower_id = 로그인 유저) | 불가 | 본인 |
@@ -351,7 +394,8 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 GEMINI_API_KEY=
 # 서버 전용 (외부 지도 버튼 → 매장 상세 찾기, 선택. 없으면 카카오는 지도 JS 키로, 네이버는 카카오에서 찾은 상호명 + 주소로)
 KAKAO_REST_API_KEY=
-# 네이버 지역 검색: 개발자센터 키(우선) 또는 API HUB 키 중 하나 — 자세한 동작은 docs/external-map-links.md
+# (서버 전용) SUPABASE_SECRET_KEY 가 있으면 외부 지도 자동 매칭 결과를 place_external_links 에 저장 (없으면 서버 메모리에만)
+# (선택 · 기본 꺼짐) 네이버 지역 검색: 개발자센터 키(우선) 또는 API HUB 키 중 하나 — 없어도 경고 없이 동작, 자세한 동작은 docs/external-map-links.md
 NAVER_CLIENT_ID=
 NAVER_CLIENT_SECRET=
 NAVER_API_HUB_CLIENT_ID=

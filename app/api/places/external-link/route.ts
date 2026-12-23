@@ -1,63 +1,58 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { hasCoords } from "@/lib/places";
-import { buildExternalLinks, fromKakaoDoc, type ExternalLinks, type KakaoPlaceDoc } from "@/lib/externalPlace";
+import { fromKakaoDoc, type ExternalLinks, type KakaoPlaceDoc } from "@/lib/externalPlace";
+import type { ExternalCandidate, LinkPlace, MatchResult, NearbyFn, SearchFn } from "@/lib/externalMapMatcher";
+import { resolveExternalLinks, TtlMemory } from "@/lib/externalLinkResolver";
 import {
-  matchExternalPlace,
-  type ExternalCandidate,
-  type LinkPlace,
-  type MatchMeta,
-  type MatchResult,
-  type NearbyFn,
-  type SearchFn,
-} from "@/lib/externalMapMatcher";
+  fingerprintOf,
+  isMissingLinkSchema,
+  STORE_COLUMNS,
+  type AutoRecord,
+  type StoredExternalLink,
+} from "@/lib/externalLinkStore";
 
 /**
- * GET /api/places/external-link?id={places.id}[&v=버전][&debug=1] → ExternalLinks
- * 카카오맵·네이버 지도에 등록된 같은 가게를 찾아 상세 화면 링크를 돌려준다 (매칭 엔진: lib/externalMapMatcher.ts).
+ * GET /api/places/external-link?id={places.id}[&v=버전][&r=수정 번호][&debug=1] → ExternalLinks
+ * 카카오맵·네이버 지도에 등록된 같은 가게를 찾아 링크를 돌려준다. 3단 조회 (lib/externalLinkResolver.ts):
+ *   L1 이 서버 인스턴스 메모리(매칭 결과) → L2 DB place_external_links(유저 확인 · 저장된 자동 매칭 · 네이버 링크/검색어) → L3 외부 API
  *
  * - 상호명·주소·좌표는 요청 값이 아니라 DB 에서 읽는다 (아무 검색어나 넣어 우리 API 한도를 쓰지 못하게)
- * - 서버 환경변수 (없으면 그 지도만 건너뛰고 정제한 검색 링크를 준다, NEXT_PUBLIC_ 금지):
- *     KAKAO_REST_API_KEY                                  — 카카오 로컬 키워드·카테고리 검색 (없으면 브라우저가 지도 SDK 로 대신 찾는다)
- *     NAVER_CLIENT_ID · NAVER_CLIENT_SECRET               — 네이버 개발자센터 지역 검색 (openapi.naver.com)
- *     NAVER_API_HUB_CLIENT_ID · NAVER_API_HUB_CLIENT_SECRET — 또는 NAVER API HUB 지역 검색 (둘 다 있으면 개발자센터 키 먼저)
- * - 결과는 이 서버 인스턴스 메모리에 24시간(실패·키 없음은 10분) 보관 — 같은 매장을 다시 누르면 바로 응답, API 할당량 보호.
- *   매장 이름·주소·좌표가 바뀌면 키가 달라져 다시 찾는다. 브라우저에도 1시간 보관(private).
- * - 응답 meta: 지도별 matchedBy · confidence · candidatesTried · fallbackReason, 개발 환경(또는 debug=1)에서는 missingEnv 도.
+ * - 서버 환경변수 (모두 없어도 동작 — 정제한 검색 링크를 준다, NEXT_PUBLIC_ 금지):
+ *     KAKAO_REST_API_KEY   — 카카오 로컬 키워드·카테고리 검색 (없으면 브라우저가 지도 SDK 로 대신 찾는다)
+ *     SUPABASE_SECRET_KEY  — 자동 매칭 결과를 DB 에 저장 (없으면 메모리에만)
+ *   선택(기본 꺼짐 — 키를 넣었을 때만 보조 신호로): NAVER_CLIENT_ID · NAVER_CLIENT_SECRET 또는 NAVER_API_HUB_CLIENT_ID · NAVER_API_HUB_CLIENT_SECRET
+ * - DB 는 매 요청 읽는다(기본키 한 줄) → 유저가 고친 연결이 바로 반영. 외부 API 결과는 DB 에 30일(못 찾음 7일 · 오류 1시간) 저장.
+ *   브라우저에도 5분 보관(private) — 유저가 고친 뒤에는 화면이 r= 값을 바꿔 새로 받는다.
+ * - 응답 meta: 지도별 matchedBy · confidence · candidatesTried · fallbackReason · source, 개발 환경(또는 debug=1)에서는 missingEnv · optionalEnv 도.
  */
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TIMEOUT_MS = 3000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const SHORT_MS = 10 * 60 * 1000;
-const MAX_ENTRIES = 2000;
 
-type Cached = { expires: number; value: ExternalLinks };
-const cache = new Map<string, Cached>();
-const inflight = new Map<string, Promise<Cached>>();
+/** L1: 지도별 매칭 결과 (매장 지문별) */
+const memory = new TtlMemory<MatchResult>(4000);
+/** 같은 매장을 동시에 여러 번 찾지 않게 (화면 프리패치 + 버튼 누름) */
+const inflight = new Map<string, Promise<ExternalLinks>>();
 
-/** 매장 내용이 같으면 같은 키 (이름·주소·좌표가 바뀌면 다시 찾는다) */
-const cacheKey = (id: string, p: LinkPlace) => [id, p.name, p.road_address, p.address, p.lat, p.lng].join("|");
-
-function remember(key: string, entry: Cached) {
-  if (cache.size >= MAX_ENTRIES) {
-    // 가장 오래 넣은 것부터 지운다 (Map 은 넣은 순서를 기억한다)
-    for (const k of cache.keys()) {
-      cache.delete(k);
-      if (cache.size < MAX_ENTRIES * 0.9) break;
-    }
-  }
-  cache.set(key, entry);
+/** 빠진 서버 환경변수 — 필수는 아니지만 있으면 좋은 것 / 선택(네이버) */
+function envReport() {
+  const missingEnv: string[] = [];
+  if (!process.env.KAKAO_REST_API_KEY) missingEnv.push("KAKAO_REST_API_KEY");
+  if (!process.env.SUPABASE_SECRET_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY) missingEnv.push("SUPABASE_SECRET_KEY");
+  const optionalEnv = naverSearch()
+    ? []
+    : ["NAVER_CLIENT_ID+NAVER_CLIENT_SECRET (또는 NAVER_API_HUB_CLIENT_ID+NAVER_API_HUB_CLIENT_SECRET) — 선택"];
+  return { missingEnv, optionalEnv };
 }
 
-/** 빠진 서버 환경변수 이름 */
-function missingEnv() {
-  const missing: string[] = [];
-  if (!process.env.KAKAO_REST_API_KEY) missing.push("KAKAO_REST_API_KEY");
-  const naverDev = process.env.NAVER_CLIENT_ID && process.env.NAVER_CLIENT_SECRET;
-  const naverHub = process.env.NAVER_API_HUB_CLIENT_ID && process.env.NAVER_API_HUB_CLIENT_SECRET;
-  if (!naverDev && !naverHub) missing.push("NAVER_CLIENT_ID+NAVER_CLIENT_SECRET (또는 NAVER_API_HUB_CLIENT_ID+NAVER_API_HUB_CLIENT_SECRET)");
-  return missing;
-}
+/** 같은 안내를 요청마다 되풀이하지 않게 (프로세스당 한 번) */
+const warned = new Set<string>();
+const warnOnce = (key: string, message: string, detail?: unknown) => {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(message, detail ?? "");
+};
 
 export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("id") ?? "";
@@ -76,61 +71,55 @@ export async function GET(request: NextRequest) {
   }
   if (!place) return NextResponse.json({ error: "매장을 찾을 수 없어요." }, { status: 404 });
 
-  const key = cacheKey(id, place);
-  const hit = cache.get(key);
-  let entry: Cached;
-  let cached = false;
-  if (hit && hit.expires > Date.now()) {
-    entry = hit;
-    cached = true;
-  } else {
-    // 같은 매장을 동시에 여러 번 찾지 않게 (화면 프리패치 + 버튼 누름)
-    let task = inflight.get(key);
-    if (!task) {
-      task = resolveLinks(place, request.nextUrl.origin).finally(() => inflight.delete(key));
-      inflight.set(key, task);
-    }
-    entry = await task;
-    remember(key, entry);
+  const key = `${id}|${fingerprintOf(place)}`;
+  let task = inflight.get(key);
+  const shared = task !== undefined;
+  if (!task) {
+    task = resolveExternalLinks(id, place, request.nextUrl.origin, {
+      readStore: async (placeId) => {
+        const { data, error } = await supabase
+          .from("place_external_links")
+          .select(STORE_COLUMNS)
+          .eq("place_id", placeId)
+          .maybeSingle<StoredExternalLink>();
+        if (error) {
+          if (isMissingLinkSchema(error)) warnOnce("schema", "[external-link] place_external_links 가 없어요 — supabase/external_links.sql 실행 전이라 DB 캐시 없이 동작해요.");
+          else throw error;
+          return null;
+        }
+        return data;
+      },
+      writeStore: adminWriter(),
+      kakao: kakaoDeps(place),
+      naver: naverSearch(),
+      memory,
+      onError: (label, e) => console.error(`[external-link] ${label} 실패`, e),
+    }).finally(() => inflight.delete(key));
+    inflight.set(key, task);
   }
+  const links = await task;
 
   const body: ExternalLinks = {
-    ...entry.value,
-    meta: { ...entry.value.meta, cached, ...(debug ? { missingEnv: missingEnv() } : {}) },
+    ...links,
+    meta: { ...links.meta, cached: shared, ...(debug ? envReport() : {}) },
   };
-  return NextResponse.json(body, { headers: { "Cache-Control": "private, max-age=3600" } });
+  return NextResponse.json(body, { headers: { "Cache-Control": "private, max-age=300" } });
 }
 
-/** 두 지도에서 찾고 링크 만들기. 실패해도 멈추지 않고 정제한 검색 링크를 돌려준다 */
-async function resolveLinks(place: LinkPlace, origin: string): Promise<Cached> {
-  const run = async (label: string, search: SearchFn | null, mode: "kakao" | "naver", nearby?: NearbyFn | null) => {
-    if (!search) return { searched: false, result: null as MatchResult | null };
-    try {
-      const result = await matchExternalPlace(place, { search, nearby, mode });
-      if (result.meta.fallbackReason === "api-error") console.error(`[external-link] ${label} 검색이 모두 실패했어요.`);
-      return { searched: result.meta.fallbackReason !== "api-error", result };
-    } catch (e) {
-      console.error(`[external-link] ${label} 매칭 실패`, e);
-      return { searched: false, result: null };
-    }
+/** 자동 매칭 결과 DB 저장 — 관리자 키가 있을 때만 (record_place_external_auto 는 service_role 전용) */
+function adminWriter(): ((record: AutoRecord) => Promise<void>) | null {
+  if (!process.env.SUPABASE_SECRET_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  return async (record) => {
+    const { error } = await createAdminClient().rpc("record_place_external_auto", record);
+    if (!error) return;
+    if (isMissingLinkSchema(error)) warnOnce("rpc", "[external-link] record_place_external_auto 가 없어요 — supabase/external_links.sql 을 실행해 주세요.");
+    else throw error;
   };
-  const [kakao, naver] = await Promise.all([
-    run("카카오", kakaoSearch(place), "kakao", kakaoNearby(place)),
-    run("네이버", naverSearch(), "naver"),
-  ]);
-  const notConfigured = (searched: boolean, r: MatchResult | null): MatchMeta | null =>
-    r?.meta ??
-    (searched
-      ? null
-      : { matchedBy: null, query: null, confidence: 0, rule: null, distanceM: null, candidatesTried: 0, candidatesSeen: 0, fallbackReason: "not-configured" });
-  const value: ExternalLinks = {
-    ...buildExternalLinks(place, { kakao: kakao.result?.match ?? null, naver: naver.result?.match ?? null }, origin),
-    kakaoSearched: kakao.searched,
-    meta: { kakao: notConfigured(kakao.searched, kakao.result), naver: notConfigured(naver.searched, naver.result) },
-  };
-  // 두 지도를 모두 끝까지 찾아본 결과만 하루 보관 (키 없음·오류는 10분 뒤 다시)
-  const complete = kakao.searched && naver.searched;
-  return { expires: Date.now() + (complete ? DAY_MS : SHORT_MS), value };
+}
+/** 카카오 REST 검색 묶음 (키가 없으면 null) */
+function kakaoDeps(place: LinkPlace): { search: SearchFn; nearby: NearbyFn | null } | null {
+  const search = kakaoSearch(place);
+  return search ? { search, nearby: kakaoNearby(place) } : null;
 }
 
 /** 카카오 로컬 API 키워드 검색 (좌표가 있으면 반경 안에서만, 가까운 순). 키가 없으면 null */
@@ -138,7 +127,7 @@ function kakaoSearch(place: LinkPlace): SearchFn | null {
   const key = process.env.KAKAO_REST_API_KEY;
   if (!key) {
     // 이때는 브라우저가 지도 JS 키로 대신 찾는데, 카카오 콘솔에 등록된 도메인에서만 된다
-    console.warn("[external-link] KAKAO_REST_API_KEY 가 없어 서버에서 카카오 매장을 찾지 못해요.");
+    warnOnce("kakao", "[external-link] KAKAO_REST_API_KEY 가 없어 서버에서 카카오 매장을 찾지 못해요 (브라우저 지도 SDK 로 대신 찾아요).");
     return null;
   }
   return async (keyword, radius) => {
@@ -186,8 +175,8 @@ async function kakaoGet(url: string, key: string): Promise<ExternalCandidate[]> 
 type NaverItem = { title: string; category: string; roadAddress: string; mapx: string; mapy: string };
 
 /**
- * 네이버 지역 검색 (개발자센터 키 → 없으면 API HUB 키). 매장 id 는 응답에 없고(link 는 가게 홈페이지) 정식 상호명·주소·좌표만 얻는다.
- * 키가 없으면 null
+ * 네이버 지역 검색 — 선택 기능(기본 꺼짐): 키를 넣었을 때만 보조 신호로 쓴다 (개발자센터 키 → 없으면 API HUB 키).
+ * 매장 id 는 응답에 없고(link 는 가게 홈페이지) 정식 상호명·주소·좌표만 얻는다. 키가 없으면 경고 없이 null
  */
 function naverSearch(): SearchFn | null {
   const devId = process.env.NAVER_CLIENT_ID;
