@@ -9,6 +9,7 @@ import { formatVisitDate } from "@/lib/visitDate";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { pastLife } from "@/lib/pastLife";
+import ExpandableText from "@/components/ui/ExpandableText";
 
 /** 1위 카테고리별 한 줄 멘트 */
 const CATEGORY_COMMENT: Record<string, string> = {
@@ -354,7 +355,9 @@ ${url}`);
 
           <Bottom>
             {r.spotlight?.note ? (
-              <p className="line-clamp-3 font-serif text-xl italic leading-snug text-gray-800">“{r.spotlight.note}”</p>
+              <ExpandableText maxLines={3} className="font-serif text-xl italic leading-snug text-gray-800">
+                “{r.spotlight.note}”
+              </ExpandableText>
             ) : (
               <Soft>{r.spotlight ? "명예의 전당에서 나만의 한 줄 평을 남겨 보세요" : "5.0점을 주면 이곳이 채워져요"}</Soft>
             )}

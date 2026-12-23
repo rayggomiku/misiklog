@@ -10,6 +10,7 @@ import { ratingTier } from "@/lib/ratingTier";
 import { shortAddress } from "@/lib/placeSearch";
 import { fetchRecentPlacePage, recordedAgo, type RecentPlaceItem } from "@/lib/recentPlaces";
 import RatingBadge from "@/components/RatingBadge";
+import ExpandableText from "@/components/ui/ExpandableText";
 
 const TABS = ["전체", ...CATEGORIES];
 
@@ -211,7 +212,11 @@ function RecentCard({ item: p, ago }: { item: RecentPlaceItem; ago: string }) {
           {categoryLabel(p.category)}
           {area && ` · ${area}`}
         </p>
-        {comment && <p className="mt-1 truncate text-[13px] text-gray-600">“{comment}”</p>}
+        {comment && (
+          <ExpandableText maxLines={1} wrapperClassName="mt-1" className="text-[13px] text-gray-600">
+            “{comment}”
+          </ExpandableText>
+        )}
       </div>
       {p.latest.photo_url && (
         // eslint-disable-next-line @next/next/no-img-element

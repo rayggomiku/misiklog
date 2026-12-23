@@ -19,6 +19,10 @@ import PlaceBarList from "@/components/PlaceBarList";
 import { isMissingSchema } from "@/lib/placeMenus";
 import FiveStarSwapDialog from "@/components/FiveStarSwapDialog";
 import RatingGuideDialog from "@/components/RatingGuideDialog";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { withOptionalColumns } from "@/lib/optionalColumns";
+import { deleteMyReview, isBareQuickRating } from "@/lib/reviews";
+import type { VisitPrecision } from "@/lib/visitDate";
 
 /** 목표 평가 수 */
 export const QUICK_RATE_GOAL = 10;
@@ -47,14 +51,73 @@ const today = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
 
-/** 매장별 내 가장 최근 리뷰 (빠른 별점은 이 리뷰의 별점을 바꾸거나, 없으면 새로 만든다) */
-type Mine = { reviewId: string | null; rating: number };
+/**
+ * 매장별 내 가장 최근 리뷰 (빠른 별점은 이 리뷰의 별점을 바꾸거나, 없으면 새로 만든다).
+ * bare = 이 매장의 내 기록이 '별점만 있는 빠른 별점' 1개뿐 → 같은 별을 다시 누르면 취소(삭제)할 수 있다.
+ */
+type Mine = { reviewId: string | null; rating: number; bare: boolean };
 type SearchState = { key: string; items: PlaceBarItem[]; error: boolean };
-/** 방금 저장한 별점 되돌리기 정보 (before 없음 = 새로 만든 리뷰 → 삭제) */
-type Undo = { item: PlaceBarItem; before: Mine | undefined; reviewId: string; swapReviewId?: string };
+/**
+ * 되돌리기 정보. 같은 매장을 연달아 바꿔도 before 는 '처음 누르기 전' 상태 그대로 둔다.
+ * before 없음 = 원래 기록이 없던 매장 → 삭제 / current = 지금 DB 의 리뷰 id (null = 취소로 삭제됨)
+ * swaps = 인생 맛집 교체로 4.5 가 된 리뷰들 → 되돌리면 5.0 으로 복구
+ */
+type Undo = { item: PlaceBarItem; before: Mine | undefined; current: string | null; swaps: string[]; label: string };
 
 /** 되돌리기 토스트가 떠 있는 시간 */
 const UNDO_MS = 5000;
+
+type MineRow = {
+  id: string;
+  place_id: string;
+  rating: number;
+  comment: string | null;
+  photo_url: string | null;
+  visited_at: string;
+  visited_precision: VisitPrecision;
+  recommended_menu?: string | null;
+  price_range?: string | null;
+};
+
+/** 매장별 내 최신 리뷰 (visited_at → created_at 순) */
+async function fetchMine(supabase: SupabaseClient, userId: string) {
+  const { data, error } = await withOptionalColumns(["recommended_menu", "price_range"], (enabled) =>
+    supabase
+      .from("reviews")
+      .select(["id, place_id, rating, comment, photo_url, visited_at, visited_precision", ...enabled].join(", "))
+      .eq("user_id", userId)
+      .order("visited_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(5000)
+      .overrideTypes<MineRow[], { merge: false }>(),
+  );
+  if (error) console.error("[QuickRate] 내 리뷰 조회 실패", error);
+  const count = new Map<string, number>();
+  (data ?? []).forEach((r) => count.set(r.place_id, (count.get(r.place_id) ?? 0) + 1));
+  const map = new Map<string, Mine>();
+  (data ?? []).forEach(
+    (r) =>
+      !map.has(r.place_id) &&
+      map.set(r.place_id, { reviewId: r.id, rating: Number(r.rating), bare: count.get(r.place_id) === 1 && isBareQuickRating(r) }),
+  );
+  return map;
+}
+
+/** 별점만 있는 빠른 별점 1개 새로 만들기 (방문 날짜 미지정 + is_quick) */
+async function insertQuick(supabase: SupabaseClient, userId: string, placeId: string, rating: number) {
+  // visited_at 은 정렬용으로 오늘 (quick_rating.sql)
+  const base = { user_id: userId, place_id: placeId, rating, comment: null, visited_at: today(), visit_count: 1 };
+  const insert = (row: Record<string, unknown>) => supabase.from("reviews").insert(row).select("id").single();
+  let { data, error } = await insert({ ...base, visited_precision: "none", is_quick: true });
+  let bare = true;
+  // quick_rating.sql 실행 전 DB: is_quick 칸이 없거나(PGRST204/42703) 'none' 이 check 제약(23514)에 걸리면 예전 방식으로
+  if (error && (isMissingSchema(error) || error.code === "PGRST204" || error.code === "23514")) {
+    ({ data, error } = await insert({ ...base, visited_precision: "day" }));
+    bare = false;
+  }
+  if (error) console.error("[QuickRate] 별점 저장 실패", error);
+  return { id: (data?.id as string | undefined) ?? null, bare, failed: !!error || !data };
+}
 
 /**
  * 빠른 별점 온보딩 (/write 첫 진입): 가본 식당 10곳에 별점만 톡톡.
@@ -91,19 +154,7 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
-    supabase
-      .from("reviews")
-      .select("id, place_id, rating")
-      .eq("user_id", userId)
-      .order("visited_at", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(5000)
-      .then(({ data, error }) => {
-        if (error) console.error("[QuickRate] 내 리뷰 조회 실패", error);
-        const map = new Map<string, Mine>();
-        (data ?? []).forEach((r) => !map.has(r.place_id) && map.set(r.place_id, { reviewId: r.id, rating: Number(r.rating) }));
-        if (!cancelled) setMine(map);
-      });
+    fetchMine(supabase, userId).then((map) => !cancelled && setMine(map));
     fetchFiveStarSlots(supabase, userId)
       .then((s) => !cancelled && setSlots(s))
       .catch((e) => console.error("[QuickRate] 5.0점 슬롯 조회 실패", e));
@@ -170,7 +221,8 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
   async function rate(item: PlaceBarItem, rating: number) {
     if (!mine || saving.has(item.id)) return;
     const existing = mine.get(item.id);
-    if (existing?.rating === rating) return;
+    // 이미 고른 별을 다시 누르면 취소 (별점만 있는 기록일 때만 — 글·사진이 있는 기록은 [나의 기록]에서)
+    if (existing?.rating === rating) return unrate(item, existing);
     if (rating === 5) {
       let latest: FiveStarSlots;
       try {
@@ -188,19 +240,34 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     await save(item, rating);
   }
 
+  const setBusy = (placeId: string, busy: boolean) =>
+    setSaving((s) => {
+      const next = new Set(s);
+      if (busy) next.add(placeId);
+      else next.delete(placeId);
+      return next;
+    });
+
+  /**
+   * 되돌리기 토스트 띄우기. 같은 매장을 연달아 바꾸면 '처음 누르기 전' 상태(before)와 교체 기록을 이어서 보관한다.
+   */
+  function rememberUndo(item: PlaceBarItem, before: Mine | undefined, current: string | null, swaps: string[], label: string) {
+    setUndo((prev) =>
+      prev && prev.item.id === item.id
+        ? { ...prev, current, swaps: [...prev.swaps, ...swaps], label }
+        : { item, before, current, swaps, label },
+    );
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
+  }
+
   /** 저장: 이 매장에 내 리뷰가 있으면 최신 리뷰의 별점만 바꾸고, 없으면 별점만 있는 리뷰를 새로 만든다 */
   async function save(item: PlaceBarItem, rating: number, swapReviewId?: string) {
     if (!mine) return;
     const supabase = createClient();
     const before = mine.get(item.id);
-    setSaving((s) => new Set(s).add(item.id));
-    setMine((m) => new Map(m).set(item.id, { reviewId: before?.reviewId ?? null, rating }));
-    const done = () =>
-      setSaving((s) => {
-        const next = new Set(s);
-        next.delete(item.id);
-        return next;
-      });
+    setBusy(item.id, true);
+    setMine((m) => new Map(m).set(item.id, { reviewId: before?.reviewId ?? null, rating, bare: before?.bare ?? true }));
     const revert = () =>
       setMine((m) => {
         const next = new Map(m);
@@ -212,55 +279,50 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     // 교체: 기존 인생 맛집 → 4.5 (아래 저장이 실패하면 5.0 으로 되돌림)
     if (swapReviewId && (await setMyReviewRating(supabase, userId, swapReviewId, FIVE_STAR_DEMOTE_TO))) {
       revert();
-      done();
+      setBusy(item.id, false);
       showToast("기존 인생 맛집을 바꾸지 못했어요. 다시 시도해 주세요.");
       return;
     }
 
     let reviewId = before?.reviewId ?? null;
-    let failed = false;
+    let bare = before?.bare ?? true;
+    let failed: boolean;
     if (reviewId) {
-      const { error } = await supabase.from("reviews").update({ rating }).eq("id", reviewId).eq("user_id", userId);
-      failed = !!error;
+      // 0줄 변경(권한 막힘)도 실패로 본다
+      failed = !!(await setMyReviewRating(supabase, userId, reviewId, rating));
     } else {
-      // 빠른 별점: 방문 날짜 미지정('none' — visited_at 은 정렬용으로 오늘) + is_quick (가중치 하향, quick_rating.sql)
-      const base = { user_id: userId, place_id: item.id, rating, comment: null, visited_at: today(), visit_count: 1 };
-      const insert = (row: Record<string, unknown>) => supabase.from("reviews").insert(row).select("id").single();
-      let { data, error } = await insert({ ...base, visited_precision: "none", is_quick: true });
-      // quick_rating.sql 실행 전 DB: is_quick 칸이 없거나(PGRST204/42703) 'none' 이 check 제약(23514)에 걸리면 예전 방식으로
-      if (error && (isMissingSchema(error) || error.code === "PGRST204" || error.code === "23514")) {
-        ({ data, error } = await insert({ ...base, visited_precision: "day" }));
-      }
-      failed = !!error || !data;
-      reviewId = data?.id ?? null;
+      // 빠른 별점: 방문 날짜 미지정 + is_quick (가중치 하향, quick_rating.sql)
+      const created = await insertQuick(supabase, userId, item.id, rating);
+      failed = created.failed;
+      reviewId = created.id;
+      bare = created.bare;
     }
 
-    if (failed) {
-      if (swapReviewId) await setMyReviewRating(supabase, userId, swapReviewId, 5);
+    if (failed || !reviewId) {
+      if (swapReviewId && (await setMyReviewRating(supabase, userId, swapReviewId, 5))) {
+        // 기존 인생 맛집 복구까지 실패 → 화면을 DB 기준으로 다시 맞춘다
+        fetchMine(supabase, userId).then(setMine);
+      }
       revert();
-      done();
+      setBusy(item.id, false);
       showToast("별점을 저장하지 못했어요. 다시 시도해 주세요.");
       return;
     }
 
     setMine((m) => {
-      const next = new Map(m).set(item.id, { reviewId, rating });
+      const next = new Map(m).set(item.id, { reviewId, rating, bare });
       // 교체로 4.5가 된 매장도 화면에 반영
       if (swapReviewId) {
         for (const [placeId, v] of next) if (v.reviewId === swapReviewId) next.set(placeId, { ...v, rating: FIVE_STAR_DEMOTE_TO });
       }
       return next;
     });
-    done();
+    setBusy(item.id, false);
     if (rating === 5 || before?.rating === 5 || swapReviewId) {
       fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
     }
     // 실수로 눌렀을 때 바로 되돌릴 수 있게
-    if (reviewId) {
-      setUndo({ item, before, reviewId, swapReviewId });
-      if (undoTimer.current) clearTimeout(undoTimer.current);
-      undoTimer.current = setTimeout(() => setUndo(null), UNDO_MS);
-    }
+    rememberUndo(item, before, reviewId, swapReviewId ? [swapReviewId] : [], "별점 저장됨");
 
     if (!before) {
       setRatedNow((n) => n + 1);
@@ -273,7 +335,32 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     }
   }
 
-  /** 방금 저장한 별점 되돌리기: 원래 별점으로 / 새로 만든 리뷰는 삭제 / 인생 맛집 교체도 원래대로 */
+  /** 같은 별을 다시 눌렀을 때: 별점만 있는 기록이면 취소(삭제), 글·사진이 있는 기록은 [나의 기록]으로 안내 */
+  async function unrate(item: PlaceBarItem, existing: Mine) {
+    if (!existing.reviewId) return;
+    if (!existing.bare) {
+      showToast("한 줄 평·사진이 있는 기록은 마이페이지 [나의 기록]에서 수정·삭제할 수 있어요");
+      return;
+    }
+    const supabase = createClient();
+    setBusy(item.id, true);
+    const error = await deleteMyReview(supabase, userId, { id: existing.reviewId, photo_url: null });
+    setBusy(item.id, false);
+    if (error) return showToast("별점을 취소하지 못했어요. 다시 시도해 주세요.");
+    setMine((m) => {
+      const next = new Map(m);
+      next.delete(item.id);
+      return next;
+    });
+    if (existing.rating === 5) fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
+    rememberUndo(item, existing, null, [], "별점 취소됨");
+  }
+
+  /**
+   * 되돌리기: 처음 누르기 전 상태로.
+   * 원래 기록이 없던 매장 → 삭제 / 별점만 바뀐 기록 → 원래 별점 / 취소로 지운 기록 → 원래 별점으로 다시 만들기
+   * + 인생 맛집 교체로 4.5 가 된 매장은 5.0 으로 복구
+   */
   async function undoLast() {
     const u = undo;
     if (!u || saving.has(u.item.id)) return;
@@ -281,31 +368,48 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     if (undoTimer.current) clearTimeout(undoTimer.current);
     const supabase = createClient();
     const placeId = u.item.id;
-    setSaving((s) => new Set(s).add(placeId));
-    const { error } = u.before
-      ? await supabase.from("reviews").update({ rating: u.before.rating }).eq("id", u.reviewId).eq("user_id", userId)
-      : await supabase.from("reviews").delete().eq("id", u.reviewId).eq("user_id", userId);
-    if (!error && u.swapReviewId) await setMyReviewRating(supabase, userId, u.swapReviewId, 5);
-    setSaving((s) => {
-      const next = new Set(s);
-      next.delete(placeId);
-      return next;
-    });
-    if (error) {
-      console.error("[QuickRate] 되돌리기 실패", error);
-      return showToast("되돌리지 못했어요. 다시 시도해 주세요.");
+    setBusy(placeId, true);
+
+    const sameRow = !!u.before?.reviewId && u.current === u.before.reviewId;
+    let error: unknown = null;
+    let restored: Mine | undefined = u.before;
+    // 1) 지금 리뷰 정리: 원래 없던(또는 새로 만든) 리뷰면 삭제
+    if (u.current && !sameRow) error = await deleteMyReview(supabase, userId, { id: u.current, photo_url: null });
+    // 2) 원래 상태로
+    if (!error && u.before) {
+      if (sameRow) error = await setMyReviewRating(supabase, userId, u.current!, u.before.rating);
+      else {
+        const created = await insertQuick(supabase, userId, placeId, u.before.rating);
+        if (created.failed || !created.id) error = new Error("다시 만들지 못했어요");
+        else restored = { reviewId: created.id, rating: u.before.rating, bare: created.bare };
+      }
+    }
+    // 3) 교체된 인생 맛집 → 5.0 (나중 교체부터)
+    let swapFailed = false;
+    if (!error) {
+      for (const id of [...u.swaps].reverse()) {
+        if (await setMyReviewRating(supabase, userId, id, 5)) swapFailed = true;
+      }
+    }
+    setBusy(placeId, false);
+    fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
+
+    if (error || swapFailed) {
+      console.error("[QuickRate] 되돌리기 실패", error ?? "인생 맛집 복구 실패");
+      // 일부만 처리됐을 수 있으니 화면을 DB 기준으로 다시 맞춘다
+      fetchMine(supabase, userId).then(setMine);
+      return showToast(error ? "되돌리지 못했어요. 다시 시도해 주세요." : "기존 인생 맛집 5.0 을 복구하지 못했어요. 마이페이지에서 확인해 주세요.");
     }
     setMine((m) => {
       const next = new Map(m);
-      if (u.before) next.set(placeId, { ...u.before, reviewId: u.reviewId });
+      if (restored) next.set(placeId, restored);
       else next.delete(placeId);
-      if (u.swapReviewId) {
-        for (const [id, v] of next) if (v.reviewId === u.swapReviewId) next.set(id, { ...v, rating: 5 });
+      for (const swapId of u.swaps) {
+        for (const [id, v] of next) if (v.reviewId === swapId) next.set(id, { ...v, rating: 5 });
       }
       return next;
     });
-    if (!u.before) setRatedNow((n) => Math.max(0, n - 1));
-    fetchFiveStarSlots(supabase, userId).then(setSlots).catch(() => {});
+    if (!u.before && u.current) setRatedNow((n) => Math.max(0, n - 1));
     showToast("별점을 되돌렸어요");
   }
 
@@ -328,7 +432,7 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
               가본 식당 {QUICK_RATE_GOAL}곳에 별점을 매겨보세요
             </h1>
             <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-500">
-              한 줄 평·사진 없이 별만 톡! 바로 저장돼요
+              별만 톡! 바로 저장 · 같은 별을 다시 누르면 취소
               <button
                 type="button"
                 aria-label="별점 기준 보기"
@@ -479,7 +583,7 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
         >
           <div role="status" className="flex items-center gap-1 rounded-full bg-gray-900/90 py-1 pl-4 pr-1 text-sm text-white shadow-lg">
             <span className="max-w-[180px] truncate">{undo.item.name}</span>
-            <span className="shrink-0 text-gray-300">별점 저장됨</span>
+            <span className="shrink-0 text-gray-300">{undo.label}</span>
             <button
               type="button"
               onClick={undoLast}
@@ -614,8 +718,14 @@ function MiniStars({
       }}
       onKeyDown={(e) => {
         if (disabled) return;
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") onCommit(Math.min(5, (value || 0) + 0.5));
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") onCommit(Math.max(0.5, (value || 1) - 0.5));
+        // 끝에서 더 누르면 같은 값 → 취소로 처리되지 않게 무시
+        const next =
+          e.key === "ArrowRight" || e.key === "ArrowUp"
+            ? Math.min(5, (value || 0) + 0.5)
+            : e.key === "ArrowLeft" || e.key === "ArrowDown"
+              ? Math.max(0.5, (value || 1) - 0.5)
+              : null;
+        if (next !== null && next !== value) onCommit(next);
       }}
     >
       {[1, 2, 3, 4, 5].map((n) => {

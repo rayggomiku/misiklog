@@ -10,6 +10,7 @@ import { fetchReviewLikes } from "@/lib/social";
 import { formatVisitLabel } from "@/lib/visitDate";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { ReviewThumb } from "@/components/ReviewPhotos";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { reviewPhotosOf } from "@/lib/reviewMedia";
 
 /** 리뷰 정렬 5가지 */
@@ -130,7 +131,9 @@ export function ReviewCard({
             </p>
           )}
           {r.comment ? (
-            <p className="mt-1.5 line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-gray-700">{r.comment}</p>
+            <ExpandableText maxLines={4} wrapperClassName="mt-1.5" className="whitespace-pre-line text-sm leading-relaxed text-gray-700">
+              {r.comment}
+            </ExpandableText>
           ) : (
             <p className="mt-1.5 text-sm text-gray-300">별점만 남긴 기록</p>
           )}

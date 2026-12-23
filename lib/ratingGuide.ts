@@ -124,7 +124,14 @@ export function fiveStarSlotText(slots: FiveStarSlots | null, placeId: string | 
 
 /** 내 리뷰 1개의 별점만 바꾼다 (교체: 기존 인생 맛집 → 4.5, 실패 시 되돌리기 → 5.0) */
 export async function setMyReviewRating(supabase: SupabaseClient, userId: string, reviewId: string, rating: number) {
-  const { error } = await supabase.from("reviews").update({ rating }).eq("id", reviewId).eq("user_id", userId);
-  if (error) console.error("[ratingGuide] 별점 변경 실패", error);
-  return error;
+  const { data, error } = await supabase
+    .from("reviews")
+    .update({ rating })
+    .eq("id", reviewId)
+    .eq("user_id", userId)
+    .select("id");
+  // 권한(RLS)에 막히면 에러 없이 0줄만 바뀐다 → 실패로 본다
+  const failed = error ?? ((data ?? []).length === 0 ? new Error("바뀐 리뷰가 없어요") : null);
+  if (failed) console.error("[ratingGuide] 별점 변경 실패", failed);
+  return failed;
 }

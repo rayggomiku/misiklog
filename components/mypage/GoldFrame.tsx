@@ -1,4 +1,5 @@
 import { Star } from "lucide-react";
+import ExpandableText from "@/components/ui/ExpandableText";
 
 /**
  * 명예의 전당 금박 액자: 샴페인 골드 ~ 딥 브론즈 금속성 사선 그라데이션 외곽 프레임
@@ -83,7 +84,7 @@ function ArchiveCard({
           className={`pointer-events-none absolute rounded-[2px] border border-[#b07a35]/30 ${large ? "inset-3" : "inset-[3px]"}`}
         />
         {large ? (
-          <div className="flex w-full flex-col items-center px-8 py-6">
+          <div className="flex max-h-full w-full flex-col items-center overflow-y-auto px-8 py-6">
             <SpoonStar className="h-14" />
             <p className="mt-5 line-clamp-3 text-balance break-keep font-serif text-[26px] font-semibold leading-[1.2] tracking-tight text-[#3b2a18]">
               {name}
@@ -94,9 +95,15 @@ function ArchiveCard({
             {note && (
               <>
                 <span aria-hidden className="mt-5 h-px w-10 bg-[#b07a35]/50" />
-                <p className="mt-5 line-clamp-4 text-balance break-keep font-serif text-[15px] leading-relaxed text-[#5c4630]">
+                {/* 펼치면 카드 안에서 스크롤 (액자 크기는 그대로) */}
+                <ExpandableText
+                  maxLines={4}
+                  wrapperClassName="mt-5 w-full"
+                  className="text-balance break-keep text-center font-serif text-[15px] leading-relaxed text-[#5c4630]"
+                  iconClassName="text-[#8a5a1c]"
+                >
                   &ldquo;{note}&rdquo;
-                </p>
+                </ExpandableText>
               </>
             )}
           </div>
