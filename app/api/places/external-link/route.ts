@@ -40,16 +40,23 @@ export async function GET(request: NextRequest) {
   if (!place) return NextResponse.json({ error: "매장을 찾을 수 없어요." }, { status: 404 });
 
   // 키가 없으면(null) 그 지도는 건너뛴다. 실패해도 멈추지 않고 검색 링크로 넘어간다
-  const find = async (label: string, search: ((keyword: string, radius: number) => Promise<ExternalCandidate[]>) | null) => {
+  const find = async (
+    label: string,
+    search: ((keyword: string, radius: number) => Promise<ExternalCandidate[]>) | null,
+    nearby?: ((radius: number) => Promise<ExternalCandidate[]>) | null,
+  ) => {
     if (!search) return { searched: false, match: null };
     try {
-      return { searched: true, match: await findSamePlace(place, search) };
+      return { searched: true, match: await findSamePlace(place, search, nearby ?? undefined) };
     } catch (e) {
       console.error(`[external-link] ${label} 검색 실패`, e);
       return { searched: false, match: null };
     }
   };
-  const [kakao, naver] = await Promise.all([find("카카오", kakaoSearch(place)), find("네이버", naverSearch())]);
+  const [kakao, naver] = await Promise.all([
+    find("카카오", kakaoSearch(place), kakaoNearby(place)),
+    find("네이버", naverSearch()),
+  ]);
   const links: ExternalLinks = {
     ...buildExternalLinks(place, { kakao: kakao.match, naver: naver.match }, request.nextUrl.origin),
     kakaoSearched: kakao.searched,
@@ -80,6 +87,34 @@ function kakaoSearch(place: LinkPlace) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { documents }: { documents: KakaoPlaceDoc[] } = await res.json();
     return documents.map(fromKakaoDoc);
+  };
+}
+
+/** 카카오 카테고리 검색: 좌표 반경 안 음식점(FD6, 최대 45곳)·카페(CE7, 15곳)를 거리순으로. 키나 좌표가 없으면 null */
+function kakaoNearby(place: LinkPlace) {
+  const key = process.env.KAKAO_REST_API_KEY;
+  if (!key || !hasCoords(place)) return null;
+  const page = async (code: string, n: number, radius: number): Promise<ExternalCandidate[]> => {
+    const params = new URLSearchParams({
+      category_group_code: code,
+      x: String(place.lng),
+      y: String(place.lat),
+      radius: String(radius),
+      sort: "distance",
+      page: String(n),
+    });
+    const res = await fetch(`https://dapi.kakao.com/v2/local/search/category.json?${params}`, {
+      headers: { Authorization: `KakaoAK ${key}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { documents }: { documents: KakaoPlaceDoc[] } = await res.json();
+    return documents.map(fromKakaoDoc);
+  };
+  return async (radius: number) => {
+    // 한 쪽이 실패해도 나머지 결과로 비교한다
+    const pages = await Promise.allSettled([1, 2, 3].map((n) => page("FD6", n, radius)).concat(page("CE7", 1, radius)));
+    return pages.flatMap((p) => (p.status === "fulfilled" ? p.value : []));
   };
 }
 

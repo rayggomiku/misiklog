@@ -12,7 +12,7 @@ import {
   stripCompanyMark,
   type Place,
 } from "@/lib/places";
-import { normalizePlaceName } from "@/lib/searchNormalize";
+import { findFranchiseBrands, normalizePlaceName, stripOperatorPrefix } from "@/lib/searchNormalize";
 
 /**
  * 우리 매장 ↔ 카카오맵·네이버 지도에 등록된 매장 짝 찾기 + 상세 화면 링크 만들기.
@@ -62,11 +62,51 @@ function coreName(name: string) {
  * 지점·지역명을 뗀 이름: 주소에 나오는 지역 이름부터 뒤를 자르고, 마지막 "○○점"도 뗀다
  * ("남다른썬치킨초전 1호점" + 진주시 초전동 → "남다른썬치킨"). 검색어로만 쓰고 같은 가게 판정에는 쓰지 않는다.
  */
-function branchlessName(place: LinkPlace) {
-  const name = coreName(essentialName(place));
+function branchlessName(place: LinkPlace, name = coreName(essentialName(place))) {
   const cuts = addressRegionNames(place).map((r) => name.indexOf(r)).filter((i) => i >= 2);
+  // 붙여 쓴 끝의 "대구점" · "서울역점" 같은 시·도 지점명 (주소에 "대구광역시" 없이 "대구" 로만 적혀 있어도)
+  const province = name.search(/(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)역?점$/);
+  if (province >= 2) cuts.push(province);
   const cut = cuts.length ? name.slice(0, Math.min(...cuts)) : name.replace(/\s+\S*점$/, "");
   return cut.trim();
+}
+
+const compactLower = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+
+/** 붙여 쓴 긴 상호명을 나눈 결과 ("이랜드이츠애슐리퀸즈동아쇼핑대구점") */
+type RefinedName = {
+  /** 운영사·법인명을 뗀 이름 ("애슐리퀸즈동아쇼핑대구점") */
+  stripped: string;
+  /** + 뒤쪽 지역·지점을 뗀 이름 ("애슐리퀸즈동아쇼핑") */
+  trimmed: string;
+  /** 사전에 있는 프랜차이즈 브랜드, 긴 것부터 (["애슐리퀸즈", "애슐리"]) */
+  brands: string[];
+  /** 대표 브랜드 — 사전에 없으면 trimmed */
+  brand: string;
+  /** 브랜드 뒤 건물·상권 이름 ("동아쇼핑"), 없으면 빈 글자 */
+  building: string;
+  /** 뗀 지점 이름 ("대구", "강남역"), 없으면 빈 글자 */
+  branch: string;
+};
+
+function refineName(place: LinkPlace): RefinedName {
+  const stripped = stripOperatorPrefix(coreName(essentialName(place)));
+  let trimmed = branchlessName(place, stripped);
+  if (normalizeName(trimmed).length < 2) trimmed = stripped;
+  const brands = findFranchiseBrands(stripped);
+  const brand = brands[0] ?? trimmed;
+  const t = compactLower(trimmed);
+  const b = compactLower(brand);
+  const building = brands[0] && t.startsWith(b) ? t.slice(b.length).replace(/점$/, "") : "";
+  const branch = compactLower(stripped).slice(t.length).replace(/점$/, "");
+  return {
+    stripped,
+    trimmed,
+    brands,
+    brand,
+    building: normalizeName(building).length >= 2 ? building : "",
+    branch: normalizeName(branch).length >= 2 ? branch : "",
+  };
 }
 
 /** "법인명㈜매장명"에서 뒤쪽 매장명 ("롯데컬처웍스㈜롯데시네마수원" → "롯데시네마수원"). 그런 모양이 아니면 빈 글자 */
@@ -87,28 +127,59 @@ function withoutFirstWord(place: LinkPlace) {
   return rest.length === 0 || (rest.length === 1 && /점$/.test(rest[0])) ? "" : rest.join(" ");
 }
 
+/** 운영사를 떼거나 지점·브랜드를 나눌 수 있는 이름인지 (그냥 가게 이름이면 false) */
+const isSplittable = (place: LinkPlace, r: RefinedName) =>
+  r.brands.length > 0 || normalizeName(r.trimmed) !== normalizeName(coreName(essentialName(place)));
+
 /**
- * 프랜차이즈 지점 검색어: 외부 지도의 지점명이 우리와 다를 때("강남역점" ↔ "강남R점")를 위해
- * 브랜드(지점 뗀 이름)에 역 · 동 · 구 · 지점 키워드를 붙인다. 지점·지역이 붙지 않은 이름이면 빈 배열.
- * 브랜드 표기가 여럿이면(써브웨이/서브웨이, 비비큐/BBQ) 통일한 표기로도 한 번 더.
+ * 프랜차이즈 지점 검색어 — 붙여 쓴 긴 이름, 외부 지도의 지점명이 우리와 다를 때("강남역점" ↔ "강남R점")를 위해:
+ * 운영사 뗀 이름 → 지역·지점 뗀 이름 → 브랜드 + 건물·역·동·지점·구 → 브랜드 단독 → (상위 브랜드 "애슐리" 도 건물·동과 함께).
+ * 브랜드 표기가 여럿이면(써브웨이/서브웨이, 비비큐/BBQ) 통일한 영문 표기로도 한 번 더. 나눌 수 없는 이름이면 빈 배열.
  */
 function franchiseKeywords(place: LinkPlace): string[] {
-  const core = coreName(essentialName(place));
-  const brand = branchlessName(place);
-  if (normalizeName(brand).length < 2 || normalizeName(brand) === normalizeName(core)) return [];
-  // 지점 부분 ("스타벅스 강남역점" → "강남역", "이디야커피초전동점" → "초전동")
-  const branch = core.slice(brand.length).trim().replace(/점$/, "").trim();
-  const station = branch.match(/(\S{2,}역)/)?.[1] ?? "";
+  const r = refineName(place);
+  if (!isSplittable(place, r) || normalizeName(r.brand).length < 2) return [];
+  const station = r.branch.match(/(\S{2,}역)/)?.[1] ?? "";
   const [gu = "", dong = ""] = placeRegionKeyword(place).split(" ");
-  const unified = normalizePlaceName(brand);
-  const brands = [brand, /^[a-z0-9]{2,}$/.test(unified) ? unified.toUpperCase() : ""].filter(Boolean);
-  return brands.flatMap((b) => [
+  const unified = normalizePlaceName(r.brand);
+  const mains = [r.brand, /^[a-z0-9]{2,}$/.test(unified) ? unified.toUpperCase() : ""].filter(Boolean);
+  const keywords = mains.flatMap((b) => [
+    r.building && `${b} ${r.building}`,
+    r.building && `${b} ${r.building}점`,
     station && `${b} ${station}`,
     dong && `${b} ${dong}`,
-    branch.length >= 2 && `${b} ${branch}`,
+    r.branch && `${b} ${r.branch}`,
     gu && `${b} ${gu}`,
     b,
-  ]).filter((k): k is string => !!k);
+  ]);
+  const parents = r.brands.slice(1).flatMap((b) => [r.building && `${b} ${r.building}`, dong && `${b} ${dong}`, b]);
+  return [r.stripped, r.trimmed, ...keywords, ...parents].filter((k): k is string => !!k);
+}
+
+/** 300m 재검색에 쓸 검색어 3개: 브랜드+건물 → 브랜드 → 핵심 상호명 */
+function wideKeywords(place: LinkPlace): string[] {
+  const r = refineName(place);
+  const split = isSplittable(place, r);
+  const list = [
+    split && r.building ? `${r.brand} ${r.building}` : "",
+    split ? r.brand : "",
+    essentialName(place),
+    place.name.trim(),
+  ];
+  return [...new Set(list.filter((k) => normalizeName(k).length >= 2))].slice(0, 3);
+}
+
+/**
+ * 끝내 상세를 못 찾았을 때 검색 링크에 쓸 짧은 검색어 ("애슐리퀸즈 동아쇼핑점" · "애슐리퀸즈 덕산동").
+ * 운영사가 붙었거나 브랜드 뒤에 건물명이 붙은 긴 이름일 때만 — 그 밖에는 null (원래 상호명 + 동네 검색)
+ */
+export function shortSearchQuery(place: LinkPlace): string | null {
+  const r = refineName(place);
+  const glued = r.stripped !== coreName(essentialName(place)) || r.building !== "";
+  if (!glued || normalizeName(r.brand).length < 2) return null;
+  if (r.building) return `${r.brand} ${r.building}점`;
+  const [gu = "", dong = ""] = placeRegionKeyword(place).split(" ");
+  return [r.brand, dong || gu].filter(Boolean).join(" ");
 }
 
 /**
@@ -211,17 +282,34 @@ function placeSimilarity(place: LinkPlace, b: string) {
   const core = Math.min(normalizeName(x).length, normalizeName(y).length) >= 4 ? Math.max(raw, nameSimilarity(x, y)) : raw;
   // 브랜드 표기를 통일해서도 비교 (써브웨이 = 서브웨이, 비비큐 = BBQ, 한국맥도날드 = 맥도날드 — lib/searchNormalize.ts)
   const [nx, ny] = [normalizePlaceName(a), normalizePlaceName(b)];
-  return Math.min(nx.length, ny.length) >= 3 ? Math.max(core, nameSimilarity(nx, ny)) : core;
+  const unified = Math.min(nx.length, ny.length) >= 3 ? Math.max(core, nameSimilarity(nx, ny)) : core;
+  // 붙어 있던 운영사명을 떼고도 비교 ("이랜드이츠애슐리퀸즈동아쇼핑대구점" ↔ "애슐리퀸즈 동아쇼핑점")
+  const s = stripOperatorPrefix(x);
+  return s !== x && normalizeName(s).length >= 3 ? Math.max(unified, nameSimilarity(normalizePlaceName(s), ny)) : unified;
 }
 
 /** 지점명이 달라도 같은 가게로 볼 만큼 가까운 거리(m) — 같은 브랜드 두 지점이 이 안에 붙어 있는 일은 드물다 */
 const SAME_SPOT_M = 60;
 
-/** 후보 이름이 우리 브랜드(지점 뗀 이름)로 시작하는지 ("스타벅스 강남역점" ↔ "스타벅스 강남R점") */
-function sameBrand(place: LinkPlace, candidate: string) {
-  const brand = normalizePlaceName(branchlessName(place));
+/** 우리 브랜드(사전에 있으면 그 브랜드들, 없으면 지점 뗀 이름) — 정규화한 글자 */
+const brandKeys = (r: RefinedName) =>
+  (r.brands.length ? r.brands : [r.brand]).map(normalizePlaceName).filter((b) => b.length >= 2);
+
+/** 후보 이름이 우리 브랜드로 시작하는지 ("스타벅스 강남역점" ↔ "스타벅스 강남R점") */
+function sameBrand(r: RefinedName, candidate: string) {
+  const n = normalizePlaceName(candidate);
   // 두 글자 브랜드는 일반 낱말("국수" → "국수나무")과 헷갈려 쓰지 않는다
-  return brand.length >= 3 && normalizePlaceName(candidate).startsWith(brand);
+  return brandKeys(r).some((b) => b.length >= 3 && n.startsWith(b));
+}
+
+/**
+ * 백화점·쇼핑몰 입점처럼 좌표가 150m 넘게 어긋날 때(300m 안): 같은 브랜드이고 우리 건물명·지점명까지 후보 이름에 있으면 같은 가게
+ * ("애슐리퀸즈 동아쇼핑점" 에 "동아쇼핑"). 브랜드만 같은 옆 지점은 인정하지 않는다.
+ */
+function sameBrandAndSpot(r: RefinedName, candidate: string) {
+  const n = normalizePlaceName(candidate);
+  const spots = [r.building, r.branch].map(normalizePlaceName).filter((s) => s.length >= 2);
+  return sameBrand(r, candidate) && spots.some((s) => n.includes(s));
 }
 
 /**
@@ -230,18 +318,25 @@ function sameBrand(place: LinkPlace, candidate: string) {
  */
 export function pickSamePlace(place: LinkPlace, candidates: ExternalCandidate[]): ExternalCandidate | null {
   const myRoad = roadKey(place.road_address);
+  const r = refineName(place);
+  // 사전에 있는 프랜차이즈면 그 브랜드가 이름에 없는 후보(입점한 건물 자체 "동아쇼핑", 옆 가게)는 같은 가게가 아니다
+  const dictBrands = r.brands.map(normalizePlaceName);
   let best: { c: ExternalCandidate; score: number } | null = null;
   for (const c of candidates) {
     if (FACILITY.test(c.name) && !FACILITY.test(place.name)) continue;
-    if (isTenantOf(place.name, c.name)) continue;
+    if (isTenantOf(r.stripped, c.name) && isTenantOf(place.name, c.name)) continue;
+    if (dictBrands.length && !dictBrands.some((b) => normalizePlaceName(c.name).includes(b))) continue;
     const distance = hasCoords(place) ? distanceMeters(place, c) : WIDE_RADIUS_M;
     if (!(distance <= WIDE_RADIUS_M)) continue;
-    // 프랜차이즈: 지점명 표기가 달라도 같은 브랜드가 바로 그 자리(60m 안)에 있으면 같은 가게로 본다
-    const brandHere = hasCoords(place) && distance <= SAME_SPOT_M && sameBrand(place, c.name);
-    const similarity = Math.max(placeSimilarity(place, c.name), brandHere ? 0.7 : 0);
+    // 프랜차이즈: 지점명 표기가 달라도 같은 브랜드가 바로 그 자리(60m 안)에 있으면,
+    // 또는 300m 안이라도 같은 브랜드에 우리 건물명·지점명까지 있으면 같은 가게로 본다
+    const brandHere = hasCoords(place) && distance <= SAME_SPOT_M && sameBrand(r, c.name);
+    const brandSpot = hasCoords(place) && sameBrandAndSpot(r, c.name);
+    const similarity = Math.max(placeSimilarity(place, c.name), brandSpot ? 0.75 : brandHere ? 0.7 : 0);
     const sameRoad = myRoad !== null && myRoad === roadKey(c.roadAddress);
-    const otherBranch = !brandHere && isOtherBranch(place.name, c.name);
-    if (!sameRoad && (similarity < 0.6 || distance > MATCH_RADIUS_M || otherBranch)) continue;
+    const otherBranch = !brandHere && !brandSpot && isOtherBranch(place.name, c.name);
+    const tooFar = distance > MATCH_RADIUS_M && !brandSpot;
+    if (!sameRoad && (similarity < 0.6 || tooFar || otherBranch)) continue;
     if (similarity < 0.4) continue;
     const score = similarity + (sameRoad ? 0.5 : 0) + (c.isFood ? 0.2 : 0) - distance / 1000;
     if (!best || score > best.score) best = { c, score };
@@ -268,14 +363,17 @@ export function buildExternalLinks(
   // 등록명에 "○○맛집"이 붙어 있으면 떼야 상세가 열린다 ("성서맛집 적동국수 강창역점" 은 목록만 나옴)
   const naverQuery = named && road ? `${essentialName({ ...place, name: named.name })} ${road}` : null;
   // 카카오 상세를 못 찾았어도 네이버에 등록된 정식 상호명이 있으면 그 이름 + 동네로 검색 (지점명 표기 차이로 빠지지 않게)
-  const kakaoSearchPlace = match.naver ? { ...place, name: match.naver.name } : place;
+  // 그것도 없고 운영사·건물명이 붙은 긴 이름이면 정리한 짧은 검색어로 ("이랜드이츠애슐리퀸즈동아쇼핑대구점" → "애슐리퀸즈 동아쇼핑점")
+  const short = shortSearchQuery(place);
+  const kakaoQuery = match.naver ? mapSearchQuery({ ...place, name: match.naver.name }) : short;
+  const naverSearch = naverQuery ?? short;
   return {
     kakao: kakaoId
       ? { appUrl: `kakaomap://place?id=${kakaoId}`, webUrl: `https://place.map.kakao.com/${kakaoId}` }
-      : { appUrl: kakaoMapAppUrl(kakaoSearchPlace), webUrl: kakaoMapUrl(kakaoSearchPlace) },
+      : { appUrl: kakaoMapAppUrl(place, kakaoQuery), webUrl: kakaoMapUrl(place, kakaoQuery) },
     naver: {
-      appUrl: naverMapAppUrl(place, appname, naverQuery),
-      webUrl: naverMapUrl(place, naverQuery),
+      appUrl: naverMapAppUrl(place, appname, naverSearch),
+      webUrl: naverMapUrl(place, naverSearch),
     },
     matched: { kakao: kakaoId !== null, naver: naverQuery !== null },
   };
@@ -314,12 +412,15 @@ const SURE_SIMILARITY = 0.8;
 export async function findSamePlace(
   place: LinkPlace,
   search: (keyword: string, radius: number) => Promise<ExternalCandidate[]>,
+  /** 좌표 주변 음식점·카페 전체(거리순) — 검색어로 못 찾았을 때 마지막으로 하나씩 비교한다. 없으면 건너뜀 */
+  nearby?: (radius: number) => Promise<ExternalCandidate[]>,
 ): Promise<ExternalCandidate | null> {
   const deadline = Date.now() + SEARCH_BUDGET_MS;
   const keywords = searchKeywords(place);
+  // 1단계 150m → 못 찾으면 2단계 300m (백화점·쇼핑몰 입점 매장은 좌표가 크게 어긋난다)
   const steps = [
     ...keywords.map((k) => ({ k, radius: MATCH_RADIUS_M })),
-    ...keywords.slice(1, 3).map((k) => ({ k, radius: WIDE_RADIUS_M })),
+    ...wideKeywords(place).map((k) => ({ k, radius: WIDE_RADIUS_M })),
   ];
   const pool: ExternalCandidate[] = [];
   let best: ExternalCandidate | null = null;
@@ -329,5 +430,31 @@ export async function findSamePlace(
     best = pickSamePlace(place, pool);
     if (best && placeSimilarity(place, best.name) >= SURE_SIMILARITY) return best;
   }
-  return best;
+  if (best || !nearby || !hasCoords(place)) return best;
+  return pickNearbyPlace(place, await nearby(WIDE_RADIUS_M));
+}
+
+/** 주변 전수 비교에서 같은 가게로 볼 최소 이름 유사도 (브랜드가 들어 있지 않을 때) */
+const NEARBY_SIMILARITY = 0.7;
+
+/**
+ * 좌표 주변 음식점·카페 중 같은 가게: 우리 브랜드로 시작하거나(같은 브랜드에 건물·지점명까지 있으면 더 앞) 이름이 아주 비슷한 곳,
+ * 그중 점수가 가장 높은(같으면 가까운) 한 곳. 키워드 검색이 0건이어도 지도에는 다른 이름으로 올라 있는 경우용.
+ */
+export function pickNearbyPlace(place: LinkPlace, candidates: ExternalCandidate[]): ExternalCandidate | null {
+  if (!hasCoords(place)) return null;
+  const r = refineName(place);
+  let best: { c: ExternalCandidate; score: number } | null = null;
+  for (const c of candidates) {
+    const distance = distanceMeters(place, c);
+    if (!(distance <= WIDE_RADIUS_M) || (FACILITY.test(c.name) && !FACILITY.test(place.name))) continue;
+    const similarity = placeSimilarity(place, c.name);
+    const brand = sameBrandAndSpot(r, c.name) ? 1 : sameBrand(r, c.name) ? 0.8 : 0;
+    if (brand === 0 && similarity < NEARBY_SIMILARITY) continue;
+    // 건물명 없이 브랜드만 같으면 옆 지점일 수 있어 아주 가까울 때(150m)만
+    if (brand === 0.8 && similarity < NEARBY_SIMILARITY && distance > MATCH_RADIUS_M) continue;
+    const score = Math.max(similarity, brand) - distance / 1000;
+    if (!best || score > best.score) best = { c, score };
+  }
+  return best?.c ?? null;
 }

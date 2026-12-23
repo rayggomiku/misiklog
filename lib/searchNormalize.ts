@@ -42,6 +42,62 @@ export function normalizePlaceName(name: string): string {
   return n || compact(name);
 }
 
+/* ───────── 외부 지도 매칭 전용 (lib/externalPlace.ts). DB 의 normalize_place_name 과 무관 — 바꿔도 SQL·백필 불필요 ───────── */
+
+/** 유명 프랜차이즈 브랜드 (화면 표기). 긴 이름이 먼저 맞도록 정렬해서 쓴다. 4자 미만은 이름 맨 앞에 있을 때만 인정 */
+export const FRANCHISE_BRANDS = [
+  // 이랜드이츠
+  "애슐리퀸즈", "애슐리", "자연별곡", "피자몰", "로운샤브샤브",
+  // CJ푸드빌 · 신세계푸드 · 아워홈 · 더본코리아 · SPC · 롯데GRS 등
+  "빕스", "계절밥상", "제일제면소", "더플레이스", "뚜레쥬르", "노브랜드버거", "데블스도어", "보노보노",
+  "한일관", "손수헌", "새마을식당", "홍콩반점0410", "빽다방", "한신포차", "역전우동0410", "롤링파스타", "백스비어",
+  "파리바게뜨", "배스킨라빈스", "던킨도넛", "던킨", "파스쿠찌", "쉐이크쉑", "롯데리아", "엔제리너스", "크리스피크림",
+  "맥도날드", "버거킹", "맘스터치", "서브웨이", "kfc", "bhc", "bbq", "교촌치킨", "굽네치킨", "도미노피자", "파파존스", "피자헛",
+  "스타벅스", "투썸플레이스", "이디야커피", "메가커피", "컴포즈커피", "할리스", "폴바셋", "본죽비빔밥", "본죽", "아웃백스테이크하우스",
+].sort((a, b) => b.length - a.length);
+
+/** 상호명 앞에 붙는 외식 운영사·법인명 — 뒤에 3자 이상 남으면 뗀다 (소문자) */
+const OPERATORS = [
+  "이랜드이츠", "이랜드파크", "신세계푸드", "아워홈", "씨제이푸드빌", "cj푸드빌", "더본코리아", "에스피씨씨", "한화푸드테크",
+  "롯데grs", "롯데지알에스", "동원홈푸드", "한국맥도날드", "제너시스비비큐", "제너시스", "비케이알", "에이치에프앤비",
+  "빅바이트컴퍼니", "파리크라상", "엠즈씨드", "비알코리아", "앤하우스", "한국파파존스", "한국피자헛",
+].sort((a, b) => b.length - a.length);
+
+/** 흔한 낱말이기도 한 운영사명 — 바로 뒤에 프랜차이즈 브랜드가 올 때만 뗀다 ("대교횟집" · "한국관" 은 그대로) */
+const OPERATORS_BEFORE_BRAND = ["에스피씨", "spc", "이랜드", "대교", "롯데", "cj", "씨제이", "한국"].sort((a, b) => b.length - a.length);
+
+/** 브랜드가 이름 맨 앞(4자 미만은 맨 앞만) 또는 안쪽(4자 이상)에 있는지 */
+const brandIn = (normalized: string, brand: string) => {
+  const b = normalizePlaceName(brand);
+  return b.length >= 4 ? normalized.includes(b) : normalized.startsWith(b);
+};
+
+/**
+ * 상호명 앞의 운영사·법인명 떼기 (띄어 쓰지 않아도): "이랜드이츠애슐리퀸즈동아쇼핑대구점" → "애슐리퀸즈동아쇼핑대구점",
+ * "㈜신세계푸드 노브랜드버거" → "노브랜드버거". 뗄 게 없으면 회사 표시만 정리한 이름.
+ */
+export function stripOperatorPrefix(name: string): string {
+  const s = name.replace(COMPANY_MARKS, " ").replace(/\s+/g, " ").trim();
+  const lower = s.toLowerCase();
+  for (const op of OPERATORS) {
+    if (!lower.startsWith(op)) continue;
+    const rest = s.slice(op.length).trim();
+    if (compact(rest).length >= 3) return rest;
+  }
+  for (const op of OPERATORS_BEFORE_BRAND) {
+    if (!lower.startsWith(op)) continue;
+    const rest = s.slice(op.length).trim();
+    if (FRANCHISE_BRANDS.some((b) => normalizePlaceName(rest).startsWith(normalizePlaceName(b)))) return rest;
+  }
+  return s;
+}
+
+/** 이름에 들어 있는 프랜차이즈 브랜드들, 긴 것부터 ("애슐리퀸즈동아쇼핑" → ["애슐리퀸즈", "애슐리"]) */
+export function findFranchiseBrands(name: string): string[] {
+  const n = normalizePlaceName(stripOperatorPrefix(name));
+  return FRANCHISE_BRANDS.filter((b) => brandIn(n, b));
+}
+
 /** 많이 쓰는 줄임말 (단어 전체가 같을 때만) */
 const QUERY_ALIASES: Record<string, string> = {
   스벅: "스타벅스",
