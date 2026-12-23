@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { Share2 } from "lucide-react";
 import { MapAppLinks } from "@/components/place/MapAppButtons";
+import ExternalLinkCheck from "@/components/place/ExternalLinkCheck";
 import type { Place } from "@/lib/places";
 import { sharePlace } from "@/lib/share";
 
@@ -31,18 +32,25 @@ export function ShareButton({ place, onToast, className, children }: Props & { c
   );
 }
 
-/** [카카오맵] [네이버 지도] [공유] 한 줄 — 지도 바텀시트 (별점 바로 아래) */
-export default function PlaceActions({ place, onToast }: Props) {
+/** [카카오맵] [네이버 지도] [공유] 한 줄 + [이 연결이 맞나요?] 줄 — 지도 바텀시트 (별점 바로 아래) */
+export default function PlaceActions({
+  place,
+  onToast,
+  onRequireLogin,
+}: Props & { onRequireLogin?: (message: string) => void }) {
   return (
-    <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-2">
-      <MapAppLinks place={place} className={BUTTON} />
-      <ShareButton
-        place={place}
-        onToast={onToast}
-        className={`${BUTTON} gap-1 border border-gray-200 bg-white px-3 text-gray-800 active:bg-gray-50`}
-      >
-        <Share2 size={15} className="text-gray-500" /> 공유
-      </ShareButton>
-    </div>
+    <>
+      <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-2">
+        <MapAppLinks place={place} className={BUTTON} />
+        <ShareButton
+          place={place}
+          onToast={onToast}
+          className={`${BUTTON} gap-1 border border-gray-200 bg-white px-3 text-gray-800 active:bg-gray-50`}
+        >
+          <Share2 size={15} className="text-gray-500" /> 공유
+        </ShareButton>
+      </div>
+      <ExternalLinkCheck place={place} onRequireLogin={onRequireLogin ?? onToast} />
+    </>
   );
 }

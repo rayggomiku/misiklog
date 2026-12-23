@@ -313,7 +313,7 @@ export default function PlaceSheet({ place, bookmarked, bookmarkBusy, onToggleBo
             {loadError && <p className="mt-2 text-sm text-red-500">별점을 불러오지 못했어요.</p>}
 
             {/* 외부 지도 · 공유 — 시트를 열자마자 보이게 별점 바로 아래 */}
-            <PlaceActions place={place} onToast={onToast} />
+            <PlaceActions place={place} onToast={onToast} onRequireLogin={setLoginPrompt} />
 
             {/* 위치: 도보 15분 미만이면 가까운 역 + 주소, 아니면 주소만 (lib/nearestStation) */}
             {station && (
