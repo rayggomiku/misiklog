@@ -392,6 +392,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 GEMINI_API_KEY=
 # 서버 전용 (외부 지도 버튼 → 매장 상세 찾기, 선택. 없으면 카카오는 지도 JS 키로, 네이버는 카카오에서 찾은 상호명 + 주소로)
 KAKAO_REST_API_KEY=
+# 네이버 지역 검색: 개발자센터 키(우선) 또는 API HUB 키 중 하나 — 자세한 동작은 docs/external-map-links.md
+NAVER_CLIENT_ID=
+NAVER_CLIENT_SECRET=
 NAVER_API_HUB_CLIENT_ID=
 NAVER_API_HUB_CLIENT_SECRET=
 ```

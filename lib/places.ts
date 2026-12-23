@@ -94,13 +94,21 @@ export function mapSearchQuery(p: SearchablePlace) {
 }
 
 /** 카카오맵 웹 검색어. 빗금은 (인코딩해도) 경로로 읽혀 링크가 깨지므로 쉼표와 함께 공백으로 바꾼다 */
-const kakaoQuery = (p: SearchablePlace) => mapSearchQuery(p).replace(/[,/\\\s]+/g, " ").trim();
+const kakaoQuery = (p: SearchablePlace, query?: string | null) => (query || mapSearchQuery(p)).replace(/[,/\\\s]+/g, " ").trim();
 
-/** 카카오맵 웹: 등록된 매장 검색 */
-export function kakaoMapUrl(p: SearchablePlace) {
-  const query = kakaoQuery(p);
+/** 카카오맵 웹: 등록된 매장 검색. query 가 있으면 그것으로 (정리한 짧은 상호명 · 다른 지도의 정식 상호명) */
+export function kakaoMapUrl(p: SearchablePlace, query?: string | null) {
+  query = kakaoQuery(p, query);
   return query ? `https://map.kakao.com/link/search/${encodeURIComponent(query)}` : "https://map.kakao.com";
 }
+
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return "";
+  }
+};
 
 /**
  * iOS 에서 여는 카카오맵 주소 (앱 스킴 대신). 둘 다 카카오가 유니버설 링크로 등록한 주소라
@@ -110,7 +118,9 @@ export function kakaoMapUrl(p: SearchablePlace) {
  */
 export function kakaoMapIosUrl(p: SearchablePlace, webUrl: string) {
   if (webUrl.startsWith("https://place.map.kakao.com/")) return webUrl;
-  const query = kakaoQuery(p);
+  // 웹 검색 링크와 같은 검색어 (다른 지도에서 찾은 정식 상호명으로 바뀌었을 수 있다)
+  const linked = webUrl.match(/^https:\/\/map\.kakao\.com\/link\/search\/([^?#]+)/)?.[1];
+  const query = (linked && safeDecode(linked)) || kakaoQuery(p);
   return query ? `https://m.map.kakao.com/actions/searchView?q=${encodeURIComponent(query)}` : "https://m.map.kakao.com/";
 }
 
@@ -124,9 +134,9 @@ export function naverMapUrl(p: SearchablePlace, detailQuery?: string | null) {
 export const hasCoords = (p: { lat?: number | null; lng?: number | null }): p is { lat: number; lng: number } =>
   Number.isFinite(p.lat) && Number.isFinite(p.lng) && !(p.lat === 0 && p.lng === 0);
 
-/** 카카오맵 앱: 등록된 매장 검색 (좌표가 있으면 그 위치 주변에서). 검색어가 없으면 null */
-export function kakaoMapAppUrl(p: SearchablePlace & { lat?: number | null; lng?: number | null }) {
-  const query = mapSearchQuery(p);
+/** 카카오맵 앱: 등록된 매장 검색 (좌표가 있으면 그 위치 주변에서). query 가 있으면 그것으로. 검색어가 없으면 null */
+export function kakaoMapAppUrl(p: SearchablePlace & { lat?: number | null; lng?: number | null }, query?: string | null) {
+  query = query || mapSearchQuery(p);
   if (!query) return null;
   return `kakaomap://search?q=${encodeURIComponent(query)}${hasCoords(p) ? `&p=${p.lat},${p.lng}` : ""}`;
 }

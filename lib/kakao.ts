@@ -71,8 +71,8 @@ export interface KakaoMaps {
       categorySearch(
         code: string,
         /** x = 경도(lng), y = 위도(lat) 문자열 */
-        callback: (data: { place_name: string; distance: string; x: string; y: string }[], status: string) => void,
-        options: { location: KakaoLatLng; radius?: number; sort?: string },
+        callback: (data: (KakaoPlaceDoc & { distance: string })[], status: string) => void,
+        options: { location: KakaoLatLng; radius?: number; sort?: string; page?: number },
       ): void;
       /** 이름으로 장소 검색 (외부 지도 버튼의 카카오 매장 id 찾기) */
       keywordSearch(
@@ -243,6 +243,41 @@ export function searchKakaoPlaces(
       finish([]);
     }
   });
+}
+
+/**
+ * 좌표 주변 음식점(FD6, 3쪽 = 최대 45곳)·카페(CE7, 1쪽 = 15곳) 전체를 거리순으로 (외부 지도 버튼의 '주변 전수 비교').
+ * 실패·시간 초과한 쪽은 빈 배열로 친다 (절대 reject 하지 않음)
+ */
+export async function nearbyKakaoFoodPlaces(
+  maps: KakaoMaps | null | undefined,
+  lat: number,
+  lng: number,
+  radius: number,
+  timeoutMs = 3000,
+): Promise<KakaoPlaceDoc[]> {
+  const services = maps?.services;
+  if (!maps || !services?.Places || !Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+  const one = (code: string, page: number) =>
+    new Promise<KakaoPlaceDoc[]>((resolve) => {
+      const timer = setTimeout(() => resolve([]), timeoutMs);
+      const finish = (v: KakaoPlaceDoc[]) => {
+        clearTimeout(timer);
+        resolve(v);
+      };
+      try {
+        new services.Places().categorySearch(code, (data, status) => finish(status === services.Status.OK ? data : []), {
+          location: new maps.LatLng(lat, lng),
+          radius,
+          sort: "distance",
+          page,
+        });
+      } catch {
+        finish([]);
+      }
+    });
+  const pages = await Promise.all([one("FD6", 1), one("FD6", 2), one("FD6", 3), one("CE7", 1)]);
+  return pages.flat();
 }
 
 declare global {
