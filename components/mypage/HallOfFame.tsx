@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Camera, Check, ChevronRight, ImagePlus, Plus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/imageCompress";
-import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
+import { FIVE_STAR_LIMIT, HALL_OF_FAME_DEFAULT_NOTE } from "@/lib/ratingGuide";
 import { isMissingSchema } from "@/lib/placeMenus";
 import type { MyReview } from "@/components/mypage/MyReviewList";
 import { categoryLabel } from "@/lib/categories";
@@ -39,7 +39,7 @@ type Entry = {
   latest: MyReview;
   /** 명예의 전당 전용 한 줄 평 (편집 대상) */
   hofNote: string | null;
-  /** 화면에 보일 글: 전용 한 줄 평 → 5.0 리뷰 본문 → 같은 매장 내 예전 리뷰 본문(최신순) */
+  /** 화면에 보일 글: 전용 한 줄 평 → 5.0 리뷰 본문 → 같은 매장 내 예전 리뷰 본문(최신순). 모두 없으면 null → 화면에서 기본 헌사(HALL_OF_FAME_DEFAULT_NOTE) */
   note: string | null;
   /** note 가 리뷰 본문에서 온 것이면 true (전용 한 줄 평 아님) */
   noteFromReview: boolean;
@@ -441,13 +441,17 @@ function EntryBar({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={startEdit}
-            className="-ml-1 flex h-10 items-center gap-1 rounded-full px-1 text-[13px] font-medium text-stone-500 active:bg-white/60 active:text-stone-700"
-          >
-            <Plus size={15} /> 나만의 한 줄 평 남기기
-          </button>
+          // 글이 하나도 없으면 기본 헌사를 옅게 보여 주고(저장 X), 바로 아래에서 직접 남기게
+          <div className="py-1">
+            <p className="text-[15px] font-medium leading-relaxed text-stone-400">&ldquo;{HALL_OF_FAME_DEFAULT_NOTE}&rdquo;</p>
+            <button
+              type="button"
+              onClick={startEdit}
+              className="-ml-1 mt-0.5 flex h-10 items-center gap-1 rounded-full px-1 text-[13px] font-medium text-stone-500 active:bg-white/60 active:text-stone-700"
+            >
+              <Plus size={15} /> 나만의 한 줄 평 남기기
+            </button>
+          </div>
         )}
       </div>
 

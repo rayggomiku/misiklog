@@ -185,7 +185,7 @@ export default function HotView() {
                     </p>
                     <HotTags p={p} periodWord={periodWord} />
                     {p.latestComment && (
-                      <ExpandableText maxLines={1} wrapperClassName="mt-1.5" className="text-[13px] text-gray-600">
+                      <ExpandableText maxLines={2} wrapperClassName="mt-1.5" className="text-[13px] text-gray-600">
                         “{p.latestComment}” <span className="text-[11px] text-gray-400">· {agoText(p.latestAt)}</span>
                       </ExpandableText>
                     )}

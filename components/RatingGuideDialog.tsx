@@ -1,7 +1,7 @@
 "use client";
 
 import { Star } from "lucide-react";
-import { RATING_GUIDE, RATING_GUIDE_INTRO, ratingGuideText } from "@/lib/ratingGuide";
+import { RATING_BASE_HINT, RATING_GUIDE, RATING_GUIDE_INTRO, SOLO_FIVE_HINT, ratingGuideText } from "@/lib/ratingGuide";
 
 /** 별점 기준표 팝업 (/write 첫 진입 1회 + [?] 버튼으로 언제든) */
 export default function RatingGuideDialog({ onClose }: { onClose: () => void }) {
@@ -29,10 +29,12 @@ export default function RatingGuideDialog({ onClose }: { onClose: () => void }) 
             </li>
           ))}
         </ul>
+        {/* 첫 기록 전에 '내가 준 점수와 보이는 점수가 다른 이유'를 미리 알려 준다 */}
+        <p className="mt-3 shrink-0 text-[12px] leading-relaxed text-sub">{SOLO_FIVE_HINT}</p>
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 h-12 w-full shrink-0 rounded-xl bg-orange-500 text-base font-semibold text-white active:bg-orange-600"
+          className="mt-4 h-12 w-full shrink-0 rounded-xl bg-brand text-base font-semibold text-white active:bg-brand-strong"
         >
           확인했어요
         </button>
@@ -44,13 +46,13 @@ export default function RatingGuideDialog({ onClose }: { onClose: () => void }) 
 /** 별점 입력 아래 실시간 한 줄 가이드 (5.0 이면 남은 슬롯도 함께) */
 export function RatingGuideLine({ rating, slotText }: { rating: number; slotText: string | null }) {
   const text = ratingGuideText(rating);
-  if (!text) return <p className="mt-2 text-center text-xs text-gray-400">3.0점은 &lsquo;충분히 맛있는 집&rsquo;이에요</p>;
+  if (!text) return <p className="mt-2 text-center text-xs text-sub">{RATING_BASE_HINT}</p>;
   const isFive = rating === 5;
   return (
     <p
       aria-live="polite"
       className={`mx-auto mt-2 w-fit max-w-full rounded-full px-3 py-1 text-center text-sm font-medium ${
-        isFive ? "bg-orange-500 text-white" : "bg-orange-50 text-orange-700"
+        isFive ? "bg-brand text-white" : "bg-orange-50 text-orange-700"
       }`}
     >
       {isFive && slotText ? `${text} · ${slotText}` : text}

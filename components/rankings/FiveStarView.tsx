@@ -12,6 +12,7 @@ import { distanceMeters, formatDistance } from "@/lib/places";
 import { shortAddress } from "@/lib/placeSearch";
 import { categoryLabel } from "@/lib/categories";
 import LocationPermissionGuide from "@/components/LocationPermissionGuide";
+import ExpandableText from "@/components/ui/ExpandableText";
 import { LocationNeeded, RankingFilterBar, useRankingFilters } from "@/components/rankings/RankingControls";
 
 type Sort = "five" | "rating" | "reviews" | "recent" | "distance";
@@ -234,6 +235,12 @@ export default function FiveStarView() {
                       {categoryLabel(p.category)}
                       {shortAddress(p) && ` · ${shortAddress(p)}`}
                     </p>
+                    {/* 5.0 한 줄 평(명예의 전당 한 줄 평 → 리뷰 본문): 2줄까지, 잘렸을 때만 화살표로 펼치기 (카드 이동 X) */}
+                    {p.note && (
+                      <ExpandableText maxLines={2} className="text-[12.5px] leading-snug text-gray-600">
+                        &ldquo;{p.note}&rdquo;
+                      </ExpandableText>
+                    )}
                   </Link>
                 </li>
               );

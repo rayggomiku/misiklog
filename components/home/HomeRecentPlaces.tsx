@@ -22,7 +22,7 @@ type Recent = NonNullable<HomeSnapshot["recent"]>;
 const MORE_HREF = "/explore?mode=recent";
 
 /**
- * 홈 '최근 기록이 올라온 매장' (최대 3곳 + 아래 [더 많은 매장 보기]).
+ * 홈 '요즘 핫한 최근 기록' (최대 3곳 + 아래 [더 많은 매장 보기], 제목 옆 [요즘 핫 순위] → /hot).
  *  - 내 주변 · 전국 탭: 서버가 1분 캐시로 넣어 준 전국 목록을 그대로 그린다 (브라우저 조회 없음)
  *  - 우리동네 · 다른 지역 탭: 그 지역 안 매장의 최근 기록으로 바꿔 보여 준다 (브라우저에서 조회, 지역마다 한 번)
  * 한 줄: 상호명 · 별점(공식 / 참고 / 평가 중) / 카테고리 · 동네 · 기록 시점 / 최근 한 줄 평 발췌 + (있으면) 사진 썸네일
@@ -72,11 +72,20 @@ export default function HomeRecentPlaces({ recent: nationwide }: { recent: HomeS
   if (!recent && !loading) return null;
 
   return (
-    <section className="px-5 pt-4" aria-label="최근 기록이 올라온 매장">
-      <h2 className="flex h-9 min-w-0 items-center gap-1.5 text-[17px] font-bold text-gray-900">
-        <span className="shrink-0">최근 기록이 올라온 매장</span>
-        {scope && <span className="min-w-0 truncate text-[14px] font-semibold text-orange-500">· {scope.label}</span>}
-      </h2>
+    <section className="px-5 pt-4" aria-labelledby="home-recent-title">
+      {/* '요즘 핫'(예전 홈 상단 탭) + 최근 기록을 한 섹션으로: 제목 오른쪽 [요즘 핫 순위 >] → /hot */}
+      <div className="flex h-9 items-center justify-between gap-2">
+        <h2 id="home-recent-title" className="flex min-w-0 items-center gap-1.5 text-[17px] font-bold text-gray-900">
+          <span className="shrink-0">요즘 핫한 최근 기록</span>
+          {scope && <span className="min-w-0 truncate text-[14px] font-semibold text-orange-500">· {scope.label}</span>}
+        </h2>
+        <Link
+          href="/hot"
+          className="-mr-2 flex h-9 shrink-0 items-center gap-0.5 rounded-lg px-2 text-[13px] font-semibold text-sub active:bg-gray-50"
+        >
+          요즘 핫 순위 <ChevronRight size={15} aria-hidden />
+        </Link>
+      </div>
 
       {loading || !recent ? (
         <ul className="mt-1 divide-y divide-gray-100" aria-hidden>
@@ -88,7 +97,7 @@ export default function HomeRecentPlaces({ recent: nationwide }: { recent: HomeS
           ))}
         </ul>
       ) : recent.places.length === 0 ? (
-        <p className="mt-3 rounded-2xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-400">
+        <p className="mt-3 rounded-2xl bg-gray-50 px-4 py-6 text-center text-sm text-sub">
           {scope ? `${scope.label}에는 아직 올라온 기록이 없어요.` : "아직 올라온 기록이 없어요."}
         </p>
       ) : (
@@ -104,13 +113,13 @@ export default function HomeRecentPlaces({ recent: nationwide }: { recent: HomeS
                       <span className="truncate text-[15px] font-semibold text-gray-900">{p.name}</span>
                       <RatingBadge stats={recent.stats[p.id]} size="sm" />
                     </p>
-                    <p className="mt-0.5 truncate text-xs text-gray-400">
+                    <p className="mt-0.5 truncate text-xs text-sub">
                       {categoryLabel(p.category)}
                       {area && ` · ${area}`}
                       {recent.agoById[p.id] && <span className="text-orange-500"> · {recent.agoById[p.id]} 기록</span>}
                     </p>
                     {comment && (
-                      <ExpandableText maxLines={1} wrapperClassName="mt-1" className="text-[13px] text-gray-600">
+                      <ExpandableText maxLines={2} wrapperClassName="mt-1" className="text-[13px] text-gray-600">
                         “{comment}”
                       </ExpandableText>
                     )}

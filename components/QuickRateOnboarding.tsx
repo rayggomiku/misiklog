@@ -14,6 +14,7 @@ import {
   setMyReviewRating,
   type FiveStarPlace,
   type FiveStarSlots,
+  SOLO_FIVE_REFERENCE,
 } from "@/lib/ratingGuide";
 import PlaceBarList from "@/components/PlaceBarList";
 import { isMissingSchema } from "@/lib/placeMenus";
@@ -123,7 +124,16 @@ async function insertQuick(supabase: SupabaseClient, userId: string, placeId: st
  * 빠른 별점 온보딩 (/write 첫 진입): 가본 식당 10곳에 별점만 톡톡.
  * 별을 누르면 바로 reviews 에 저장 (한 줄 평·사진 없이, 방문일 = 오늘).
  */
-export default function QuickRateOnboarding({ userId, onExit }: { userId: string; onExit: () => void }) {
+export default function QuickRateOnboarding({
+  userId,
+  onExit,
+  holdLocation = false,
+}: {
+  userId: string;
+  onExit: () => void;
+  /** true 면 위치 권한 요청(내 주변 추천)을 미룬다 — 별점 기준표가 먼저 떠 있는 동안. false 가 되면 한 번 불러온다 */
+  holdLocation?: boolean;
+}) {
   const router = useRouter();
   const [mine, setMine] = useState<Map<string, Mine> | null>(null);
   const [slots, setSlots] = useState<FiveStarSlots | null>(null);
@@ -150,7 +160,7 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     toastTimer.current = setTimeout(() => setToast(null), 2500);
   }
 
-  // 내 기존 리뷰(매장별 최신) · 5.0점 슬롯 · 기본 인기 매장
+  // 내 기존 리뷰(매장별 최신) · 5.0점 슬롯
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
@@ -158,7 +168,19 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
     fetchFiveStarSlots(supabase, userId)
       .then((s) => !cancelled && setSlots(s))
       .catch((e) => console.error("[QuickRate] 5.0점 슬롯 조회 실패", e));
-    // 기본 목록: 내 위치 기반 추천 → 위치를 못 쓰면 인기 매장
+    return () => {
+      cancelled = true;
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+    };
+  }, [userId]);
+
+  // 기본 목록: 내 위치 기반 추천 → 위치를 못 쓰면 인기 매장.
+  // 첫 진입이면 별점 기준표를 먼저 보고 닫은 뒤에 위치 권한을 묻는다 (팝업이 겹치지 않게, holdLocation)
+  useEffect(() => {
+    if (holdLocation) return;
+    let cancelled = false;
+    const supabase = createClient();
     const loadPopular = () =>
       fetchPopularPlaces(supabase, 30)
         .then((list) => {
@@ -190,10 +212,8 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
       );
     return () => {
       cancelled = true;
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      if (undoTimer.current) clearTimeout(undoTimer.current);
     };
-  }, [userId]);
+  }, [holdLocation]);
 
   // 통합 검색 (검색 화면과 같은 로직, 0.3초 디바운스 + 이전 요청 취소)
   const trimmed = query.trim();
@@ -466,6 +486,8 @@ export default function QuickRateOnboarding({ userId, onExit }: { userId: string
         {slots && (
           <p className="mt-1 pl-1 text-[11px] text-gray-400">
             인생 맛집(5.0) 남은 자리 {Math.max(0, FIVE_STAR_LIMIT - slots.places.length)}/{FIVE_STAR_LIMIT}
+            {/* 나 혼자 준 5.0 이 가게 점수로 그대로 보이지 않는 이유 (보정식으로 계산한 값) */}
+            <span className="text-sub"> · 나 혼자 준 5.0은 참고 별점 약 {SOLO_FIVE_REFERENCE}점부터</span>
           </p>
         )}
 

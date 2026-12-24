@@ -45,6 +45,26 @@ type Review = {
 
 type SortMode = "recommended" | "latest";
 
+/** 작성자 활동 통계용 리뷰 한 줄 (최신 방문순으로 받는다) */
+type AuthorRow = { id: string; user_id: string; place_id: string; rating: number };
+
+/**
+ * 작성자 활동 통계: 리뷰 수 = 남긴 기록 전체, 평균 = 매장마다 가장 최근 리뷰 1개만 모아 낸 단순 평균
+ * (가게 별점과 같은 '유저당 최신 1개' 기준 — 같은 곳을 여러 번 가도 한 번만 센다).
+ * 기록이 없으면 null (아무것도 표시하지 않음), 평균을 낼 별점이 없으면 avg = null (리뷰 수만).
+ */
+function authorStatsOf(rows: AuthorRow[] | undefined): { count: number; avg: number | null } | null {
+  if (!rows || rows.length === 0) return null;
+  const latestByPlace = new Map<string, number>();
+  for (const row of rows) {
+    const rating = Number(row.rating);
+    if (!latestByPlace.has(row.place_id) && Number.isFinite(rating) && rating > 0) latestByPlace.set(row.place_id, rating);
+  }
+  const ratings = [...latestByPlace.values()];
+  const avg = ratings.length > 0 ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null;
+  return { count: rows.length, avg };
+}
+
 /** 새 SQL 실행 전 DB 에는 없을 수 있는 칸들 (없으면 빼고 다시 조회) */
 const USER_OPTIONAL = ["equipped_badge", "reviewer_level"];
 const OPTIONAL = ["recommended_menu", "price_range", ...REVIEW_MEDIA_COLUMNS, ...USER_OPTIONAL];
@@ -100,7 +120,8 @@ export default function PlaceReviews({
   const [reviews, setReviews] = useState<Review[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   /** 작성자 user_id → 그 유저가 쓴 전체 리뷰 수 */
-  const [authorReviewCounts, setAuthorReviewCounts] = useState<Map<string, number>>(new Map());
+  /** 작성자별 전체 리뷰 (최신 방문순) — 리뷰 수 · 평균 별점을 여기서 계산 (authorStatsOf) */
+  const [authorRows, setAuthorRows] = useState<Map<string, AuthorRow[]>>(new Map());
   /** 로그인 유저 id (undefined = 확인 중, null = 비로그인) */
   const [myId, setMyId] = useState<string | null | undefined>(undefined);
   /** 내가 팔로우 중인 작성자 id */
@@ -152,18 +173,22 @@ export default function PlaceReviews({
       const userIds = [...new Set(list.map((r) => r.user_id))];
       if (userIds.length === 0) return;
 
-      // 작성자별 활동 통계: 리뷰를 쓴 유저들의 전체 리뷰 수 (한 번의 조회로 모아서 계산)
+      // 작성자별 활동 통계: 리뷰를 쓴 유저들의 전체 리뷰 — 작성자 수와 상관없이 한 번의 조회로 모아서 계산 (N+1 없음).
+      // 최신 방문순으로 받아 두면 매장별 '가장 최근 리뷰 1개'를 앞에서부터 고를 수 있다 (place_stats 와 같은 기준)
       supabase
         .from("reviews")
-        .select("user_id")
+        .select("id, user_id, place_id, rating")
         .in("user_id", userIds)
+        .order("visited_at", { ascending: false })
+        .order("created_at", { ascending: false })
         .limit(5000)
+        .overrideTypes<AuthorRow[], { merge: false }>()
         .then(({ data, error }) => {
-          if (error) console.error("[PlaceReviews] 작성자 리뷰 수 조회 실패", error);
+          if (error) console.error("[PlaceReviews] 작성자 활동 통계 조회 실패", error);
           if (cancelled || !data) return;
-          const counts = new Map<string, number>();
-          data.forEach((row) => counts.set(row.user_id, (counts.get(row.user_id) ?? 0) + 1));
-          setAuthorReviewCounts(counts);
+          const byUser = new Map<string, AuthorRow[]>();
+          data.forEach((row) => byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row]));
+          setAuthorRows(byUser);
         });
 
       // 좋아요 수 + 내가 누른 리뷰 (비로그인이어도 개수는 보인다)
@@ -259,9 +284,11 @@ export default function PlaceReviews({
     if (error) return showNotice("삭제하지 못했어요. 다시 시도해 주세요.");
     setConfirmDelete(null);
     setReviews((list) => list?.filter((x) => x.id !== review.id) ?? list);
-    setAuthorReviewCounts((m) =>
-      m.has(review.user_id) ? new Map(m).set(review.user_id, Math.max(0, m.get(review.user_id)! - 1)) : m,
-    );
+    // 지운 리뷰를 빼면 리뷰 수 · 평균(그 매장의 다음 최신 리뷰로)이 함께 다시 계산된다
+    setAuthorRows((m) => {
+      const rows = m.get(review.user_id);
+      return rows ? new Map(m).set(review.user_id, rows.filter((row) => row.id !== review.id)) : m;
+    });
     showNotice("기록을 삭제했어요");
     onReviewDeleted?.();
   };
@@ -384,8 +411,13 @@ export default function PlaceReviews({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-400">
-                      {authorReviewCounts.has(r.user_id) ? `리뷰 ${authorReviewCounts.get(r.user_id)}개` : " "}
+                    {/* 활동 통계: "리뷰 18개 · 평균 3.4" — 좁으면 잘라서 한 줄 유지 (오른쪽 수정 · 삭제 · 좋아요와 겹치지 않게) */}
+                    <p className="truncate text-xs tabular-nums text-sub">
+                      {(() => {
+                        const stats = authorStatsOf(authorRows.get(r.user_id));
+                        if (!stats) return " ";
+                        return stats.avg === null ? `리뷰 ${stats.count}개` : `리뷰 ${stats.count}개 · 평균 ${stats.avg.toFixed(1)}`;
+                      })()}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end self-start">
