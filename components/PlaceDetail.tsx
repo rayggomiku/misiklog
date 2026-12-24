@@ -22,6 +22,7 @@ import { ShareButton } from "@/components/place/PlaceActions";
 import PlaceRatingLine from "@/components/place/PlaceRatingLine";
 import PredictedRating from "@/components/place/PredictedRating";
 import AddToMatplySheet from "@/components/matply/AddToMatplySheet";
+import PlaceMatplies from "@/components/matply/PlaceMatplies";
 import PlaceEditSheet from "@/components/place/PlaceEditSheet";
 import { usePlaceHours } from "@/components/place/BusinessHours";
 import { categoryLabel } from "@/lib/categories";
@@ -394,6 +395,7 @@ export default function PlaceDetail({ id }: { id: string }) {
                 onEditHours={() => openEdit("hours")}
               />
             )}
+            {tab === "home" && <PlaceMatplies placeId={place.id} />}
             {tab === "menu" && (
               <PlaceMenuTab
                 place={place}

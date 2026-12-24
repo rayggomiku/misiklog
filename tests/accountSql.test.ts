@@ -21,7 +21,7 @@ const FILES = [
   "schema", "menus", "hall_of_fame", "badges", "spoon_grade", "spoon_grade_9", "menu_photos", "reports", "reference_rating",
   "menus_open_edit", "withdraw_fix", "place_edits", "beta_rating", "review_multi", "quick_rating", "business_hours",
   "supervisor_reports", "supervisor_nickname_reset", "nickname_reset_logs", "notifications", "user_sanctions",
-  "sanction_notifications", "terms_consent", "my_town", "users_privacy", "input_guards", "withdraw_report_fix", "matply",
+  "sanction_notifications", "terms_consent", "my_town", "users_privacy", "input_guards", "withdraw_report_fix", "matply", "matply_frames",
 ];
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const [OP, USER, OTHER, TESTER, PLACE, REVIEW, REPORT] = [1, 2, 3, 4, 5, 6, 7].map(id);

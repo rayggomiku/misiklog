@@ -9,7 +9,8 @@ export async function GET(request: Request, { params }: RouteContext<"/api/matpl
   if (!m) return new Response("맛플리를 찾을 수 없어요.", { status: 404 });
   const download = new URL(request.url).searchParams.has("download");
   return renderSharedStory(
-    { title: m.title, is_sponsored: m.is_sponsored, nickname: m.author.nickname, place_total: m.places.length, places: m.places.slice(0, EXPORT_MAX) },
+    { title: m.title, is_sponsored: m.is_sponsored, nickname: m.author.nickname, place_total: m.places.length, places: m.places.slice(0, EXPORT_MAX), all_places: m.places },
+    m.published_at ?? new Date().toISOString(),
     {
       "Cache-Control": "public, max-age=300",
       ...(download ? { "Content-Disposition": 'attachment; filename="matply-story.png"' } : {}),

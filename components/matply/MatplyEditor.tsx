@@ -358,11 +358,12 @@ function Arrange({ draft, setDraft, suggestions, canUpload, patch, move, onRemov
     else if (down && e.clientY > down.top + down.height / 2) move(from, from + 1);
   }
   const covers = draft.places.map((p) => p.photo ?? p.reviewPhoto).filter((v): v is string => !!v);
+  const wordCells = draft.places.filter((p) => !p.photo && !p.reviewPhoto).map((p) => p.newMenu || p.menu || p.place.name);
 
   return (
     <>
       <section className="flex gap-4 px-5 pt-5">
-        <div className="w-32 shrink-0"><MatplyCover covers={covers} names={draft.places.map((p) => p.newMenu || p.menu || p.place.name)} title={draft.title} /></div>
+        <div className="w-32 shrink-0"><MatplyCover covers={covers} words={wordCells} count={draft.places.length} /></div>
         <div className="min-w-0 flex-1">
           <label htmlFor="matply-title" className="text-sm font-bold">제목</label>
           <input

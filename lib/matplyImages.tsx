@@ -2,18 +2,20 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { ImageResponse } from "next/og";
+import { categoryLabel } from "@/lib/categories";
 import { dongOf, formatRating, titleLines, type MatplyPlace, type MatplySnapshot } from "@/lib/matply";
-import { FEED_SIZE, STICKER_SIZE, STORY_SAFE, STORY_SIZE, type ExportFile, type StickerBoard, type StickerVariant } from "@/lib/matplyExport";
+import { FEED_SIZE, STICKER_SIZE, STORY_SAFE, STORY_SIZE, type ExportFile, type StickerVariant } from "@/lib/matplyExport";
 
 /**
  * 맛플리 이미지 (서버 전용, next/og). 글자 크기·위치·색은 모두 여기서 고정한다 — 고를 수 있는 건 가게와 사진뿐.
- *  - 글꼴: Pretendard 하나 (제목·가게 이름 800, 나머지 600)
- *  - 로고: 릴스 스티커 · 피드 표지에는 앱 이름을 넣지 않는다. '3.0 맛집선'이 그 역할을 한다
- *  - 협찬: 한 곳이라도 있으면 모든 이미지 맨 위에 '협찬' (끄는 옵션 없음)
+ *  - 피드 표지·마지막 장·릴스 스티커 = 흰 메뉴판 / 스토리 = 영수증 / 가게 카드 = 사진을 꽉 채우고 글자를 바로 얹은 우표(소인)
+ *  - 글꼴: Pretendard 하나 (제목·가게 이름 800, 나머지 600). 별점은 언제나 별표가 앞에
+ *  - 로고: 앱 이름은 피드 마지막 장에만 작게
+ *  - 협찬: 한 곳이라도 있으면 모든 이미지에 '협찬' (끄는 옵션 없음)
  */
-const ORANGE = "#FF6900"; // Tailwind orange-500 = 앱 브랜드색
-const INK = "#171717"; // globals.css --foreground
-const GRAY = "#6B7280";
+const ORANGE = "#FF6900"; // Tailwind orange-500 = 앱 브랜드색 (별표에만)
+const INK = "#141414";
+const GRAY = "#525252";
 
 const font = (name: string) => readFile(join(process.cwd(), "assets/fonts", name));
 let fonts: Promise<[Buffer, Buffer]> | null = null;
@@ -43,88 +45,15 @@ export async function loadPhoto(url: string | null): Promise<string | null> {
     return null;
   }
 }
+/** 앞에서부터 사진이 있는 가게 max 곳 */
+const loadPhotos = async (places: MatplyPlace[], max: number) =>
+  (await Promise.all(places.filter((p) => p.photo_url).slice(0, max).map((p) => loadPhoto(p.photo_url)))).filter((v): v is string => !!v);
 
 // ── 조각 ────────────────────────────────────────────────────
 
-/** 숫자를 같은 폭 칸에 넣어 세로줄을 맞춘다 (satori 는 tabular-nums 를 지원하지 않는다) */
-function Num({ value, size, color }: { value: string; size: number; color: string }) {
-  return (
-    <div style={{ display: "flex", fontSize: size, fontWeight: 800, color, lineHeight: 1 }}>
-      {[...value].map((c, i) => (
-        <div key={i} style={{ display: "flex", justifyContent: "center", width: /\d/.test(c) ? size * 0.64 : size * 0.28 }}>{c}</div>
-      ))}
-    </div>
-  );
-}
-
-/** 5칸 게이지 + 3.0 맛집선 */
-function Gauge({ rating, width, color = ORANGE, track = "#E5E7EB", line = INK, label = true }: {
-  rating: number; width: number; color?: string; track?: string; line?: string; label?: boolean;
-}) {
-  const h = Math.round(width * 0.05);
-  const gap = Math.round(width * 0.014);
-  const cell = (width - gap * 4) / 5;
-  const x = cell * 3 + gap * 2.5;
-  const text = Math.min(34, Math.max(20, h * 1.25));
-  return (
-    <div style={{ display: "flex", position: "relative", width, height: h * 2 + (label ? text * 1.5 : 0) }}>
-      <div style={{ display: "flex", position: "absolute", left: 0, top: h * 0.5, gap }}>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} style={{ display: "flex", width: cell, height: h, background: track, borderRadius: h / 4, overflow: "hidden" }}>
-            <div style={{ display: "flex", width: cell * Math.max(0, Math.min(1, rating - i)), height: h, background: color }} />
-          </div>
-        ))}
-      </div>
-      <div style={{ display: "flex", position: "absolute", left: x - 2.5, top: 0, width: 5, height: h * 2, background: line, borderRadius: 3 }} />
-      {label && (
-        <div style={{ display: "flex", position: "absolute", left: x - width * 0.25, top: h * 2 + text * 0.35, width: width * 0.5, justifyContent: "center", fontSize: text, fontWeight: 600, color: line, lineHeight: 1 }}>
-          3.0 맛집선
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Sponsor({ size = 34 }: { size?: number }) {
-  return (
-    <div style={{ display: "flex", alignSelf: "flex-start", background: INK, color: "#fff", border: "3px solid #fff", fontSize: size, fontWeight: 800, padding: `${size * 0.28}px ${size * 0.6}px`, borderRadius: size * 0.35, lineHeight: 1 }}>
-      협찬
-    </div>
-  );
-}
-
+type Row = Pick<MatplyPlace, "name" | "road_address" | "address" | "rating" | "menu">;
 const oneLine = { display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const;
-/** 가게 이름: 10자가 넘으면 한 단계 작게, 그래도 넘치면 말줄임표 */
-const nameSize = (name: string, base: number) => ([...name].length > 10 ? Math.round(base * 0.76) : base);
-
-/** 사진. 없으면 추천 메뉴(없으면 가게 이름)를 크게 쓴 오렌지 카드 */
-function Photo({ src, text, width, height }: { src: string | null; text: string; width: number; height: number }) {
-  if (src) {
-    // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-    return <img src={src} width={width} height={height} style={{ width, height, objectFit: "cover" }} />;
-  }
-  const len = Math.max(2, Math.min(6, [...text].length));
-  return (
-    <div style={{ display: "flex", width, height, background: ORANGE, color: "#fff", alignItems: "center", justifyContent: "center", padding: width * 0.08 }}>
-      <div style={{ display: "block", fontSize: Math.min((width * 0.8) / len, height * 0.34), fontWeight: 800, textAlign: "center", lineHeight: 1.15, wordBreak: "break-word", lineClamp: 2 }}>
-        {text}
-      </div>
-    </div>
-  );
-}
-const cardText = (p: MatplyPlace) => p.menu || p.name;
-
-/** 표지 배경: 사진 4장이면 2×2, 1~3장이면 첫 사진 한 장 */
-function Collage({ photos, text, width, height }: { photos: string[]; text: string; width: number; height: number }) {
-  if (photos.length < 4) return <Photo src={photos[0] ?? null} text={photos[0] ? "" : text} width={width} height={height} />;
-  return (
-    <div style={{ display: "flex", flexWrap: "wrap", width, height }}>
-      {photos.slice(0, 4).map((src, i) => (
-        <Photo key={i} src={src} text="" width={width / 2} height={height / 2} />
-      ))}
-    </div>
-  );
-}
+const lengthOf = (s: string) => [...s].length;
 
 const page = (style: Record<string, string | number>, children: ReactNode) => (
   <div style={{ display: "flex", width: "100%", height: "100%", position: "relative", fontFamily: "Pretendard", fontWeight: 600, color: INK, ...style }}>
@@ -132,200 +61,255 @@ const page = (style: Record<string, string | number>, children: ReactNode) => (
   </div>
 );
 
-function Title({ title, size, color = "#fff" }: { title: string; size: number; color?: string }) {
+/** ★ 4.4 — 아직 안 가 본 곳이면 '가고 싶은 곳'. 숫자는 같은 폭 칸에 넣어 세로줄을 맞춘다 (satori 는 tabular-nums 를 지원하지 않는다) */
+function Stars({ rating, size, star = ORANGE }: { rating: number | null; size: number; star?: string }) {
+  if (rating == null) return <div style={{ display: "flex", flexShrink: 0, fontSize: size * 0.7, lineHeight: 1.2 }}>가고 싶은 곳</div>;
   return (
-    <div style={{ display: "flex", flexDirection: "column" }}>
-      {titleLines(title).map((line, i) => (
-        <div key={i} style={{ display: "flex", fontSize: size, fontWeight: 800, color, lineHeight: 1.18, letterSpacing: "-0.03em", whiteSpace: "nowrap" }}>{line}</div>
+    <div style={{ display: "flex", flexShrink: 0, alignItems: "center", fontSize: size, fontWeight: 800, lineHeight: 1.2 }}>
+      <svg width={size * 0.84} height={size * 0.84} viewBox="0 0 24 24" style={{ marginRight: size * 0.18 }}>
+        <path fill={star} d="M12 1.6l3.2 6.7 7.3 1-5.3 5.1 1.3 7.3L12 18.2l-6.5 3.5 1.3-7.3L1.5 9.3l7.3-1z" />
+      </svg>
+      {[...formatRating(rating)].map((c, i) => (
+        <div key={i} style={{ display: "flex", justifyContent: "center", width: /\d/.test(c) ? size * 0.62 : size * 0.26 }}>{c}</div>
       ))}
     </div>
   );
 }
 
-// ── 피드 1080×1440 ───────────────────────────────────────────
+const Sponsor = ({ size, light = false }: { size: number; light?: boolean }) => (
+  <div style={{ display: "flex", flexShrink: 0, background: light ? "#fff" : INK, color: light ? INK : "#fff", fontSize: size, fontWeight: 800, padding: `${size * 0.24}px ${size * 0.55}px`, lineHeight: 1 }}>협찬</div>
+);
 
-function feedCover(s: MatplySnapshot, photos: string[]) {
-  const { width, height } = FEED_SIZE;
-  return page({ background: ORANGE }, [
-    <div key="bg" style={{ display: "flex", position: "absolute", left: 0, top: 0 }}>
-      <Collage photos={photos} text="" width={width} height={height} />
-    </div>,
-    // 제목 띠는 늘 같은 자리 → 프로필 격자에서 이어져 보인다
-    <div key="band" style={{ display: "flex", position: "absolute", left: 0, top: 520, width, height: 400, background: photos.length ? ORANGE : INK, padding: "0 72px", alignItems: "center", justifyContent: "space-between" }}>
-      <Title title={s.title} size={104} />
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", color: "#fff", fontSize: 34 }}>
-        <Num value={String(s.places.length)} size={88} color="#fff" />
-        <div style={{ display: "flex", marginTop: 8 }}>곳</div>
-      </div>
-    </div>,
-    s.is_sponsored && <div key="ad" style={{ display: "flex", position: "absolute", left: 60, top: 60 }}><Sponsor size={44} /></div>,
-  ]);
-}
-
-function feedPlace(s: MatplySnapshot, p: MatplyPlace, index: number, photo: string | null) {
-  return page({ background: "#fff", flexDirection: "column" }, [
-    <div key="photo" style={{ display: "flex" }}><Photo src={photo} text={cardText(p)} width={1080} height={850} /></div>,
-    <div key="no" style={{ display: "flex", position: "absolute", left: 60, top: 790, width: 120, height: 120, borderRadius: 60, background: ORANGE, border: "8px solid #fff", alignItems: "center", justifyContent: "center" }}>
-      <Num value={String(index + 1)} size={60} color="#fff" />
-    </div>,
-    <div key="text" style={{ display: "flex", flexDirection: "column", padding: "84px 60px 0", width: 1080 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", flexDirection: "column", width: 700 }}>
-          <div style={{ ...oneLine, width: 700, fontSize: nameSize(p.name, 76), fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.25 }}>{p.name}</div>
-          <div style={{ ...oneLine, width: 700, fontSize: 36, color: GRAY, marginTop: 10 }}>{[dongOf(p), p.menu].filter(Boolean).join(" · ") || " "}</div>
-        </div>
-        {p.rating != null ? <Num value={formatRating(p.rating)} size={116} color={ORANGE} /> : <Want size={36} />}
-      </div>
-      {p.rating != null && <div style={{ display: "flex", marginTop: 30 }}><Gauge rating={p.rating} width={960} /></div>}
-      {p.memo && <div style={{ display: "block", width: 960, fontSize: 42, lineHeight: 1.4, lineClamp: 2, marginTop: 24 }}>{p.memo}</div>}
-    </div>,
-    s.is_sponsored && <div key="ad" style={{ display: "flex", position: "absolute", left: 60, top: 60 }}><Sponsor size={44} /></div>,
-  ]);
-}
-
-const Want = ({ size, dark = false }: { size: number; dark?: boolean }) => (
-  <div style={{ display: "flex", fontSize: size, fontWeight: 800, color: dark ? "#fff" : ORANGE, border: `3px solid ${dark ? "#fff" : ORANGE}`, borderRadius: size, padding: `${size * 0.3}px ${size * 0.6}px`, lineHeight: 1, whiteSpace: "nowrap" }}>
-    가고 싶은 곳
+/** 메뉴와 별점을 잇는 점선 */
+const Leader = ({ bottom }: { bottom: number }) => (
+  <div style={{ display: "flex", flex: 1, minWidth: 24, height: 5, overflow: "hidden", margin: `0 16px ${bottom}px` }}>
+    <svg width="900" height="5" viewBox="0 0 900 5" style={{ flexShrink: 0 }}><path d="M3 2.5H900" stroke="#a3a3a3" strokeWidth="4" strokeLinecap="round" strokeDasharray="0.1 10" /></svg>
   </div>
 );
 
-/** 실제 지도 그림(타사 로고·저작권) 대신 좌표로 그린 위치 관계도. 겹치는 핀은 살짝 밀어낸다 */
-export function pinLayout(places: { lat: number; lng: number }[], width: number, height: number, pad: number, gap: number) {
-  const k = Math.cos((places.reduce((s, p) => s + p.lat, 0) / places.length) * (Math.PI / 180));
-  const xs = places.map((p) => p.lng * k);
-  const ys = places.map((p) => -p.lat);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const scale = Math.min((width - pad * 2) / (x1 - x0 || 1e-9), (height - pad * 2) / (y1 - y0 || 1e-9), 1e7);
-  const pts = xs.map((x, i) => ({ x: width / 2 + (x - (x0 + x1) / 2) * scale, y: height / 2 + (ys[i] - (y0 + y1) / 2) * scale }));
-  for (let round = 0; round < 60; round++) {
-    for (let i = 0; i < pts.length; i++) {
-      for (let j = i + 1; j < pts.length; j++) {
-        let dx = pts[j].x - pts[i].x;
-        let dy = pts[j].y - pts[i].y;
-        if (!dx && !dy) [dx, dy] = [Math.cos(j), Math.sin(j)];
-        const d = Math.hypot(dx, dy);
-        if (d >= gap) continue;
-        const push = (gap - d) / 2 / d;
-        pts[i].x -= dx * push; pts[i].y -= dy * push;
-        pts[j].x += dx * push; pts[j].y += dy * push;
-      }
-    }
-    for (const p of pts) {
-      p.x = Math.min(width - pad, Math.max(pad, p.x));
-      p.y = Math.min(height - pad, Math.max(pad, p.y));
-    }
-  }
-  return pts;
-}
+/** 모서리를 오목하게 파낸 판 = 식당 메뉴판 테두리 */
+const plate = (w: number, h: number, i: number, r: number) =>
+  `M${i + r} ${i}H${w - i - r}A${r} ${r} 0 0 0 ${w - i} ${i + r}V${h - i - r}A${r} ${r} 0 0 0 ${w - i - r} ${h - i}H${i + r}A${r} ${r} 0 0 0 ${i} ${h - i - r}V${i + r}A${r} ${r} 0 0 0 ${i + r} ${i}Z`;
 
-function feedMap(s: MatplySnapshot) {
-  const [w, h] = [960, 560];
-  const pins = pinLayout(s.places, w, h, 80, 104);
-  return page({ background: "#fff", flexDirection: "column", padding: 60 }, [
-    s.is_sponsored && <div key="ad" style={{ display: "flex", marginBottom: 28 }}><Sponsor size={44} /></div>,
-    <div key="map" style={{ display: "flex", position: "relative", width: w, height: h, background: "#FFF1E6", borderRadius: 40, overflow: "hidden" }}>
-      {[0.2, 0.5, 0.8].map((r) => <div key={`h${r}`} style={{ display: "flex", position: "absolute", left: 0, top: h * r, width: w, height: 14, background: "#fff" }} />)}
-      {[0.18, 0.46, 0.76].map((r) => <div key={`v${r}`} style={{ display: "flex", position: "absolute", left: w * r, top: 0, width: 14, height: h, background: "#fff" }} />)}
-      {pins.map((p, i) => (
-        <div key={i} style={{ display: "flex", position: "absolute", left: p.x - 44, top: p.y - 44, width: 88, height: 88, borderRadius: 44, background: ORANGE, border: "6px solid #fff", alignItems: "center", justifyContent: "center" }}>
-          <Num value={String(i + 1)} size={44} color="#fff" />
-        </div>
-      ))}
-    </div>,
-    <div key="note" style={{ display: "flex", fontSize: 26, color: GRAY, marginTop: 16 }}>가게끼리의 위치를 간단히 나타낸 그림이에요</div>,
-    <div key="list" style={{ display: "flex", flexDirection: "column", marginTop: 24 }}>
-      {s.places.map((p, i) => (
-        <div key={i} style={{ display: "flex", alignItems: "center", height: 98, width: 960 }}>
-          <div style={{ display: "flex", width: 64 }}><Num value={String(i + 1)} size={42} color={ORANGE} /></div>
-          <div style={{ ...oneLine, width: 500, fontSize: 44, fontWeight: 800 }}>{p.name}</div>
-          <div style={{ ...oneLine, width: 220, fontSize: 32, color: GRAY }}>{dongOf(p) || " "}</div>
-          <div style={{ display: "flex", width: 176, justifyContent: "flex-end" }}>
-            {p.rating != null ? <Num value={formatRating(p.rating)} size={46} color={INK} /> : <div style={{ display: "flex", fontSize: 26, color: GRAY }}>가고 싶은 곳</div>}
-          </div>
-        </div>
-      ))}
-    </div>,
-    <div key="logo" style={{ display: "flex", position: "absolute", left: 60, bottom: 50, width: 960, justifyContent: "space-between", fontSize: 30, color: GRAY }}>
-      <div style={{ display: "flex" }}>지도와 길찾기는 링크에서</div>
-      <div style={{ display: "flex", color: ORANGE, fontWeight: 800 }}>스푼마크</div>
+const Title = ({ title, size }: { title: string; size: number }) => (
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+    {titleLines(title).map((line, i) => (
+      <div key={i} style={{ display: "flex", fontSize: size, fontWeight: 800, lineHeight: 1.2, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>{line}</div>
+    ))}
+  </div>
+);
+/** 메뉴를 적지 않은 가게는 가게 이름이 메뉴 자리에 온다 */
+const subOf = (p: Row) => [p.menu ? p.name : null, dongOf(p)].filter(Boolean).join(", ");
+
+// ── 피드 1080×1440 ───────────────────────────────────────────
+
+function board(children: ReactNode, sponsored: boolean) {
+  const { width: w, height: h } = FEED_SIZE;
+  const rule = <div style={{ display: "flex", flex: 1, height: 3, background: INK }} />;
+  return page({ background: "#fff" }, [
+    <svg key="frame" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", left: 0, top: 0 }}>
+      <path d={plate(w, h, 40, 44)} fill="none" stroke={INK} strokeWidth="5" />
+      <path d={plate(w, h, 53, 44)} fill="none" stroke={INK} strokeWidth="2" />
+    </svg>,
+    <div key="body" style={{ display: "flex", flexDirection: "column", position: "absolute", left: 112, top: 96, width: 856, height: 1252 }}>
+      <div style={{ display: "flex", alignItems: "center" }}>
+        {rule}
+        <div style={{ display: "flex", margin: "0 28px", fontSize: 40, lineHeight: 1 }}>{[..."차림표"].map((c) => <div key={c} style={{ display: "flex", margin: "0 10px" }}>{c}</div>)}</div>
+        {rule}
+      </div>
+      {sponsored && <div style={{ display: "flex", justifyContent: "center", marginTop: 26 }}><Sponsor size={40} /></div>}
+      {children}
     </div>,
   ]);
 }
+const MenuLine = ({ p }: { p: Row }) => (
+  <div style={{ display: "flex", flexDirection: "column" }}>
+    <div style={{ display: "flex", alignItems: "flex-end" }}>
+      <div style={{ ...oneLine, maxWidth: 590, fontSize: 48, fontWeight: 800, lineHeight: 1.2 }}>{p.menu || p.name}</div>
+      <Leader bottom={16} />
+      <Stars rating={p.rating} size={48} />
+    </div>
+    <div style={{ ...oneLine, maxWidth: 856, fontSize: 30, lineHeight: 1.35, color: GRAY }}>{subOf(p) || " "}</div>
+  </div>
+);
 
-// ── 스토리 1080×1920 ─────────────────────────────────────────
+function feedCover(s: MatplySnapshot) {
+  return board([
+    <div key="title" style={{ display: "flex", justifyContent: "center", marginTop: s.is_sponsored ? 22 : 46 }}><Title title={s.title} size={84} /></div>,
+    <div key="by" style={{ display: "flex", justifyContent: "center", marginTop: 14, fontSize: 30, color: GRAY }}>{[s.nickname, `${s.place_total}곳`].filter(Boolean).join(" · ")}</div>,
+    <div key="list" style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-around", margin: "22px 0" }}>{s.places.map((p) => <MenuLine key={p.id} p={p} />)}</div>,
+    <div key="note" style={{ display: "flex", justifyContent: "center", fontSize: 30, color: GRAY }}>{s.places.some((p) => p.rating != null) ? "별점은 5점 만점, 3.0부터 맛집이에요" : " "}</div>,
+  ], s.is_sponsored);
+}
 
-/** 제목·목록은 안전 영역(위 269 · 아래 672 · 좌우 65) 안에만. 아래 빈 곳은 가려져도 되는 사진 */
-function story(s: MatplySnapshot, photo: string | null, by: string | null) {
-  const inner = STORY_SIZE.width - STORY_SAFE.side * 2;
-  const photoTop = STORY_SIZE.height - STORY_SAFE.bottom;
-  const row = Math.floor((s.is_sponsored ? 566 : 630) / Math.max(4, s.places.length));
-  return page({ background: ORANGE }, [
-    <div key="photo" style={{ display: "flex", position: "absolute", left: 0, top: photoTop }}>
-      {photo
-        ? <Photo src={photo} text="" width={1080} height={STORY_SAFE.bottom} />
-        : (
-          <div style={{ display: "flex", width: 1080, height: STORY_SAFE.bottom, background: INK, color: ORANGE, alignItems: "center", justifyContent: "center", fontSize: 150, fontWeight: 800, letterSpacing: "-0.03em" }}>
-            <div style={{ ...oneLine, maxWidth: 950 }}>{s.places.find((p) => p.menu)?.menu ?? ""}</div>
-          </div>
-        )}
-    </div>,
-    <div key="body" style={{ display: "flex", flexDirection: "column", position: "absolute", left: STORY_SAFE.side, top: STORY_SAFE.top, width: inner, height: photoTop - STORY_SAFE.top }}>
-      {s.is_sponsored && <div style={{ display: "flex", marginBottom: 14 }}><Sponsor size={30} /></div>}
-      <Title title={s.title} size={92} />
-      <div style={{ display: "flex", width: inner, justifyContent: "space-between", fontSize: 28, color: "#fff", marginTop: 10, height: 36 }}>
-        <div style={{ display: "flex" }}>{by ? `${by} 님의 맛플리` : ""}</div>
-        <div style={{ display: "flex", fontWeight: 800 }}>스푼마크</div>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", marginTop: 14, background: "#fff", borderRadius: 36, padding: "4px 32px", width: inner }}>
-        {s.places.map((p, i) => (
-          <div key={i} style={{ display: "flex", alignItems: "center", height: row, borderTop: i ? "2px solid #F3F4F6" : "none" }}>
-            <div style={{ display: "flex", width: 56 }}><Num value={String(i + 1)} size={38} color={ORANGE} /></div>
-            <div style={{ display: "flex", flexDirection: "column", width: 480 }}>
-              <div style={{ ...oneLine, width: 470, fontSize: nameSize(p.name, 42), fontWeight: 800 }}>{p.name}</div>
-              <div style={{ ...oneLine, width: 470, fontSize: 25, color: GRAY }}>{[dongOf(p), p.menu].filter(Boolean).join(" · ") || " "}</div>
-            </div>
-            {p.rating != null ? (
-              <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "flex-end" }}>
-                <Gauge rating={p.rating} width={220} label={i === 0} />
-                <div style={{ display: "flex", marginLeft: 20 }}><Num value={formatRating(p.rating)} size={50} color={INK} /></div>
+/** 마지막 장: 맛플리에 담긴 가게 전체. 10곳이 넘으면 두 단 */
+function feedLast(s: MatplySnapshot) {
+  const all: Row[] = s.all_places ?? s.places;
+  const rest = s.place_total - all.length;
+  const per = Math.ceil(all.length / 2);
+  return board([
+    <div key="title" style={{ display: "flex", justifyContent: "center", marginTop: 26, fontSize: 48, fontWeight: 800, lineHeight: 1.3 }}>{s.title}</div>,
+    all.length <= 10 ? (
+      <div key="list" style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-around", margin: "14px 0" }}>{all.map((p, i) => <MenuLine key={i} p={p} />)}</div>
+    ) : (
+      <div key="list" style={{ display: "flex", flex: 1, justifyContent: "space-between", margin: "20px 0" }}>
+        {[all.slice(0, per), all.slice(per)].map((col, c) => (
+          <div key={c} style={{ display: "flex", flexDirection: "column", width: 404 }}>
+            {col.map((p, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "flex-end", height: Math.min(84, (s.is_sponsored ? 930 : 1000) / per) }}>
+                <div style={{ ...oneLine, maxWidth: 240, fontSize: 30, lineHeight: 1.2 }}>{p.name}</div>
+                <Leader bottom={9} />
+                <Stars rating={p.rating} size={30} />
               </div>
-            ) : (
-              <div style={{ display: "flex", flex: 1, justifyContent: "flex-end" }}><Want size={26} /></div>
-            )}
+            ))}
           </div>
         ))}
       </div>
+    ),
+    <div key="foot" style={{ display: "flex", justifyContent: "space-between", fontSize: 30, color: GRAY }}>
+      <div style={{ display: "flex" }}>{rest > 0 ? `외 ${rest}곳은 링크에서` : s.nickname ?? " "}</div>
+      <div style={{ display: "flex" }}>스푼마크</div>
+    </div>,
+  ], s.is_sponsored);
+}
+
+/** 우표에 찍힌 소인 — 맛집 기준 3.0 을 넘은 가게에만 */
+const Postmark = ({ color }: { color: string }) => (
+  <div style={{ display: "flex", position: "absolute", right: 64, top: 72, width: 400, height: 190, transform: "rotate(-6deg)", color }}>
+    <svg width="400" height="190" viewBox="0 0 420 200" fill="none" stroke={color} strokeWidth="6" style={{ position: "absolute", left: 0, top: 0 }}>
+      {[52, 84, 116, 148].map((y) => <path key={y} d={`M4 ${y}q26 -18 52 0t52 0t52 0t48 0`} />)}
+      <circle cx="312" cy="100" r="92" />
+      <circle cx="312" cy="100" r="78" strokeWidth="3" />
+    </svg>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "absolute", left: 207, top: 0, width: 180, height: 190 }}>
+      <div style={{ display: "flex", fontSize: 48, fontWeight: 800, lineHeight: 1.1 }}>맛집</div>
+      <div style={{ display: "flex", fontSize: 26, lineHeight: 1.2 }}>3.0부터</div>
+    </div>
+  </div>
+);
+function feedPlace(s: MatplySnapshot, p: MatplyPlace, photo: string | null) {
+  const { width, height } = FEED_SIZE;
+  const n = lengthOf(p.name);
+  const nameSize = n <= 8 ? 120 : n <= 11 ? 90 : 76; // 12자부터는 두 줄까지
+  return page({ background: "#E9EBEA", color: photo ? "#fff" : INK }, [
+    photo
+      // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+      ? <img key="photo" src={photo} width={width} height={height} style={{ position: "absolute", left: 0, top: 0, width, height, objectFit: "cover" }} />
+      : <div key="word" style={{ display: "block", position: "absolute", left: 72, top: 440, width: 936, fontSize: 120, fontWeight: 800, lineHeight: 1.2, lineClamp: 2, wordBreak: "break-word" }}>{p.menu || categoryLabel(p.category)}</div>,
+    photo && <div key="top" style={{ display: "flex", position: "absolute", left: 0, top: 0, width, height: 340, backgroundImage: "linear-gradient(to bottom, rgba(0,0,0,0.5), rgba(0,0,0,0))" }} />,
+    photo && <div key="bottom" style={{ display: "flex", position: "absolute", left: 0, bottom: 0, width, height: 760, backgroundImage: "linear-gradient(to top, rgba(0,0,0,0.82), rgba(0,0,0,0.48) 50%, rgba(0,0,0,0))" }} />,
+    p.rating != null && p.rating >= 3 && <Postmark key="mark" color={photo ? "#fff" : INK} />,
+    s.is_sponsored && <div key="ad" style={{ display: "flex", position: "absolute", left: 72, top: 80 }}><Sponsor size={44} light={!!photo} /></div>,
+    <div key="text" style={{ display: "flex", flexDirection: "column", position: "absolute", left: 72, bottom: 80, width: 936 }}>
+      <div style={{ ...oneLine, width: 936, fontSize: 40, lineHeight: 1.3 }}>{[dongOf(p), p.menu].filter(Boolean).join(" · ") || " "}</div>
+      <div style={{ display: "block", width: 936, fontSize: nameSize, fontWeight: 800, lineHeight: 1.18, letterSpacing: "-0.03em", lineClamp: 2, wordBreak: "break-word" }}>{p.name}</div>
+      <div style={{ display: "flex", alignItems: "center", marginTop: 18 }}>
+        <Stars rating={p.rating} size={72} />
+        {p.memo && <div style={{ display: "block", flex: 1, marginLeft: 32, fontSize: 38, lineHeight: 1.35, lineClamp: 2, wordBreak: "break-word" }}>{p.memo}</div>}
+      </div>
     </div>,
   ]);
 }
 
-// ── 릴스 스티커 720×460 (투명) ─────────────────────────────────
+// ── 스토리 1080×1920 = 영수증 ──────────────────────────────────
 
-function sticker(s: MatplySnapshot, p: MatplyPlace, index: number, variant: StickerVariant, board: StickerBoard) {
-  const hidden = variant === "hidden";
-  const name = hidden ? "이름은 링크에" : p.name;
-  const shadow = board === "clear" ? { textShadow: "0 3px 14px rgba(0,0,0,0.65)" } : {};
-  return page({ color: "#fff", alignItems: "center", justifyContent: "center" }, [
-    <div key="box" style={{ display: "flex", flexDirection: "column", justifyContent: "center", width: 720, height: 460, padding: "0 44px", borderRadius: 44, background: board === "dark" ? "rgba(23,23,23,0.86)" : "transparent", ...shadow }}>
-      {s.is_sponsored && <div style={{ display: "flex", marginBottom: 18 }}><Sponsor size={30} /></div>}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: 632 }}>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          {variant === "rank" && (
-            <div style={{ display: "flex", width: 80, height: 80, borderRadius: 24, background: ORANGE, alignItems: "center", justifyContent: "center", marginRight: 16 }}>
-              <Num value={String(index + 1)} size={48} color="#fff" />
-            </div>
-          )}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ ...oneLine, width: variant === "rank" ? 350 : 430, fontSize: nameSize(name, variant === "rank" ? 50 : 58), fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.3 }}>{name}</div>
-            <div style={{ ...oneLine, width: variant === "rank" ? 350 : 430, fontSize: 30, lineHeight: 1.4 }}>{[dongOf(p), p.menu].filter(Boolean).join(" · ") || " "}</div>
-          </div>
-        </div>
-        {p.rating != null && <Num value={formatRating(p.rating)} size={96} color="#fff" />}
+/** 위아래를 톱니로 뜯은 종이 */
+function paper(w: number, h: number) {
+  const [half, d] = [18, 18];
+  const n = w / half;
+  const top = Array.from({ length: n + 1 }, (_, i) => `${i * half} ${i % 2 ? 0 : d}`);
+  const bottom = Array.from({ length: n + 1 }, (_, i) => `${w - i * half} ${i % 2 ? h : h - d}`);
+  return `M${[...top, ...bottom].join("L")}Z`;
+}
+/** 장식용 바코드 (읽히는 값 없음) */
+function bars(seed: string, w: number) {
+  let x = 0;
+  const out: { x: number; w: number }[] = [];
+  for (let i = 0; x < w - 11; i++) {
+    const v = 2 + (Math.floor(Math.abs(Math.sin((seed.codePointAt(i % seed.length) ?? 7) + i * 7.3)) * 1000) % 4) * 3;
+    out.push({ x, w: v });
+    x += v + 7;
+  }
+  return out;
+}
+const Cut = () => (
+  <svg width="788" height="4" viewBox="0 0 788 4" style={{ margin: "20px 0" }}><path d="M0 2H788" stroke="#737373" strokeWidth="4" strokeDasharray="12 8" /></svg>
+);
+const dateOf = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600_000).toISOString().slice(0, 10).replaceAll("-", "."); // 한국 날짜
+
+/** 글자는 안전 영역(위 269 · 아래 672 · 좌우 65) 안에만. 바코드·사진은 가려져도 된다 */
+function story(s: MatplySnapshot, photos: string[], date: string) {
+  const { width, height } = STORY_SIZE;
+  const [left, w] = [90, 900];
+  const inner = 788;
+  const rows: Row[] | null = s.all_places ?? (s.places.length === s.place_total ? s.places : null);
+  const rated = rows?.flatMap((p) => (p.rating != null ? [Number(p.rating)] : [])) ?? [];
+  const average = rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : null;
+  const rest = s.place_total - s.places.length;
+  const paperHeight = photos.length ? 1650 : 1260;
+  const photoWidth = (inner - 14 * (photos.length - 1)) / (photos.length || 1);
+  const between = { display: "flex", justifyContent: "space-between", alignItems: "center" } as const;
+  return page({ background: "#C9CDCB" }, [
+    <svg key="paper" width={w} height={paperHeight} viewBox={`0 0 ${w} ${paperHeight}`} style={{ position: "absolute", left, top: 150 }}><path d={paper(w, paperHeight)} fill="#fff" /></svg>,
+    <div key="head" style={{ display: "flex", justifyContent: "center", position: "absolute", left: 0, top: 200, width, fontSize: 40, lineHeight: 1 }}>{[..."영수증"].map((c) => <div key={c} style={{ display: "flex", margin: "0 10px" }}>{c}</div>)}</div>,
+    <div key="body" style={{ display: "flex", flexDirection: "column", position: "absolute", left: left + 56, top: STORY_SAFE.top, width: inner, height: height - STORY_SAFE.top - STORY_SAFE.bottom }}>
+      {s.is_sponsored && <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}><Sponsor size={36} /></div>}
+      <Title title={s.title} size={56} />
+      <div style={{ ...between, marginTop: 12, fontSize: 28, color: GRAY }}>
+        <div style={{ ...oneLine, maxWidth: 560 }}>{s.nickname ? `담은 사람 ${s.nickname}` : "맛플리"}</div>
+        <div style={{ display: "flex" }}>{dateOf(date)}</div>
       </div>
-      <div style={{ display: "flex", marginTop: 30 }}>
-        {p.rating != null
-          ? <Gauge rating={p.rating} width={632} track={board === "dark" ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.6)"} line="#fff" />
-          : <Want size={32} dark />}
+      <Cut />
+      <div style={{ ...between, fontSize: 28, color: GRAY }}><div style={{ display: "flex" }}>메뉴</div><div style={{ display: "flex" }}>별점</div></div>
+      <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-around" }}>
+        {s.places.map((p) => (
+          <div key={p.id} style={{ display: "flex", flexDirection: "column" }}>
+            <div style={between}>
+              <div style={{ ...oneLine, maxWidth: 580, fontSize: 40, fontWeight: 800, lineHeight: 1.2 }}>{p.menu || p.name}</div>
+              <Stars rating={p.rating} size={40} star={INK} />
+            </div>
+            <div style={{ ...oneLine, maxWidth: inner, fontSize: 28, lineHeight: 1.2, color: GRAY }}>{subOf(p) || " "}</div>
+          </div>
+        ))}
+      </div>
+      {rest > 0 && <div style={{ display: "flex", fontSize: 28, lineHeight: 1.2, color: GRAY }}>{`외 ${rest}곳`}</div>}
+      <Cut />
+      <div style={{ ...between, fontSize: 40, lineHeight: 1.2 }}><div style={{ display: "flex" }}>합계</div><div style={{ display: "flex" }}>{`${s.place_total}곳`}</div></div>
+      {average != null && <div style={{ ...between, fontSize: 40, fontWeight: 800 }}><div style={{ display: "flex" }}>평균 별점</div><Stars rating={average} size={56} star={INK} /></div>}
+    </div>,
+    <svg key="bars" width={inner} height="84" viewBox={`0 0 ${inner} 84`} style={{ position: "absolute", left: left + 56, top: 1282 }}>{bars(s.title, inner).map((b) => <rect key={b.x} x={b.x} y="0" width={b.w} height="84" fill={INK} />)}</svg>,
+    photos.length > 0 && (
+      <div key="photos" style={{ display: "flex", justifyContent: "space-between", position: "absolute", left: left + 56, top: 1390, width: inner }}>
+        {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+        {photos.map((src, i) => <img key={i} src={src} width={photoWidth} height={370} style={{ width: photoWidth, height: 370, objectFit: "cover" }} />)}
+      </div>
+    ),
+  ]);
+}
+
+// ── 릴스 스티커 800×330 (판 바깥은 투명) ─────────────────────────
+
+function sticker(s: MatplySnapshot, p: MatplyPlace, index: number, variant: StickerVariant) {
+  const { width: w, height: h } = STICKER_SIZE;
+  const name = variant === "hidden" ? "이름은 링크에" : p.name;
+  const room = 684 - (variant === "rank" ? 88 : 0) - (s.is_sponsored ? 112 : 0);
+  const size = Math.max(44, Math.min(76, Math.floor(room / (lengthOf(name) * 0.88))));
+  return page({}, [
+    <svg key="plate" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", left: 0, top: 0 }}>
+      <path d={plate(w, h, 0, 30)} fill="#fff" />
+      <path d={plate(w, h, 15, 28)} fill="none" stroke={INK} strokeWidth="3" />
+    </svg>,
+    <div key="text" style={{ display: "flex", flexDirection: "column", justifyContent: "center", position: "absolute", left: 58, top: 30, width: 684, height: 270 }}>
+      <div style={{ display: "flex", alignItems: "center", width: 684 }}>
+        {variant === "rank" && <div style={{ display: "flex", flexShrink: 0, width: 68, height: 68, marginRight: 20, borderRadius: 34, background: INK, color: "#fff", alignItems: "center", justifyContent: "center", fontSize: 42, fontWeight: 800 }}>{index + 1}</div>}
+        <div style={{ ...oneLine, flex: 1, fontSize: size, fontWeight: 800, lineHeight: 1.25, letterSpacing: "-0.03em" }}>{name}</div>
+        {s.is_sponsored && <div style={{ display: "flex", marginLeft: 16 }}><Sponsor size={36} /></div>}
+      </div>
+      <div style={{ ...oneLine, width: 684, fontSize: 36, lineHeight: 1.3, color: GRAY }}>{dongOf(p) || " "}</div>
+      <div style={{ display: "flex", alignItems: "flex-end", marginTop: 14, width: 684 }}>
+        <div style={{ ...oneLine, maxWidth: 410, fontSize: 50, lineHeight: 1.2 }}>{p.menu || categoryLabel(p.category)}</div>
+        <Leader bottom={17} />
+        <Stars rating={p.rating} size={52} />
       </div>
     </div>,
   ]);
@@ -333,42 +317,47 @@ function sticker(s: MatplySnapshot, p: MatplyPlace, index: number, variant: Stic
 
 // ── 바깥에서 부르는 함수 ───────────────────────────────────────
 
-/** 스냅샷 + 파일 이름 → PNG. 없는 장이면 null */
-export async function renderExport(s: MatplySnapshot, file: ExportFile, headers?: Record<string, string>) {
+/** 스냅샷 + 파일 이름 → PNG. 없는 장이면 null. madeAt = 이미지를 만든 시각 (영수증 날짜) */
+export async function renderExport(s: MatplySnapshot, file: ExportFile, madeAt: string, headers?: Record<string, string>) {
   if (file.kind === "sticker") {
     const p = s.places[file.index - 1];
-    return p ? toImage(sticker(s, p, file.index - 1, file.variant, file.board), STICKER_SIZE, headers) : null;
+    return p ? toImage(sticker(s, p, file.index - 1, file.variant), STICKER_SIZE, headers) : null;
   }
-  if (file.kind === "story") {
-    const src = s.places.find((p) => p.photo_url)?.photo_url ?? null;
-    return toImage(story(s, await loadPhoto(src), null), STORY_SIZE, headers);
-  }
-  if (file.page === 1) return toImage(feedCover(s, await loadPhotos(s.places)), FEED_SIZE, headers);
-  if (file.page === s.places.length + 2) return toImage(feedMap(s), FEED_SIZE, headers);
+  if (file.kind === "story") return toImage(story(s, await loadPhotos(s.places, 3), madeAt), STORY_SIZE, headers);
+  if (file.page === 1) return toImage(feedCover(s), FEED_SIZE, headers);
+  if (file.page === s.places.length + 2) return toImage(feedLast(s), FEED_SIZE, headers);
   const p = s.places[file.page - 2];
-  return p ? toImage(feedPlace(s, p, file.page - 2, await loadPhoto(p.photo_url)), FEED_SIZE, headers) : null;
+  return p ? toImage(feedPlace(s, p, await loadPhoto(p.photo_url)), FEED_SIZE, headers) : null;
 }
 
 /** 남의 맛플리 공유용 스토리: 만든 사람 이름을 넣고, 그 사람의 사진은 쓰지 않는다 */
-export const renderSharedStory = (s: MatplySnapshot, headers?: Record<string, string>) =>
-  toImage(story(s, null, s.nickname ?? "스푼마크 회원"), STORY_SIZE, headers);
-
-const loadPhotos = async (places: MatplyPlace[]) =>
-  (await Promise.all(places.filter((p) => p.photo_url).slice(0, 4).map((p) => loadPhoto(p.photo_url)))).filter((v): v is string => !!v);
+export const renderSharedStory = (s: MatplySnapshot, madeAt: string, headers?: Record<string, string>) =>
+  toImage(story({ ...s, nickname: s.nickname ?? "스푼마크 회원" }, [], madeAt), STORY_SIZE, headers);
 
 export const OG_SIZE = { width: 1200, height: 630 };
-/** 카카오톡 · DM 링크 미리보기: 맛플리 표지. 볼 수 없는 맛플리면 기본 그림 */
+/** 카카오톡 · DM 링크 미리보기: 앱과 같은 액자 + 제목. 볼 수 없는 맛플리면 이름만 */
 export async function renderOg(s: MatplySnapshot | null) {
-  const photos = s ? await loadPhotos(s.places) : [];
-  const { width, height } = OG_SIZE;
+  const photos = s ? await loadPhotos(s.places, 4) : [];
+  const words = s?.places.filter((p) => !p.photo_url).map((p) => p.menu || p.name) ?? [];
+  const [cw, ch] = [180, 240];
+  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+  const picture = (src: string, w: number, h: number) => <img src={src} width={w} height={h} style={{ width: w, height: h, objectFit: "cover", borderRadius: 6 }} />;
   return toImage(
-    page({ background: ORANGE }, [
-      <div key="bg" style={{ display: "flex", position: "absolute", left: 0, top: 0 }}><Collage photos={photos} text="" width={width} height={height} /></div>,
-      <div key="band" style={{ display: "flex", position: "absolute", left: 0, top: 165, width, height: 300, background: photos.length ? ORANGE : INK, alignItems: "center", justifyContent: "space-between", padding: "0 64px" }}>
-        <Title title={s?.title ?? "맛플리"} size={92} />
-        <div style={{ display: "flex", color: "#fff", fontSize: 34 }}>{s ? `${s.place_total}곳 · ${s.nickname ?? "스푼마크 회원"}` : "스푼마크"}</div>
+    page({ background: "#fff", alignItems: "center", padding: "0 72px" }, [
+      s && (
+        <div key="frame" style={{ display: "flex", flexWrap: "wrap", flexShrink: 0, justifyContent: "space-between", alignContent: "space-between", width: cw * 2 + 18, height: ch * 2 + 18, padding: 6, marginRight: 64, background: "#D1D5DB", borderRadius: 12 }}>
+          {photos.length === 1 ? picture(photos[0], cw * 2 + 6, ch * 2 + 6) : [0, 1, 2, 3].map((i) => (
+            <div key={i} style={{ display: "flex", width: cw, height: ch, background: "#fff", borderRadius: 6, alignItems: "center", justifyContent: "center", padding: photos[i] ? 0 : 12 }}>
+              {photos[i] ? picture(photos[i], cw, ch) : <div style={{ display: "block", fontSize: 26, color: GRAY, textAlign: "center", lineClamp: 3, wordBreak: "break-word" }}>{words[i - photos.length] ?? `가게 ${s.place_total}곳`}</div>}
+            </div>
+          ))}
+        </div>
+      ),
+      <div key="text" style={{ display: "flex", flexDirection: "column", flex: 1, alignItems: "flex-start" }}>
+        {s?.is_sponsored && <div style={{ display: "flex", marginBottom: 20 }}><Sponsor size={34} /></div>}
+        {titleLines(s?.title ?? "맛플리").map((line, i) => <div key={i} style={{ display: "flex", fontSize: 68, fontWeight: 800, lineHeight: 1.25, letterSpacing: "-0.03em", whiteSpace: "nowrap" }}>{line}</div>)}
+        <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: GRAY }}>{s ? `${s.nickname ?? "스푼마크 회원"} · ${s.place_total}곳` : "스푼마크"}</div>
       </div>,
-      s?.is_sponsored && <div key="ad" style={{ display: "flex", position: "absolute", left: 40, top: 40 }}><Sponsor size={40} /></div>,
     ]),
     OG_SIZE,
   );

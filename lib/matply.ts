@@ -53,6 +53,7 @@ export type Matply = {
   saved: boolean;
   hidden: boolean;
   comment_count: number;
+  published_at?: string | null;
   places: MatplyPlace[];
 };
 export type MatplyCard = Pick<Matply, "id" | "title" | "description" | "visibility" | "status" | "is_sponsored" | "author"> & {
@@ -61,6 +62,9 @@ export type MatplyCard = Pick<Matply, "id" | "title" | "description" | "visibili
   place_count: number;
   covers: string[];
   names: string[];
+  /** 사진 없는 가게의 메뉴(없으면 가게) 이름 — 액자 빈칸용 (matply_frames.sql 실행 전이면 없음) */
+  words?: string[];
+  comment_count?: number;
   place_ids: string[] | null;
   direction_count: number | null;
   top_place: { id: string; name: string; count: number } | null;
@@ -76,6 +80,8 @@ export type MatplySnapshot = {
   nickname: string | null;
   place_total: number;
   places: MatplyPlace[];
+  /** 담긴 가게 전체 (matply_frames.sql 실행 뒤에 만든 이미지부터) */
+  all_places?: Pick<MatplyPlace, "name" | "road_address" | "address" | "rating" | "menu">[];
 };
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -113,6 +119,17 @@ export async function fetchMatplies(
   });
   if (error) throw error;
   return (data ?? []) as MatplyCard[];
+}
+
+export type PlaceMatply = Pick<MatplyCard, "id" | "title" | "is_sponsored" | "like_count" | "place_count" | "covers"> & { words: string[] };
+/** 이 가게가 담긴 전체 공개 맛플리. SQL 실행 전이거나 실패하면 null → 화면에서 그 칸만 숨긴다 */
+export async function fetchPlaceMatplies(supabase: SupabaseClient, placeId: string): Promise<{ total: number; items: PlaceMatply[] } | null> {
+  const { data, error } = await supabase.rpc("list_place_matplies", { p_place_id: placeId });
+  if (error) {
+    if (!isMatplyMissing(error)) console.warn("[matply] 가게별 맛플리 조회 실패", error.message);
+    return null;
+  }
+  return data as { total: number; items: PlaceMatply[] };
 }
 
 // ── 행동 집계 ────────────────────────────────────────────────

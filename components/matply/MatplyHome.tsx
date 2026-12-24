@@ -67,7 +67,7 @@ const GRID = "grid grid-cols-2 gap-x-3 gap-y-6 px-5";
 function CardSkeletons() {
   return (
     <div className={GRID} role="status" aria-label="불러오는 중">
-      {[0, 1, 2, 3].map((i) => <div key={i} className="aspect-[3/4] animate-pulse rounded-2xl bg-gray-100" />)}
+      {[0, 1, 2, 3].map((i) => <div key={i} className="aspect-[3/4] animate-pulse rounded-md bg-gray-100" />)}
     </div>
   );
 }

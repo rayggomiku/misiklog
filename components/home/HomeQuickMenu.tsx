@@ -144,6 +144,12 @@ const ITEMS: Item[] = [
     icon: TasteIcon,
   },
   {
+    key: "matply",
+    label: "맛플리",
+    href: "/matply",
+    icon: PlaylistIcon,
+  },
+  {
     key: "recommend",
     label: "추천 매장",
     soon: {
@@ -152,12 +158,6 @@ const ITEMS: Item[] = [
         "내 입맛 데이터를 바탕으로 예상 별점 기반 맛집을 추천해 드릴 예정이에요. 미리 기록을 쌓아두면 오픈 시 더 정확하게 추천받을 수 있어요!",
     },
     icon: RecommendIcon,
-  },
-  {
-    key: "matply",
-    label: "맛플리",
-    href: "/matply",
-    icon: PlaylistIcon,
   },
 ];
 
