@@ -62,6 +62,8 @@ export type MyPlaceRecord = {
   photo_url: string | null;
   visited_at: string;
   visited_precision: VisitPrecision;
+  /** 빠른 별점을 정식 리뷰로 바꾼 뒤 [되돌리기] 할 때 원래 순서로 돌리는 데 쓴다 */
+  created_at: string;
   recommended_menu?: string | null;
   price_range?: string | null;
 };
@@ -70,7 +72,9 @@ export type MyPlaceRecord = {
  * 별점만 있는 빠른 별점 (날짜 미지정 · 코멘트 · 사진 · 메뉴 · 가격대 없음).
  * 같은 매장에 정식 리뷰를 쓰면 새로 쌓지 않고 이 기록을 정식 리뷰로 바꾼다 — 방문 횟수로도 세지 않는다.
  */
-export const isBareQuickRating = (r: MyPlaceRecord) =>
+export const isBareQuickRating = (
+  r: Pick<MyPlaceRecord, "visited_precision" | "comment" | "photo_url" | "recommended_menu" | "price_range">,
+) =>
   r.visited_precision === "none" && !r.comment?.trim() && !r.photo_url && !r.recommended_menu && !r.price_range;
 
 /** 이 매장에 남긴 내 기록 (최신순: visited_at → created_at) */
@@ -78,7 +82,7 @@ export async function fetchMyPlaceRecords(supabase: SupabaseClient, userId: stri
   const { data, error } = await withOptionalColumns(["recommended_menu", "price_range"], (enabled) =>
     supabase
       .from("reviews")
-      .select(["id, rating, comment, photo_url, visited_at, visited_precision", ...enabled].join(", "))
+      .select(["id, rating, comment, photo_url, visited_at, visited_precision, created_at", ...enabled].join(", "))
       .eq("user_id", userId)
       .eq("place_id", placeId)
       .order("visited_at", { ascending: false })

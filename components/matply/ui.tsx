@@ -19,7 +19,8 @@ export function RatingGauge({ rating, label = false }: { rating: number; label?:
           </span>
         ))}
       </div>
-      <span className="absolute left-[60%] top-0 h-3.5 w-0.5 -translate-x-1/2 rounded bg-gray-900" aria-hidden />
+      {/* 3.0 맛집선: 본문 글자색(라이트 진한 · 다크 밝은)이라 두 테마 모두 트랙 위에서 또렷하다 */}
+      <span className="absolute left-[60%] top-0 h-3.5 w-0.5 -translate-x-1/2 rounded bg-foreground" aria-hidden />
       {label && <span className="absolute left-[60%] top-4 -translate-x-1/2 whitespace-nowrap text-[10px] font-semibold text-gray-600">3.0 맛집선</span>}
     </div>
   );
@@ -114,17 +115,8 @@ export const PRIMARY = "flex h-12 items-center justify-center gap-1.5 rounded-xl
 export const SECONDARY = "flex h-12 items-center justify-center gap-1.5 rounded-xl border border-gray-300 px-5 text-[15px] font-semibold text-gray-800 active:bg-gray-50 disabled:opacity-50";
 
 /** 아래에서 올라오는 시트 */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-[80] mx-auto flex max-w-[430px] flex-col justify-end bg-black/40" role="dialog" aria-modal aria-label={title}>
-      <button type="button" aria-label="닫기" onClick={onClose} className="flex-1 cursor-default" />
-      <div className="max-h-[85dvh] animate-[sheet-up_0.22s_ease-out] overflow-y-auto rounded-t-3xl bg-white px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-5">
-        <h2 className="text-lg font-bold">{title}</h2>
-        {children}
-      </div>
-    </div>
-  );
-}
+/** 공용 바텀시트는 components/ui/Sheet.tsx 로 옮겼다 — 맛플리 화면의 기존 import 를 위해 그대로 내보낸다 */
+export { default as Sheet } from "@/components/ui/Sheet";
 
 /** 짧은 안내 + 로그인 안내 (두 가지를 화면마다 함께 쓴다) */
 export function useNotices() {

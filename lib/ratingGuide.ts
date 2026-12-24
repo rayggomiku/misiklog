@@ -1,12 +1,35 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { DEFAULT_TRUST_WEIGHT, OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
+
+/**
+ * 기록이 나 하나뿐인 매장에 빠른 별점 5.0 을 줬을 때 보이는 참고 별점 (지금 보정식 그대로 계산 → 약 3.4).
+ * 보정값(RATING_PRIOR) · 빠른 별점 배수를 바꾸면 이 숫자도 함께 바뀐다.
+ */
+export const SOLO_FIVE_REFERENCE = (
+  weightedAverage([{ rating: 5, weight: DEFAULT_TRUST_WEIGHT, quickOnly: true }], 1) ?? 0
+).toFixed(1);
+
+/** 기준표 · 빠른 별점 화면의 '혼자 준 5.0' 맥락 안내 */
+export const SOLO_FIVE_HINT = `기록이 적은 가게는 점수가 보정돼요. 나 혼자 빠른 별점 5.0을 줘도 참고 별점은 약 ${SOLO_FIVE_REFERENCE}점으로 보이고, 서로 다른 ${OFFICIAL_MIN_REVIEWERS}명이 기록하면 공식 별점이 돼요.`;
+
+/**
+ * 별점 안내의 기준 문구 한 벌 — 기준표 · 기준표 상단 안내 · 별점 입력 아래 한 줄 · 첫 방문 웰컴 팝업이 모두 이것을 쓴다.
+ * 문구를 바꿀 때는 여기만 고친다.
+ */
+export const RATING_ANCHORS = {
+  base: { score: "3.0", label: "충분히 맛있는 집" },
+  good: { score: "3.5", label: "누구 데려가도 칭찬받는 맛집" },
+  great: { score: "4.0", label: "일부러 찾아갈 엄청난 맛집" },
+  life: { score: "5.0", label: "인생 맛집" },
+} as const;
 
 /** 별점 기준표 (높은 점수부터, 0.5점 단위 10단계) */
 export const RATING_GUIDE: { score: string; min: number; label: string }[] = [
-  { score: "5.0", min: 5, label: "내 5점 슬롯 헌정, 인생 맛집" },
+  { score: "5.0", min: 5, label: `내 5점 슬롯 헌정, ${RATING_ANCHORS.life.label}` },
   { score: "4.5", min: 4.5, label: "5점 줄까 말까 끝까지 고민한 집" },
-  { score: "4.0", min: 4, label: "일부러 시간 내서 찾아갈 엄청난 맛집" },
-  { score: "3.5", min: 3.5, label: "누구 데려가도 칭찬받는 맛집" },
-  { score: "3.0", min: 3, label: "기분 좋게 잘 먹었다! 기본 이상" },
+  { score: "4.0", min: 4, label: RATING_ANCHORS.great.label },
+  { score: "3.5", min: 3.5, label: RATING_ANCHORS.good.label },
+  { score: "3.0", min: 3, label: `${RATING_ANCHORS.base.label} (기준점)` },
   { score: "2.5", min: 2.5, label: "평범하지만 조금 아쉬운 곳" },
   { score: "2.0", min: 2, label: "기대에 못 미쳤어요" },
   { score: "1.5", min: 1.5, label: "추천하기 어려워요" },
@@ -14,15 +37,23 @@ export const RATING_GUIDE: { score: string; min: number; label: string }[] = [
   { score: "0.5", min: 0.5, label: "최악의 경험" },
 ];
 
-/** 기준표 팝업 상단 안내 */
-export const RATING_GUIDE_INTRO =
-  "스푼마크의 3.0점은 '충분히 맛있는 집'이에요. 3.5점이면 맛집, 4.0점이면 엄청난 맛집! 5.0점은 인생 맛집 최대 5곳에만 아껴서 줄 수 있어요.";
+/** 별점을 아직 안 골랐을 때 · 짧은 안내 한 줄 */
+export const RATING_BASE_HINT = `${RATING_ANCHORS.base.score}점은 '${RATING_ANCHORS.base.label}'이에요`;
+
+/** 기준표 팝업 상단 안내 (FIVE_STAR_LIMIT 은 아래 상수와 같은 값) */
+export const RATING_GUIDE_INTRO = `스푼마크의 ${RATING_BASE_HINT}. ${RATING_ANCHORS.good.score}점은 ${RATING_ANCHORS.good.label}, ${RATING_ANCHORS.great.score}점은 ${RATING_ANCHORS.great.label}! ${RATING_ANCHORS.life.score}점은 ${RATING_ANCHORS.life.label} 최대 5곳에만 아껴서 줄 수 있어요.`;
 
 /** 선택한 별점에 맞는 한 줄 가이드 (0 = 아직 선택 안 함 → null) */
 export function ratingGuideText(rating: number) {
   if (!rating) return null;
   return RATING_GUIDE.find((g) => rating >= g.min)?.label ?? null;
 }
+
+/**
+ * 명예의 전당 한 줄 평이 하나도 없을 때(전용 한 줄 평 · 5.0 리뷰 본문 · 같은 매장 예전 리뷰 본문 모두 없음) 보여 줄 기본 헌사.
+ * 화면 표시용일 뿐 DB 에는 저장하지 않는다.
+ */
+export const HALL_OF_FAME_DEFAULT_NOTE = "말보다 별점 5.0이 모든 걸 말해 주는 곳";
 
 /** 5.0점(인생 맛집)으로 지정할 수 있는 최대 매장 수 */
 export const FIVE_STAR_LIMIT = 5;

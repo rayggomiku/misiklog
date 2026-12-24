@@ -35,7 +35,10 @@ const TERMS: { key: "service" | "privacy"; label: string; summary: string; doc: 
 type TermKey = (typeof TERMS)[number]["key"];
 
 /** 동의 기록 칸이 아직 없는 DB (terms_consent.sql 미실행) */
-const isMissingConsentColumns = (error: { code?: string } | null) =>
+/** 가입을 마친 직후 첫 화면: 빠른 별점 (별점 기준표 → 위치 권한 순으로 안내, components/WriteForm.tsx) */
+const FIRST_RUN_PATH = "/write?quick=1";
+
+const isMissingConsentColumns =(error: { code?: string } | null) =>
   !!error && (error.code === "42703" || error.code === "PGRST204");
 
 export default function OnboardingPage() {
@@ -101,7 +104,8 @@ export default function OnboardingPage() {
       setSaving(false);
       return;
     }
-    router.replace(nextFromUrl() ?? "/"); // 로그인 전에 보던 화면으로
+    // 로그인 전에 보던 화면이 있으면 그리로, 없으면(홈에서 바로 가입) 홈 대신 첫 빠른 별점으로
+    router.replace(nextFromUrl() ?? FIRST_RUN_PATH);
     router.refresh();
   }
 

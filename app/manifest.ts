@@ -12,8 +12,9 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     orientation: "portrait",
     lang: "ko",
+    // 설치 시점에 한 번 읽는 고정값(스플래시 · 첫 상태바)이라 사용자 테마별로 바꿀 수 없다 → 라이트 기준.
+    // 앱이 열린 뒤에는 <meta name="theme-color"> 를 ThemeScript · lib/theme.ts 가 현재 테마 색으로 바꿔 상태바가 따라간다
     background_color: "#ffffff",
-    // 홈 화면 앱(안드로이드)의 상태바·시스템 바 색 — layout.tsx 의 viewport.themeColor 와 같은 흰색
     theme_color: "#ffffff",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

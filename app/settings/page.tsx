@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
 import WelcomeModal from "@/components/WelcomeModal";
+import ThemeControl from "@/components/ThemeControl";
 import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
 
 const APP_VERSION = "v0.1 Beta";
@@ -149,6 +150,10 @@ export default function SettingsPage() {
 
       {/* 개인 설정 (이 기기에 저장) */}
       <Group title="개인 설정">
+        {/* 화면 테마: 시스템(기본) · 라이트 · 다크 — 이 기기에 저장 (lib/theme.ts) */}
+        <li>
+          <ThemeControl />
+        </li>
         <li>
           <button
             type="button"
@@ -171,7 +176,8 @@ export default function SettingsPage() {
               style={{ width: 48, height: 28 }}
             >
               <span
-                className="absolute block rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-[left] duration-200 ease-out"
+                // 스위치 손잡이는 두 테마 모두 흰색 (다크에서 바탕색으로 바뀌지 않게 bg-white 대신 직접 지정)
+                className="absolute block rounded-full bg-[#ffffff] shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-[left] duration-200 ease-out"
                 style={{ top: 2, left: monthDefault ? 22 : 2, width: 24, height: 24 }}
               />
             </span>

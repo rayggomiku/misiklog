@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
+import { FIVE_STAR_LIMIT, HALL_OF_FAME_DEFAULT_NOTE } from "@/lib/ratingGuide";
 import GoldFrame from "@/components/mypage/GoldFrame";
+import ExpandableText from "@/components/ui/ExpandableText";
 
 export type GalaEntry = {
   placeId: string;
@@ -160,7 +161,7 @@ export default function HallOfFameGala({
                 <GoldFrame
                   photo={e.photo}
                   name={e.name}
-                  note={e.note}
+                  note={e.note ?? HALL_OF_FAME_DEFAULT_NOTE}
                   size="lg"
                   className={`aspect-[4/5] h-full max-w-full ${e.photo ? "max-h-[41dvh]" : "max-h-[52dvh]"}`}
                 />
@@ -175,17 +176,24 @@ export default function HallOfFameGala({
                 ) : (
                   <h2 className="sr-only">{e.name}</h2>
                 )}
-                {e.note && !e.photo ? null : e.note ? (
+                {/* 한 줄 평: 사진이 없으면 카드 안에 이미 있으므로 생략. 글이 없으면 기본 헌사(옅게) */}
+                {e.photo && (
                   <blockquote className="mx-auto mt-5 max-w-[300px]">
                     <span className={`block font-serif text-4xl leading-none ${GOLD} opacity-60`} aria-hidden>
                       &ldquo;
                     </span>
-                    <p className={`-mt-2 break-keep font-serif text-[17px] italic leading-relaxed ${IVORY} opacity-90`}>{e.note}</p>
+                    <ExpandableText
+                      maxLines={3}
+                      wrapperClassName="-mt-2"
+                      className={`break-keep text-center font-serif text-[17px] italic leading-relaxed ${IVORY} ${e.note ? "opacity-90" : "opacity-50"}`}
+                      iconClassName={GOLD}
+                    >
+                      {e.note ?? HALL_OF_FAME_DEFAULT_NOTE}
+                    </ExpandableText>
                   </blockquote>
-                ) : (
-                  <p className={`mt-5 text-[13px] ${IVORY} opacity-40`}>
-                    {onEdit ? "엔딩의 [한 줄 평 · 사진 편집]에서 헌사를 남겨 보세요" : "말보다 별점 5.0이 모든 걸 말해 주는 곳"}
-                  </p>
+                )}
+                {!e.note && onEdit && (
+                  <p className={`mt-3 text-[12px] ${IVORY} opacity-40`}>엔딩의 [한 줄 평 · 사진 편집]에서 헌사를 남겨 보세요</p>
                 )}
                 <Link
                   href={`/places/${e.placeId}`}

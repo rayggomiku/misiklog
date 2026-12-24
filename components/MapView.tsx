@@ -40,6 +40,7 @@ import RatingBadge from "@/components/RatingBadge";
 import { compareRating, type RatingStats } from "@/lib/ratingTier";
 import { fetchPlacesByName, searchTokens } from "@/lib/placeSearch";
 import { nameMatchScore, searchTerms } from "@/lib/searchNormalize";
+import { REVIEWS_CHANGED_EVENT } from "@/lib/saveFeedback";
 
 type MapPlace = Place & { kind: PinKind };
 type Filter = "전체" | Category;
@@ -378,6 +379,17 @@ export default function MapView() {
     myReviewedRef.current = [...reviewed.values()];
     setBookmarkIds(new Set(bookmarksRef.current.map((p) => p.id)));
   }, []);
+
+  // 저장 직후 [되돌리기] 등으로 내 기록이 바뀌면(lib/saveFeedback.ts) 핀 점수 · 열린 매장 시트를 새로 불러온다
+  const [sheetReload, setSheetReload] = useState(0);
+  useEffect(() => {
+    const onChanged = () => {
+      loadBookmarks().then(refresh);
+      setSheetReload((k) => k + 1);
+    };
+    window.addEventListener(REVIEWS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(REVIEWS_CHANGED_EVENT, onChanged);
+  }, [loadBookmarks, refresh]);
 
   /** 북마크 저장/해제 → DB 반영 후 지도 핀(별 핀)도 바로 갱신 */
   const toggleBookmark = useCallback(
@@ -1190,7 +1202,7 @@ export default function MapView() {
 
       {sheetOpen && (
         <PlaceSheet
-          key={selected.id}
+          key={`${selected.id}:${sheetReload}`}
           place={selected}
           bookmarked={bookmarkIds.has(selected.id)}
           bookmarkBusy={bookmarkBusy}

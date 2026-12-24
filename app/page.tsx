@@ -6,7 +6,7 @@ import { HomeRegionProvider } from "@/components/home/HomeRegionContext";
 import { getHomeSnapshot } from "@/lib/homeData";
 
 /**
- * 홈 (/). 파스텔 주황 상단(가이드 ? · 기록 수 · 검색) → 지역 탭 → [업종별]/[메뉴별] 카테고리 → 4열 퀵 메뉴 → 최근 기록이 올라온 매장.
+ * 홈 (/). 파스텔 주황 상단(가이드 ? · 기록 수 · 검색 · [기록하기]/[빠른 별점]) → 지역 선택 버튼 → [업종별] 카테고리 → 3열 퀵 메뉴 → 요즘 핫한 최근 기록.
  * 카테고리를 누르면 전용 식당 리스트(/explore)로 넘어간다. 지도/검색은 /map, /search.
  * 전체 기록 수 · 최근 기록 매장은 누구에게나 같아서 서버에서 1분 캐시(getHomeSnapshot)로 미리 넣는다.
  * 지역 탭 상태(HomeRegionProvider)는 카테고리(HomeExplore)와 최근 기록 매장(HomeRecentPlaces)이 함께 쓴다 —

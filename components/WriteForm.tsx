@@ -12,12 +12,14 @@ import { formatVisitDate, type VisitPrecision } from "@/lib/visitDate";
 import { prefersMonthVisit } from "@/lib/preferences";
 import {
   FIVE_STAR_DEMOTE_TO,
+  FIVE_STAR_LIMIT,
   fetchFiveStarSlots,
   fiveStarSlotText,
   markRatingGuideSeen,
   needsSwap,
   setMyReviewRating,
   shouldShowRatingGuide,
+  usesNewSlot,
   type FiveStarPlace,
   type FiveStarSlots,
 } from "@/lib/ratingGuide";
@@ -46,8 +48,12 @@ import {
 import { hasMenuPhoto } from "@/lib/menuPhotos";
 import { useMenuPhotoUpload } from "@/components/place/useMenuPhotoUpload";
 import { withOptionalColumns } from "@/lib/optionalColumns";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { showSaveFeedback } from "@/lib/saveFeedback";
+import { TASTE_UNLOCK_COUNT } from "@/components/mypage/TasteLock";
 import {
   REVIEW_PHOTO_BUCKET as PHOTO_BUCKET,
+  deleteMyReview,
   fetchMyPlaceRecords,
   isBareQuickRating,
   keepUndatedBehind,
@@ -115,6 +121,8 @@ type Editing = {
   hasPhotoTag: boolean;
   hasMenu2: boolean;
   hasPhotoUrls: boolean;
+  /** 원래 날짜 미지정(빠른 별점) 기록이었는지 — 정식 리뷰로 저장하면 is_quick 을 풀어 일반 가중치로 */
+  wasUndated: boolean;
 };
 
 export default function WriteForm() {
@@ -159,7 +167,7 @@ export default function WriteForm() {
   /** 이 매장에 남긴 내 기존 리뷰 수 (null = 아직 조회 전). 방문 횟수는 이 값 + 1 로 자동 고정 */
   const [previousCount, setPreviousCount] = useState<number | null>(null);
   /** 이 매장에 남겨 둔 별점만 있는 빠른 별점 — 저장하면 이 기록이 정식 리뷰로 바뀐다 */
-  const [quickRecord, setQuickRecord] = useState<{ id: string; rating: number } | null>(null);
+  const [quickRecord, setQuickRecord] = useState<{ id: string; rating: number; visited_at: string; created_at: string } | null>(null);
   const [lastVisit, setLastVisit] = useState<LastVisit | null>(null);
   /** 첨부 사진 (최대 REVIEW_PHOTO_MAX 장, 첫 장이 대표 사진) */
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
@@ -176,9 +184,13 @@ export default function WriteForm() {
 
   // 별점 기준 가이드 · 5.0점 5곳 한정 슬롯
   const [guideOpen, setGuideOpen] = useState(false);
+  /** 첫 진입 기준표를 보여줄지 확인을 마쳤는지 — 끝나기 전엔 빠른 별점이 위치 권한을 묻지 않는다 (팝업 순서: 기준표 → 위치) */
+  const [guideChecked, setGuideChecked] = useState(false);
   const [slots, setSlots] = useState<FiveStarSlots | null>(null);
   /** 5곳이 다 찼을 때 교체 후보 (null = 모달 닫힘) */
   const [swapCandidates, setSwapCandidates] = useState<FiveStarPlace[] | null>(null);
+  /** 5.0 을 골랐을 때 펼친 5칸 슬롯에서 미리 고른 교체 대상 (기존 인생 맛집의 최신 리뷰 id) */
+  const [swapPick, setSwapPick] = useState<string | null>(null);
 
   function closeGuide() {
     setGuideOpen(false);
@@ -192,6 +204,7 @@ export default function WriteForm() {
     setPlaceSearch(null);
     setPreviousCount(null);
     setQuickRecord(null);
+    setSwapPick(null);
     setLastVisit(null);
     clearMenus();
     setPlaceMenus([]);
@@ -206,7 +219,7 @@ export default function WriteForm() {
     const quick = records.find(isBareQuickRating);
     const visits = records.filter((r) => r !== quick);
     setPreviousCount(visits.length);
-    setQuickRecord(quick ? { id: quick.id, rating: Number(quick.rating) } : null);
+    setQuickRecord(quick ? { id: quick.id, rating: Number(quick.rating), visited_at: quick.visited_at, created_at: quick.created_at } : null);
     setLastVisit(visits[0] ?? null);
   }
 
@@ -245,6 +258,7 @@ export default function WriteForm() {
       hasPhotoTag: data.photo_tag !== undefined,
       hasMenu2: data.recommended_menu_2 !== undefined,
       hasPhotoUrls: data.photo_urls !== undefined,
+      wasUndated: data.visited_precision === "none",
     });
     setPlace(p);
     setPlaceQuery("");
@@ -319,7 +333,10 @@ export default function WriteForm() {
       setAuth("ready");
 
       // 처음 기록하는 사람에게 별점 기준표를 한 번 보여준다 (빠른 별점 화면에서도)
-      shouldShowRatingGuide(supabase, user.id).then((show) => !cancelled && show && setGuideOpen(true));
+      shouldShowRatingGuide(supabase, user.id)
+        .then((show) => !cancelled && show && setGuideOpen(true))
+        .catch(() => {})
+        .finally(() => !cancelled && setGuideChecked(true));
       // 남은 5점 슬롯 (화면이 다시 보일 때마다 최신으로)
       fetchFiveStarSlots(supabase, user.id)
         .then((s) => !cancelled && setSlots(s))
@@ -494,6 +511,7 @@ export default function WriteForm() {
     setNoDate(false);
     setPreviousCount(null);
     setQuickRecord(null);
+    setSwapPick(null);
     setLastVisit(null);
     setError(null);
     setEditing(null);
@@ -575,8 +593,11 @@ export default function WriteForm() {
       }
       setSlots(latest);
       if (needsSwap(latest, place.id, editing?.id)) {
-        setSwapCandidates(latest.places);
         setSaving(false);
+        // 펼친 슬롯에서 이미 교체 대상을 골랐고 그 매장이 아직 5.0이면 모달 없이 바로 교체 저장
+        const picked = swapPick ? latest.places.find((p) => p.reviewId === swapPick) : undefined;
+        if (picked) return submit(picked.reviewId);
+        setSwapCandidates(latest.places);
         return;
       }
     }
@@ -633,6 +654,11 @@ export default function WriteForm() {
       }
       if (editing.hasMenu2) update.recommended_menu_2 = menus[1]?.name ?? null;
       if (editing.hasPhotoUrls) update.photo_urls = finalPhotoUrls.length > 0 ? finalPhotoUrls : null;
+      // 빠른 별점에 날짜 · 글 · 사진 · 메뉴 · 가격대를 더해 저장 = 정식 리뷰 → 새로 쓸 때 빠른 별점을 통합하는 것과 같게 일반 가중치로.
+      // 별점만 바꾼 경우는 그대로 빠른 별점. ('none' 기록이 있다는 건 quick_rating.sql 실행 후라 is_quick 칸이 있다)
+      const becameFull =
+        !keepNoDate || !!comment.trim() || finalPhotoUrls.length > 0 || menus.length > 0 || !!priceRange;
+      if (editing.wasUndated && becameFull) update.is_quick = false;
       // 사진 분류 UI 는 없앴다 — 대표 사진이 바뀌면 예전 분류는 지운다
       if (editing.hasPhotoTag && firstPhotoUrl !== (editing.originalPhotoUrls[0] ?? null)) update.photo_tag = null;
       const { error: updateError } = await supabase
@@ -699,7 +725,13 @@ export default function WriteForm() {
         replaced = (data ?? []).length > 0; // 그 사이 지웠거나 날짜를 적었으면 0줄 → 아래에서 새로 저장
       }
     }
-    if (!insertError && !replaced) ({ error: insertError } = await supabase.from("reviews").insert(row));
+    /** 저장된 리뷰 id (되돌리기용). 빠른 별점을 바꿨으면 그 기록 id */
+    let savedId: string | null = replaced && quickRecord ? quickRecord.id : null;
+    if (!insertError && !replaced) {
+      const { data, error } = await supabase.from("reviews").insert(row).select("id").single();
+      insertError = error;
+      savedId = (data?.id as string | undefined) ?? null;
+    }
     if (insertError) {
       console.error("[WriteForm] 리뷰 저장 실패", insertError);
       await removeUploads(); // 올린 사진 정리
@@ -727,6 +759,23 @@ export default function WriteForm() {
 
     // 2-1) 직접 입력한 추천 메뉴가 매장 메뉴에 없으면 메뉴로도 등록
     await registerMenus(menus);
+
+    // 2-2) 저장 직후 피드백 + [되돌리기] (지도로 넘어가도 하단 토스트로 이어서 보인다)
+    const quickBefore = replaced ? quickRecord : null;
+    showSaveFeedback({
+      title: quickBefore ? "빠른 별점을 정식 리뷰로 저장했어요" : "기록 저장됨",
+      detail: await saveFeedbackDetail(supabase, userId, place),
+      undo: savedId
+        ? undoSavedReview({
+            userId,
+            reviewId: savedId,
+            quickBefore,
+            savedColumns: Object.keys(row),
+            photoUrls: finalPhotoUrls,
+            swapReviewId: swapReviewId ?? null,
+          })
+        : undefined,
+    });
 
     // 3) 지도로 이동 → 그 매장 상세 시트가 열리고 기록 매장 핀으로 표시됨
     const placeId = place.id;
@@ -797,7 +846,7 @@ export default function WriteForm() {
   if (quickRate && userId) {
     return (
       <>
-        <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} />
+        <QuickRateOnboarding userId={userId} onExit={() => setQuickRate(false)} holdLocation={!guideChecked || guideOpen} />
         {guideOpen && <RatingGuideDialog onClose={closeGuide} />}
       </>
     );
@@ -968,6 +1017,15 @@ export default function WriteForm() {
         </div>
         <StarRatingInput value={rating} onChange={setRating} />
         <RatingGuideLine rating={rating} slotText={rating === 5 ? fiveStarSlotText(slots, place?.id ?? null, editing?.id) : null} />
+        {/* 5.0 을 고르면 5칸 슬롯을 펼친다 — 꽉 찼으면 여기서 바로 교체할 곳을 고른다 (저장 때 모달 없이) */}
+        {rating === 5 && slots && place && usesNewSlot(slots, place.id, editing?.id) && (
+          <FiveStarSlotPanel
+            slots={slots}
+            full={needsSwap(slots, place.id, editing?.id)}
+            picked={swapPick}
+            onPick={(id) => setSwapPick((v) => (v === id ? null : id))}
+          />
+        )}
       </div>
 
       {/* 3. 한 줄 평 */}
@@ -1288,5 +1346,174 @@ export default function WriteForm() {
         />
       )}
     </section>
+  );
+}
+
+/** "서울특별시 성북구 …" → { key: "서울|성북구", label: "성북구" } (도로명 · 지번 주소 어느 쪽이든 같은 키) */
+function districtOf(p: { road_address?: string | null; address?: string | null } | null) {
+  const [sido = "", sigungu = ""] = (p?.road_address || p?.address || "").trim().split(/\s+/);
+  if (!sido || !sigungu) return null;
+  return { key: `${sido.replace(/(특별자치시|특별자치도|특별시|광역시|도)$/, "")}|${sigungu}`, label: sigungu };
+}
+
+/**
+ * 저장 직후 피드백 한 줄: "N번째 기록 · OO구 +1 · 입맛 분석까지 N개".
+ *  - N번째 기록: 지금까지 남긴 내 기록 수 (빠른 별점 포함, 빠른 별점을 정식 리뷰로 바꾼 경우는 늘지 않음)
+ *  - OO구 +1: 이 시·군·구에 처음 남긴 기록이면 (미식 정복 지도에 새로 칠해짐)
+ *  - 입맛 분석까지 N개: 아직 잠겨 있을 때만
+ * 조회에 실패하면 null (토스트는 제목만)
+ */
+async function saveFeedbackDetail(supabase: SupabaseClient, userId: string, place: Place): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("reviews")
+    .select("place_id, place:places(address, road_address)")
+    .eq("user_id", userId)
+    .limit(5000)
+    .overrideTypes<{ place_id: string; place: { address: string | null; road_address: string | null } | null }[], { merge: false }>();
+  if (error || !data) {
+    if (error) console.error("[WriteForm] 저장 피드백 조회 실패", error);
+    return null;
+  }
+  const parts = [`${data.length.toLocaleString("ko-KR")}번째 기록`];
+  const here = districtOf(place);
+  if (here && !data.some((r) => r.place_id !== place.id && districtOf(r.place)?.key === here.key)) parts.push(`${here.label} +1`);
+  const left = TASTE_UNLOCK_COUNT - data.length;
+  if (left > 0) parts.push(`입맛 분석까지 ${left}개`);
+  return parts.join(" · ");
+}
+
+/**
+ * 방금 저장한 새 기록 되돌리기 (null = 성공, 문자열 = 실패 안내).
+ *  - 새로 만든 리뷰 → 삭제 (올린 사진 파일도 정리)
+ *  - 빠른 별점을 정식 리뷰로 바꾼 경우 → 원래 빠른 별점(별점 · 날짜 미지정 · 작성 시각)으로 복구 + 올린 사진 정리
+ *  - 5.0 교체로 4.5 가 된 기존 인생 맛집 → 5.0 으로 복구
+ * 직접 입력해 매장 메뉴로 등록된 추천 메뉴는 다른 사람도 쓰는 정보라 그대로 둔다.
+ */
+function undoSavedReview({
+  userId,
+  reviewId,
+  quickBefore,
+  savedColumns,
+  photoUrls,
+  swapReviewId,
+}: {
+  userId: string;
+  reviewId: string;
+  quickBefore: { id: string; rating: number; visited_at: string; created_at: string } | null;
+  /** 저장할 때 보낸 칸 — 복구할 때 같은 칸만 비운다 (새 SQL 실행 전 DB 에 없는 칸을 건드리지 않게) */
+  savedColumns: string[];
+  photoUrls: string[];
+  swapReviewId: string | null;
+}) {
+  return async (): Promise<string | null> => {
+    const supabase = createClient();
+    if (quickBefore) {
+      const restore: Record<string, unknown> = {
+        rating: quickBefore.rating,
+        comment: null,
+        photo_url: null,
+        visited_at: quickBefore.visited_at,
+        visited_precision: "none",
+        visit_count: 1,
+        is_quick: true,
+        created_at: quickBefore.created_at,
+      };
+      for (const col of ["photo_urls", "recommended_menu", "recommended_menu_2", "price_range"]) {
+        if (savedColumns.includes(col)) restore[col] = null;
+      }
+      const { data, error } = await supabase
+        .from("reviews")
+        .update(restore)
+        .eq("id", reviewId)
+        .eq("user_id", userId)
+        .select("id");
+      // 권한(RLS)에 막히면 에러 없이 0줄 → 실패로 본다
+      if (error || (data ?? []).length === 0) {
+        console.error("[WriteForm] 되돌리기(빠른 별점 복구) 실패", error ?? "0줄");
+        return "되돌리지 못했어요. 마이페이지 [나의 기록]에서 확인해 주세요.";
+      }
+      for (const url of photoUrls) await removeReviewPhotoIfUnused(supabase, userId, url, reviewId);
+    } else if (
+      await deleteMyReview(supabase, userId, { id: reviewId, photo_url: photoUrls[0] ?? null, photo_urls: photoUrls })
+    ) {
+      return "되돌리지 못했어요. 마이페이지 [나의 기록]에서 확인해 주세요.";
+    }
+    if (swapReviewId && (await setMyReviewRating(supabase, userId, swapReviewId, 5))) {
+      return "기록은 되돌렸지만 기존 인생 맛집 5.0을 복구하지 못했어요. 마이페이지에서 확인해 주세요.";
+    }
+    return null;
+  };
+}
+
+/**
+ * 5.0 을 골랐을 때 펼치는 인생 맛집 5칸.
+ * 자리가 남았으면 채워진 곳 + 이번 매장이 들어갈 빈 칸을 보여 주고,
+ * 5곳이 다 찼으면 채워진 칸을 눌러 교체할 곳(4.5점으로 내려감)을 미리 고른다.
+ */
+function FiveStarSlotPanel({
+  slots,
+  full,
+  picked,
+  onPick,
+}: {
+  slots: FiveStarSlots;
+  full: boolean;
+  picked: string | null;
+  onPick: (reviewId: string) => void;
+}) {
+  const cells = Array.from({ length: FIVE_STAR_LIMIT }, (_, i) => slots.places[i] ?? null);
+  const firstEmpty = cells.findIndex((c) => !c);
+  return (
+    <div className="mt-3 rounded-2xl bg-orange-50/70 p-3">
+      <p className="text-[12px] font-medium text-orange-900">
+        {full
+          ? picked
+            ? `${slots.places.find((p) => p.reviewId === picked)?.placeName ?? "고른 곳"}을(를) 4.5점으로 내리고 이곳을 올려요`
+            : "5곳이 모두 찼어요 · 자리를 내줄 곳을 하나 골라 주세요"
+          : `인생 맛집 ${FIVE_STAR_LIMIT}곳 중 ${slots.places.length + 1}번째 자리에 올라가요`}
+      </p>
+      <ol className="mt-2 grid grid-cols-5 gap-1.5">
+        {cells.map((c, i) => {
+          if (!c) {
+            return (
+              <li
+                key={`empty-${i}`}
+                className={`flex h-14 items-center justify-center rounded-xl border border-dashed text-[11px] ${
+                  i === firstEmpty ? "border-orange-400 bg-white font-semibold text-orange-600" : "border-orange-200 text-orange-300"
+                }`}
+              >
+                {i === firstEmpty ? "여기" : i + 1}
+              </li>
+            );
+          }
+          const selected = picked === c.reviewId;
+          const body = (
+            <>
+              <span className="text-[10px] tabular-nums text-orange-400">{String(i + 1).padStart(2, "0")}</span>
+              <span className="w-full truncate px-1 text-[11px] font-semibold text-gray-800">{c.placeName}</span>
+            </>
+          );
+          return (
+            <li key={c.reviewId}>
+              {full ? (
+                <button
+                  type="button"
+                  onClick={() => onPick(c.reviewId)}
+                  aria-pressed={selected}
+                  aria-label={`${c.placeName} 교체하기`}
+                  className={`flex h-14 w-full flex-col items-center justify-center rounded-xl bg-white transition-shadow active:scale-95 ${
+                    selected ? "ring-2 ring-brand" : "ring-1 ring-orange-100"
+                  }`}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div className="flex h-14 flex-col items-center justify-center rounded-xl bg-white ring-1 ring-orange-100">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

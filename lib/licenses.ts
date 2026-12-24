@@ -59,7 +59,7 @@ export const CREDITS: CreditGroup[] = [
       { name: "Tailwind CSS", by: "Tailwind Labs, Inc.", license: "MIT", url: "https://github.com/tailwindlabs/tailwindcss" },
       { name: "Lucide Icons (lucide-react)", by: "Lucide Contributors", license: "ISC", url: "https://github.com/lucide-icons/lucide" },
       { name: "Geist · Geist Mono 글꼴", by: "Vercel, Inc.", license: "SIL Open Font License 1.1", url: "https://github.com/vercel/geist-font" },
-      { name: "Pretendard 글꼴", by: "길형진", detail: "맛플리 화면 · 이미지", license: "SIL Open Font License 1.1", url: "https://github.com/orioncactus/pretendard" },
+      { name: "Pretendard 글꼴", by: "길형진", detail: "앱 전체 글꼴 · 맛플리 이미지", license: "SIL Open Font License 1.1", url: "https://github.com/orioncactus/pretendard" },
       { name: "TypeScript", by: "Microsoft Corp.", license: "Apache-2.0", url: "https://github.com/microsoft/TypeScript" },
       {
         name: "proj4js · csv-parse · iconv-lite · dotenv",

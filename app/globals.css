@@ -1,17 +1,187 @@
 @import "tailwindcss";
 
+/* 다크 모드 = <html class="dark"> (lib/theme.ts · components/ThemeScript.tsx). dark: 변형도 이 기준 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * 시맨틱 색 토큰 (라이트 · 다크). 새 화면은 이 토큰(bg-surface · bg-elevated · text-sub …)을 쓴다.
+ *  --bg-surface    화면 바탕 (430px 프레임 · 시트)
+ *  --bg-elevated   바탕 위에 한 단계 떠 있는 카드 · 선택된 칸
+ *  --text-primary  본문 · 제목
+ *  --text-secondary 보조 글자 (라이트 #5F6672 → 다크에서도 4.5:1 이상)
+ *  --border-subtle 얇은 구분선
+ *  --brand-accent  별 · 로고 · 맛플리 강조 (#FF6900, 두 테마 공통)
+ *  --btn-primary   주요 버튼 배경 (#CC4400 + 흰 글자, 두 테마 공통 — 흰 글자 대비 5:1 이상)
+ * lib/theme.ts 의 THEME_COLORS(상태바 색)는 --bg-surface 와 같은 값으로 맞춘다.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --text-primary: #171717;
+  --text-secondary: #5f6672;
+  --border-subtle: #ececee;
+  --brand-accent: #ff6900;
+  --btn-primary: #cc4400;
+  --background: var(--bg-surface);
+  --foreground: var(--text-primary);
   /* 화면 아래 떠 있는 알약 탭바가 차지하는 높이 (탭바 4rem + 아래 띄움 0.75rem + 여유 0.5rem + 홈 바) */
   --nav-space: calc(5.25rem + env(safe-area-inset-bottom));
+}
+
+.dark {
+  --bg-surface: #16181c;
+  --bg-elevated: #22262b;
+  --text-primary: #eceef1;
+  --text-secondary: #a3aab4;
+  --border-subtle: #2c3036;
+
+  /*
+   * 다크에서 기존 화면을 한 번에 맞추는 팔레트 보정 (클래스를 하나하나 바꾸지 않고).
+   * gray · neutral · stone 을 같은 축으로 뒤집는다: 50 = 바탕보다 한 단계 안쪽, 100~300 = 칸 · 선, 400 이상 = 글자.
+   * 400(보조 글자)도 바탕 대비 4.5:1 이상. stone 은 명예의 전당 갈라 무드를 위해 살짝 따뜻하게.
+   */
+  --color-gray-50: #0f1113;
+  --color-gray-100: #22262b;
+  --color-gray-200: #2c3036;
+  --color-gray-300: #3b4048;
+  --color-gray-400: #8a929c;
+  --color-gray-500: #a3aab4;
+  --color-gray-600: #b7bdc5;
+  --color-gray-700: #cbd0d6;
+  --color-gray-800: #dee1e5;
+  --color-gray-900: #eceef1;
+  --color-gray-950: #f6f7f8;
+  --color-neutral-50: #0f1113;
+  --color-neutral-100: #22262b;
+  --color-neutral-200: #2c3036;
+  --color-neutral-300: #3b4048;
+  --color-neutral-400: #8a929c;
+  --color-neutral-500: #a3aab4;
+  --color-neutral-600: #b7bdc5;
+  --color-neutral-700: #cbd0d6;
+  --color-neutral-800: #dee1e5;
+  --color-neutral-900: #eceef1;
+  --color-neutral-950: #f6f7f8;
+  --color-stone-50: #12100d;
+  --color-stone-100: #26221d;
+  --color-stone-200: #332e27;
+  --color-stone-300: #4a433a;
+  --color-stone-400: #958c80;
+  --color-stone-500: #aaa194;
+  --color-stone-600: #c0b7aa;
+  --color-stone-700: #d4ccc0;
+  --color-stone-800: #e6dfd5;
+  --color-stone-900: #f3eee7;
+  --color-stone-950: #f9f6f1;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--border-subtle);
+  --color-accent: var(--brand-accent);
+  /* 글꼴은 Pretendard 하나 (app/layout.tsx 의 localFont). 받기 전에는 기기 기본 한글 글꼴로 */
+  --font-sans: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* 컬러 A안(신뢰 오렌지): 주요 버튼 = bg-brand + 흰 글자, 누름 = active:bg-brand-strong, 보조 글자 = text-sub.
+     별 · 로고 · 맛플리 강조색(#FF6900 계열)은 그대로 둔다 */
+  --color-brand: var(--btn-primary);
+  --color-brand-strong: #a33600;
+  --color-sub: var(--text-secondary);
+}
+
+/*
+ * 다크 모드에서 '흰 바탕 · 진한 칩'을 바꾸는 규칙. :where(.dark) 로 특이도를 클래스 1개와 같게 두고 utilities 층 맨 뒤에 둬서
+ * 원래 클래스는 이기고, active: · hover: 같은 상태 변형은 그대로 이기게 한다 (누름 효과 유지).
+ * 흰 글자(text-white)는 건드리지 않으므로 오렌지 버튼 · 사진 위 글자는 그대로 흰색.
+ */
+@layer utilities {
+  /* 흰 바탕 → 화면 바탕 */
+  :where(.dark) .bg-white {
+    background-color: var(--bg-surface);
+  }
+  :where(.dark) .bg-white\/95 {
+    background-color: color-mix(in srgb, var(--bg-surface) 95%, transparent);
+  }
+  :where(.dark) .bg-white\/90 {
+    background-color: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  }
+  :where(.dark) .bg-white\/80,
+  :where(.dark) .bg-white\/70 {
+    background-color: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
+  }
+  :where(.dark) .bg-white\/60 {
+    background-color: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+  }
+  :where(.dark) .border-white {
+    border-color: var(--bg-surface);
+  }
+  :where(.dark) .ring-white {
+    --tw-ring-color: var(--bg-surface);
+  }
+
+  /*
+   * 라이트에서 '진한 칩 + 흰 글자'(토스트 · 협찬 배지 · 안내 카드)는 다크에서도 바탕보다 밝은 진회색 칩으로.
+   * (gray-900 은 위에서 밝은 글자색으로 뒤집혔으므로 바탕으로 쓸 때만 따로 잡는다)
+   * 그 안의 연한 보조 글자(gray-200~400)도 칩 위에서 읽히게 다시 밝게.
+   */
+  :where(.dark) :is(.bg-gray-900, .bg-gray-800, .bg-neutral-900, .bg-stone-900, .bg-gray-950) {
+    background-color: #2f343b;
+  }
+  :where(.dark) :is(.bg-gray-900\/90, .bg-gray-900\/80) {
+    background-color: color-mix(in srgb, #2f343b 92%, transparent);
+  }
+  :where(.dark) :is(.bg-gray-900, .bg-gray-800, .bg-neutral-900, .bg-stone-900, .bg-gray-950, .bg-gray-900\/90, .bg-gray-900\/80) {
+    --color-gray-200: #dfe2e6;
+    --color-gray-300: #c6cbd1;
+    --color-gray-400: #a9b0b9;
+  }
+
+  /* 오렌지 · 앰버 · 빨강 옅은 안내 칸 → 어두운 웜톤 칸, 그 위의 진한 글자 → 밝게 (브랜드 400~600 은 그대로) */
+  :where(.dark) .bg-orange-50 {
+    background-color: #2a1b10;
+  }
+  :where(.dark) .bg-orange-50\/40 {
+    background-color: color-mix(in srgb, #2a1b10 50%, transparent);
+  }
+  :where(.dark) .bg-orange-50\/70 {
+    background-color: color-mix(in srgb, #2a1b10 80%, transparent);
+  }
+  :where(.dark) .bg-orange-100 {
+    background-color: #3a2414;
+  }
+  :where(.dark) :is(.border-orange-100, .border-orange-200) {
+    border-color: #4a2e18;
+  }
+  :where(.dark) :is(.ring-orange-100, .ring-orange-200) {
+    --tw-ring-color: #4a2e18;
+  }
+  :where(.dark) .border-orange-300 {
+    border-color: #8a4b1c;
+  }
+  :where(.dark) .text-orange-700 {
+    color: #fb9a52;
+  }
+  :where(.dark) .text-orange-800 {
+    color: #fdb47c;
+  }
+  :where(.dark) .text-orange-900 {
+    color: #fed2ad;
+  }
+  :where(.dark) .bg-amber-50 {
+    background-color: #2a2210;
+  }
+  :where(.dark) .ring-amber-200 {
+    --tw-ring-color: #5a4616;
+  }
+  :where(.dark) :is(.text-amber-900, .text-amber-800) {
+    color: #fde3a1;
+  }
+  :where(.dark) .bg-red-50 {
+    background-color: #2c1414;
+  }
 }
 
 /*
@@ -20,14 +190,19 @@
  * 아래로 당겼을 때(오버스크롤) 드러나는 영역을 브라우저 기본값/예전 테마 색으로 칠할 수 있다.
  */
 html {
-  background-color: #ffffff;
+  background-color: var(--bg-surface);
   color-scheme: light;
+}
+/* 다크: 기본 입력칸 · 스크롤바 · 날짜 선택기도 어둡게 (ThemeScript 가 style 로도 넣지만 CSS 로도 고정) */
+html.dark {
+  color-scheme: dark;
 }
 
 /* 배경색은 layout.tsx의 Tailwind 클래스로 지정 (좌우 회색 여백 + 흰색 모바일 프레임) */
+/* 예전 Arial 고정을 없애고 테마 글꼴(--font-sans = Pretendard)을 그대로 쓴다 */
 body {
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* 바텀시트가 아래에서 올라오는 애니메이션 (animate-[sheet-up_0.22s_ease-out]) */
@@ -64,4 +239,19 @@ body {
     radial-gradient(ellipse 80% 28% at 96% 76%, rgba(236, 204, 140, 0.28), transparent 72%),
     radial-gradient(ellipse 70% 22% at 20% 100%, rgba(244, 222, 175, 0.22), transparent 70%),
     linear-gradient(172deg, #fffefb 0%, #fdf9f0 45%, #faf3e4 100%);
+}
+
+/*
+ * 다크 대리석: 흑단(웜 블랙) 바탕 + 같은 자리의 샴페인 골드 빛을 더 옅게 — 시상식 갈라(HallOfFameGala)와 같은 계열.
+ * 글자는 위의 다크 stone 팔레트(밝은 아이보리 쪽)가 맡는다.
+ */
+.dark .bg-marble {
+  background-color: #14120f;
+  background-image:
+    radial-gradient(ellipse 95% 28% at 0% 0%, rgba(255, 244, 222, 0.05), transparent 70%),
+    radial-gradient(ellipse 75% 26% at 100% 18%, rgba(223, 197, 142, 0.13), transparent 70%),
+    radial-gradient(ellipse 85% 26% at 6% 50%, rgba(255, 244, 222, 0.04), transparent 70%),
+    radial-gradient(ellipse 80% 28% at 96% 76%, rgba(214, 180, 118, 0.11), transparent 72%),
+    radial-gradient(ellipse 70% 22% at 20% 100%, rgba(223, 197, 142, 0.08), transparent 70%),
+    linear-gradient(172deg, #191612 0%, #14120f 45%, #100e0b 100%);
 }

@@ -13,6 +13,16 @@ export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** 카카오톡 안의 브라우저(인앱)로 열었는지 — 구글은 인앱 브라우저 로그인을 막는다 (disallowed_useragent) */
+  const [inKakao, setInKakao] = useState(false);
+
+  // 기기 정보는 브라우저에서만 읽는다 (서버 HTML 과 어긋나지 않게)
+  useEffect(() => setInKakao(/KAKAOTALK/i.test(navigator.userAgent)), []);
+
+  /** 카카오톡 인앱 → 기기 기본 브라우저로 지금 주소 열기 (카카오톡 공식 스킴) */
+  function openExternal() {
+    window.location.href = `kakaotalk://web/openExternal?url=${encodeURIComponent(window.location.href)}`;
+  }
 
   useEffect(() => {
     // 이미 로그인했다면 보던 화면(없으면 홈)으로, 콜백에서 실패해 돌아왔다면 안내 문구 표시
@@ -81,6 +91,22 @@ export default function LoginPage() {
         </h1>
         <p className="mt-3 text-sm text-gray-500">별점 인플레이션 없는 진짜 맛집 지도</p>
       </div>
+
+      {inKakao && (
+        <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3" role="note">
+          <p className="text-[13px] font-semibold text-amber-900">카카오톡 안에서 열려 있어요</p>
+          <p className="mt-1 text-[12.5px] leading-relaxed text-amber-900/80">
+            카카오 로그인은 여기서 바로 할 수 있지만, Google 로그인과 홈 화면 추가는 외부 브라우저에서만 돼요.
+          </p>
+          <button
+            type="button"
+            onClick={openExternal}
+            className="mt-2.5 h-10 w-full rounded-xl bg-white text-[13px] font-semibold text-amber-900 ring-1 ring-amber-200 active:bg-amber-100"
+          >
+            외부 브라우저로 열기
+          </button>
+        </div>
+      )}
 
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">{error}</p>}
 

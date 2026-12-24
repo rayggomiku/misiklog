@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Scale, Share, Trophy, X } from "lucide-react";
-import { FIVE_STAR_LIMIT } from "@/lib/ratingGuide";
+import { FIVE_STAR_LIMIT, RATING_ANCHORS } from "@/lib/ratingGuide";
 
 /** 첫 방문 웰컴 팝업을 이미 봤는지 (닫기 · 다시 보지 않기 · 시작하기 모두 저장) */
 export const WELCOME_SEEN_KEY = "spoonmark_welcome_seen";
@@ -99,7 +99,7 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
           type="button"
           onClick={close}
           aria-label="닫기"
-          className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full text-gray-400 active:bg-gray-100"
+          className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full text-sub active:bg-gray-100"
         >
           <X size={20} />
         </button>
@@ -169,7 +169,7 @@ export default function WelcomeModal({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={() => (last ? close() : setIndex(index + 1))}
-            className="h-12 flex-1 rounded-xl bg-orange-500 text-[15px] font-semibold text-white active:bg-orange-600"
+            className="h-12 flex-1 rounded-xl bg-brand text-[15px] font-semibold text-white active:bg-brand-strong"
           >
             {last ? "시작하기" : "다음"}
           </button>
@@ -192,9 +192,10 @@ function SlideText({ step, title, children }: { step: string; title: string; chi
 /** 1장: 별점 기준 — 3.0 · 3.5 · 4.0 이 무슨 뜻인지 */
 function RatingSlide() {
   const levels = [
-    { score: "3.0", label: "충분히 맛있는 집 (기준점)", tone: "bg-orange-50 text-orange-500", h: "h-12" },
-    { score: "3.5", label: "추천 맛집", tone: "bg-orange-100 text-orange-600", h: "h-16" },
-    { score: "4.0", label: "일부러 찾아갈 엄청난 맛집", tone: "bg-orange-500 text-white shadow-sm", h: "h-20" },
+    // 문구는 lib/ratingGuide.ts 의 RATING_ANCHORS 한 벌을 그대로 쓴다
+    { ...RATING_ANCHORS.base, label: `${RATING_ANCHORS.base.label} (기준점)`, tone: "bg-orange-50 text-orange-500", h: "h-12" },
+    { ...RATING_ANCHORS.good, tone: "bg-orange-100 text-orange-600", h: "h-16" },
+    { ...RATING_ANCHORS.great, tone: "bg-orange-500 text-white shadow-sm", h: "h-20" },
   ];
   return (
     <div>
