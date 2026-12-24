@@ -34,19 +34,19 @@ async function removePersonalPhotos(userId: string) {
   }
 }
 
-/** 실패 응답 — 화면에 보여 줄 안내(error) + 원인 코드(reason) · 상세(detail)는 로그와 응답에 함께 */
+/** 실패 응답 — 화면에 보여 줄 안내(error) + 원인 코드(reason) · 상세(detail)는 서버 로그에만 (응답에는 개발 환경에서만 — 키 이름·DB 오류가 밖으로 나가지 않게) */
 function fail(status: number, reason: string, error: string, detail?: string) {
   console.error(`[withdraw] 실패 (${reason})`, detail ?? "");
-  return NextResponse.json({ error, reason, detail }, { status });
+  return NextResponse.json({ error, reason, ...(process.env.NODE_ENV !== "production" ? { detail } : {}) }, { status });
 }
 
-/** DB 에러 메시지로 짐작한 원인 안내 */
+/** DB 에러 메시지로 짐작한 원인 안내 ("database error deleting user" 는 supabase/withdraw_report_fix.sql 미실행일 때가 많다) */
 function explainDeleteError(message: string) {
   if (/database error deleting user/i.test(message)) {
-    return "계정과 연결된 데이터를 지우는 중 DB 규칙에 막혔어요. 운영자에게 문의해 주세요. (supabase/withdraw_report_fix.sql 실행 필요)";
+    return "계정과 연결된 데이터를 지우는 중 DB 규칙에 막혔어요. 설정의 문의하기로 알려 주세요.";
   }
   if (/invalid api key|jwt|unauthorized|not allowed|forbidden/i.test(message)) {
-    return "서버의 관리자 키(SUPABASE_SECRET_KEY)가 올바르지 않아요. 운영자에게 문의해 주세요.";
+    return "서버 설정 문제로 탈퇴할 수 없어요. 설정의 문의하기로 알려 주세요.";
   }
   return "탈퇴 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.";
 }
@@ -64,13 +64,13 @@ export async function POST() {
 
   // ① 관리자 키: 없으면 계정 삭제가 불가능하므로 먼저 확인
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    return fail(500, "missing_url", "서버 설정 오류로 탈퇴할 수 없어요. 운영자에게 문의해 주세요.", "NEXT_PUBLIC_SUPABASE_URL 없음");
+    return fail(500, "missing_url", "서버 설정 오류로 탈퇴할 수 없어요. 설정의 문의하기로 알려 주세요.", "NEXT_PUBLIC_SUPABASE_URL 없음");
   }
   if (!process.env.SUPABASE_SECRET_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
     return fail(
       500,
       "missing_secret_key",
-      "서버 설정 오류로 탈퇴할 수 없어요. 운영자에게 문의해 주세요.",
+      "서버 설정 오류로 탈퇴할 수 없어요. 설정의 문의하기로 알려 주세요.",
       "서버 환경변수 SUPABASE_SECRET_KEY(또는 SUPABASE_SERVICE_ROLE_KEY)가 없어요 — .env.local / 배포 환경변수에 등록 후 서버 재시작",
     );
   }

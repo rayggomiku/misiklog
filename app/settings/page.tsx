@@ -3,17 +3,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Database, FileText, Flag, Info, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, ChevronRight, Database, FileText, Flag, Info, KeyRound, Loader2, LogIn, LogOut, MessageCircle, Send, ShieldCheck, Siren, UserPen } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { loginHref } from "@/lib/loginNext";
 import { fetchMyAccount } from "@/lib/myAccount";
+import { SUPPORT, supportHref } from "@/lib/support";
 import WelcomeModal from "@/components/WelcomeModal";
 import { prefersMonthVisit, setPrefersMonthVisit } from "@/lib/preferences";
 
 const APP_VERSION = "v0.1 Beta";
-/** 피드백·문의 이메일 */
-const FEEDBACK_EMAIL = "rayggomiku@gmail.com";
-const FEEDBACK_URL: string | null = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent("[스푼마크] 피드백·문의")}`;
+const FEEDBACK_URL = supportHref(SUPPORT);
 
 /** 마이페이지 ⚙️ → 설정: 계정 · 개인 설정 · 안내 · 서비스 정보 · (하단) 회원 탈퇴 */
 export default function SettingsPage() {
@@ -42,7 +41,7 @@ export default function SettingsPage() {
     setPrefersMonthVisit(next);
   }
 
-  /** 운영자(users.role = 'supervisor')면 [운영 > 신고 관리 · 알림 발송] 을 보여준다 */
+  /** 운영자(users.role = 'supervisor')면 [운영 > 신고 관리 · 알림 발송 · 운영자 보안] 을 보여준다 */
   const [isSupervisor, setIsSupervisor] = useState(false);
 
   useEffect(() => {
@@ -184,6 +183,7 @@ export default function SettingsPage() {
         <Group title="운영">
           <Row icon={<Flag size={19} />} label="신고 관리" href="/admin/reports" />
           <Row icon={<Send size={19} />} label="알림 발송" href="/admin/notifications" />
+          <Row icon={<KeyRound size={19} />} label="운영자 보안 (2단계 인증)" href="/admin/security" />
         </Group>
       )}
 
@@ -205,9 +205,16 @@ export default function SettingsPage() {
         )}
       </Group>
       <p className="mx-5 mt-2 text-xs leading-relaxed text-gray-400">
-        스푼마크는 베타 서비스예요. 불편한 점이나 바라는 기능이 있다면 언제든 알려 주세요.
-        <br />
-        문의: <span className="select-all text-gray-500">{FEEDBACK_EMAIL}</span>
+        스푼마크는 베타 서비스예요.{" "}
+        {FEEDBACK_URL
+          ? "불편한 점이나 바라는 기능이 있다면 언제든 알려 주세요."
+          : "문의 창구를 준비하고 있어요. 열리는 대로 여기에서 안내해 드려요."}
+        {SUPPORT.email && (
+          <>
+            <br />
+            문의: <span className="select-all text-gray-500">{SUPPORT.email}</span>
+          </>
+        )}
       </p>
 
       {/* 하단: 회원 탈퇴 (작게) */}

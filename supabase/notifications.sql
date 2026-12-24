@@ -58,7 +58,7 @@ grant select on public.notifications to authenticated;
 grant update (is_read, read_at) on public.notifications to authenticated;
 
 -- ─────────────────────────────────────────────
--- 3. 운영자 알림 발송 RPC
+-- 3. 운영자 알림 발송 RPC — ⚠️ 최신 정의는 account_separation.sql (빈 배열이면 거부). 이 파일을 다시 실행했다면 그것도 다시
 --    p_user_ids 가 null 이거나 비어 있으면 전체 사용자에게. 보낸 알림 수를 돌려준다
 --    에러: 비로그인·운영자 아님 42501 / 값 검사 실패 22023
 -- ─────────────────────────────────────────────

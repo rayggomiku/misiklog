@@ -1,3 +1,5 @@
+import { SUPPORT, supportText } from "@/lib/support";
+
 /**
  * 이용약관 · 개인정보처리방침 전문 (/terms · /privacy, 온보딩 [전문 보기]).
  * 내용은 실제 DB(SCHEMA.md) · 로그인 · 위치 처리 · 탈퇴 흐름(app/api/auth/withdraw)과 일치해야 한다 — 기능이 바뀌면 함께 고칠 것.
@@ -14,8 +16,8 @@ export type PolicyDoc = {
   sections: { heading: string; body: string }[];
 };
 
-/** 문의 · 개인정보 보호 문의 창구 */
-export const CONTACT_EMAIL = "rayggomiku@gmail.com";
+/** 문의 · 개인정보 보호 문의 창구 (환경변수 — lib/support.ts) */
+const CONTACT = supportText(SUPPORT);
 
 export const TERMS_OF_SERVICE: PolicyDoc = {
   title: "이용약관",
@@ -65,7 +67,7 @@ export const TERMS_OF_SERVICE: PolicyDoc = {
     },
     {
       heading: "제11조 (문의와 준거법)",
-      body: `서비스 이용 문의: ${CONTACT_EMAIL}\n이 약관은 대한민국 법률을 따르며, 분쟁이 생기면 민사소송법에 따른 관할 법원에서 해결합니다.`,
+      body: `서비스 이용 문의: ${CONTACT}\n이 약관은 대한민국 법률을 따르며, 분쟁이 생기면 민사소송법에 따른 관할 법원에서 해결합니다.`,
     },
   ],
 };
@@ -114,7 +116,7 @@ export const PRIVACY_POLICY: PolicyDoc = {
     },
     {
       heading: "10. 개인정보 보호책임자와 문의",
-      body: `· 개인정보 보호책임자: 스푼마크 운영자\n· 문의: ${CONTACT_EMAIL}\n개인정보 침해에 대한 신고 · 상담은 개인정보침해신고센터(privacy.kisa.or.kr, 국번 없이 118), 개인정보분쟁조정위원회(kopico.go.kr, 1833-6972)에도 할 수 있습니다.`,
+      body: `· 개인정보 보호책임자: 스푼마크 운영자\n· 문의: ${CONTACT}\n개인정보 침해에 대한 신고 · 상담은 개인정보침해신고센터(privacy.kisa.or.kr, 국번 없이 118), 개인정보분쟁조정위원회(kopico.go.kr, 1833-6972)에도 할 수 있습니다.`,
     },
     {
       heading: "11. 방침의 변경",

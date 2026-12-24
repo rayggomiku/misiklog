@@ -42,6 +42,7 @@ create trigger users_guard_role
   for each row execute function public.guard_user_role();
 
 -- 지금 로그인한 유저가 슈퍼바이저인가 (RLS 정책에서 사용)
+-- ⚠️ 최신 정의는 supervisor_mfa.sql (2단계 인증 필수). 이 파일을 다시 실행했다면 supervisor_mfa.sql 도 다시 실행할 것
 create or replace function public.is_supervisor()
 returns boolean
 language sql

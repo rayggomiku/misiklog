@@ -1,7 +1,7 @@
 # Spoonmark DB 스키마 (Supabase)
 
 > DB 쿼리를 작성할 때는 반드시 이 문서의 테이블·컬럼명을 그대로 사용한다.
-> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`, 맛플리 `supabase/matply.sql` — **`notify_report_result` · reports 신고 추가 정책 최신 정의**, 위 파일들 다음에 실행, 외부 지도 연결 캐시·유저 확인 `supabase/external_links.sql` (`supervisor_reports.sql` 이후))
+> 원본 SQL: `supabase/schema.sql`, `supabase/storage.sql` (추가분만 따로: 메뉴·가격 `supabase/menus.sql`, 명예의 전당 `supabase/hall_of_fame.sql`, 칭호·뱃지 `supabase/badges.sql`, 스푼 등급·가중치 별점 `supabase/spoon_grade.sql` (9단계 개편 `supabase/spoon_grade_9.sql`), 검색 인덱스 `supabase/search_perf.sql`, 상호명 검색용 정규화 칸 `supabase/search_normalized.sql` (4단계로 나눠 실행), 메뉴판 사진·AI 추출 기록 `supabase/menu_photos.sql`, 리뷰·가게 신고 `supabase/reports.sql`, 참고 별점 공개 `supabase/reference_rating.sql`, 메뉴 누구나 수정 `supabase/menus_open_edit.sql`, 탈퇴 점검 `supabase/withdraw_fix.sql`, 술집 분류 `supabase/bar_category.sql`, 가게 정보 수정 `supabase/place_edits.sql`, 고깃집·해산물·회 분류 `supabase/meat_seafood_categories.sql`, 베타 별점(베이지안 보정·평점 가중치 분리) `supabase/beta_rating.sql` — place_stats · recalc_reviewer_grade 최신 정의, 리뷰 사진 여러 장·추천 메뉴 2개 `supabase/review_multi.sql`, 기타→술집 보강 분류 `supabase/bar_from_other.sql`, 빠른 별점 날짜 미지정·가중치 하향 `supabase/quick_rating.sql` — **place_stats 최신 정의**, 내 기록 수 상위 % `supabase/record_percentile.sql`, 치킨·햄버거·피자 분류 `supabase/menu_categories_chicken_burger_pizza.sql` — **update_place_info 최신 정의**, 영업시간 `supabase/business_hours.sql`, 운영자 권한·신고 처리 `supabase/supervisor_reports.sql`, 운영자 닉네임 초기화 `supabase/supervisor_nickname_reset.sql`, 초기화 이력·재사용 금지·되돌리기 `supabase/nickname_reset_logs.sql` — **reset_user_nickname 최신 정의**, 알림함·운영자 알림 발송·신고 처리 결과 알림 `supabase/notifications.sql`, 이용 제한(리뷰 작성·닉네임 변경) `supabase/user_sanctions.sql`, 이용 제한 알림 `supabase/sanction_notifications.sql`, 탈퇴 속도용 작성자 칸 인덱스 `supabase/withdraw_perf.sql`, 회원 비공개 칸 보호·신고 접수 칸 제한 `supabase/users_privacy.sql` (schema.sql 을 다시 실행했다면 이것도 다시), 메뉴 변경 기록·닉네임/사진 주소/가게 값 DB 검사·AI 횟수 선차감 `supabase/input_guards.sql` (**맨 마지막에 실행**), 신고 처리한 운영자 탈퇴 실패 수정(`stamp_report_review` 최신 정의) `supabase/withdraw_report_fix.sql`, 약관·개인정보처리방침 동의 버전·시각 `supabase/terms_consent.sql`, 우리 동네 설정 `supabase/my_town.sql`, 내 주변 반경 매장 거리순 RPC `nearby_places(p_lat, p_lng, p_radius_km)` → places 기본 칸 + `distance_m` (누구나 실행, 앱은 `.lte('distance_m')·.order('distance_m')·.range()` 로 100곳씩) `supabase/nearby_places.sql`, '요즘 핫' 매장별 최근 북마크 수 RPC `recent_bookmark_counts(p_since timestamptz)` → `place_id, bookmark_count` (security definer — bookmarks 는 본인만 조회 가능해서 개수만 돌려줌, 최대 90일, anon·authenticated 실행) + 매장별 전체 찜 수 RPC `place_bookmark_counts(p_place_ids uuid[])` → `place_id, bookmark_count` (한 번에 최대 1000곳, '찜 많은 순' 정렬 · "찜 N" — /hot · /explore · /search, `lib/placeRankings.ts` `fetchBookmarkCounts`) `supabase/hot_bookmarks.sql`, 맛플리 `supabase/matply.sql` — **`notify_report_result` · reports 신고 추가 정책 최신 정의**, 위 파일들 다음에 실행, 외부 지도 연결 캐시·유저 확인 `supabase/external_links.sql` (`supervisor_reports.sql` 이후), 테스트 계정 표시·감사 로그 `supabase/account_separation.sql` — **`send_notification` · users 조회 정책 최신 정의**, 운영자 2단계 인증 강제 `supabase/supervisor_mfa.sql` — **`is_supervisor` 최신 정의** (운영자가 인증 앱을 등록한 뒤 맨 마지막에. `supervisor_reports.sql` 을 다시 실행했다면 이것도 다시))
 
 > **외래키 인덱스 규칙**: users 를 참조하는 칸을 새로 만들면 그 칸 인덱스도 함께 만든다 (탈퇴 시 cascade·set null 이 테이블 전체를 훑지 않도록). 작성자·처리자처럼 null 이 많은 칸은 `where … is not null` 부분 인덱스. 점검 쿼리는 `withdraw_perf.sql` 맨 아래.
 
@@ -23,7 +23,8 @@
 | equipped_badge | text | 이름 옆 대표 항목 1개. 히든 뱃지 `'badge:<id>'` / 활동 칭호 `'title:<id>'` / 미장착 null. 형식 check: `badge:` 또는 `title:` + 영문 소문자·숫자·밑줄 1~40자. id 목록은 `lib/badges.ts`, `lib/activityTitles.ts` |
 | reviewer_level | integer | not null, 기본 1, 1~9. 스푼 등급 — 활동 전반 점수(리뷰 활동 + 메뉴 등록 + 메뉴판 사진 제보) 기준 (1 새싹 · 2 오렌지 · 3 실버 · 4 골드 · 5 플래티넘 · 6 에메랄드 · 7 다이아 · 8 블랙 · 9 마스터 — 신뢰도 0·30·100·250·500·800·1800·3500·6000점부터, 기본 가중치 0.60·0.80·1.00·1.20·1.40·1.55·1.70·1.85·2.00, `spoon_grade_9.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
 | trust_weight | numeric(3,2) | not null, 기본 0.60, 0.30~2.00. 공식 별점 가중치. **리뷰 활동 점수만**(방문 식당 수·사진·30자 이상 리뷰·받은 좋아요, 복붙 제외)으로 스푼 단계표를 적용한 기본 가중치 − 복붙(20자 이상 3회+)·편향(리뷰 5개+ 표준편차 0.2 미만) 패널티 각 0.30. 메뉴 등록·메뉴판 사진은 반영 안 함 (`beta_rating.sql`). **앱에서 수정 불가** — DB가 자동 계산 |
-| role | text | not null, 기본 `'user'`. `'user'` / `'supervisor'`(운영자) (`supervisor_reports.sql`). **앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_role`)가 원래 값으로 되돌림. 지정·해제는 SQL Editor 에서 `update public.users set role = 'supervisor' where id = '…'` |
+| role | text | not null, 기본 `'user'`. `'user'` / `'supervisor'`(운영자) (`supervisor_reports.sql`). **앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_role`)가 원래 값으로 되돌림. 지정·해제는 SQL Editor 에서 `update public.users set role = 'supervisor' where id = '…'` (서버 키 service_role 로도 불가 — 42501, `account_separation.sql`) |
+| is_test_account | boolean | not null, 기본 false. 테스트 계정 표시 (`account_separation.sql`). **비공개 칸, SQL Editor 에서만 변경**. true 면 운영자가 될 수 없고(check `users_test_account_not_supervisor`) 프로필이 본인·운영자에게만 보인다. 남긴 별점은 place_stats 에 그대로 포함 |
 | review_suspended_until | timestamptz | 리뷰 작성 제한 만료 시각 (`user_sanctions.sql`). 이 시각이 지나면 자동으로 풀림 (now() 와 비교) |
 | review_suspended_permanently | boolean | not null, 기본 false. true 면 영구 리뷰 작성 제한 |
 | nickname_lock_until | timestamptz | 닉네임 변경 제한 만료 시각. 지나면 자동으로 풀림 |
@@ -36,7 +37,7 @@
 | town_step | smallint | 범위 단계 1~4: 1 내 동네만(1km) · 2 가까운 동네(2.5km, 기본) · 3 주변 동네까지(5km) · 4 넓은 동네(9km) (`lib/myTown.ts` `TOWN_STEPS`) |
 | created_at | timestamptz | 기본 now() |
 
-> **공개 칸 / 비공개 칸** (`users_privacy.sql`): users 에서 직접 select 할 수 있는 칸은 `id, nickname, avatar_url, agreed_terms, equipped_badge, reviewer_level, trust_weight, created_at` 뿐이다. 나머지(role · town_* · 이용 제한 4칸 · 약관 동의 버전·시각)를 select·필터에 쓰거나 `select('*')` 하면 **42501** 로 실패한다. 새 칸은 기본이 비공개 — 공개하려면 그 파일의 GRANT 에 추가.
+> **공개 칸 / 비공개 칸** (`users_privacy.sql`): users 에서 직접 select 할 수 있는 칸은 `id, nickname, avatar_url, agreed_terms, equipped_badge, reviewer_level, trust_weight, created_at` 뿐이다. 나머지(role · is_test_account · town_* · 이용 제한 4칸 · 약관 동의 버전·시각)를 select·필터에 쓰거나 `select('*')` 하면 **42501** 로 실패한다. 새 칸은 기본이 비공개 — 공개하려면 그 파일의 GRANT 에 추가.
 > - **RPC `get_my_account()`** (security definer, `authenticated` 만): 본인의 role · town_* 6칸 · 이용 제한 4칸 한 줄. 앱은 `lib/myAccount.ts` `fetchMyAccount` 로만 부른다.
 > - **RPC `get_user_sanctions(p_user_ids uuid[])`** → `id` + 이용 제한 4칸 (security definer, **운영자만** — 아니면 42501). 신고 관리 화면용.
 
@@ -46,7 +47,7 @@
 > **이용 제한 칸 4개는 앱에서 수정 불가** — 로그인 유저 요청으로 바꾸면 트리거(`users_guard_sanctions`)가 원래 값으로 되돌림. 운영자는 `apply_user_sanction` / `lift_user_sanction` RPC 로만 바꾼다. 사유는 users 가 아니라 `user_sanction_logs` 에.
 > 판정 함수 `sanction_active(permanent, until)` = 영구이거나 until > now(). 화면 판정·안내는 `lib/sanctions.ts` (`fetchUserSanctions`, `activeSanctions`), 안내 박스 `components/SanctionNotice.tsx`.
 
-> **운영자 확인**: DB 함수 `is_supervisor()` (security definer, 지금 로그인한 유저가 supervisor 인지) — RLS 정책에서 사용. 화면에서는 `fetchMyAccount` 로 본인 role 을 읽어 설정 > 운영 > [신고 관리](`/admin/reports`) 노출.
+> **운영자 확인**: DB 함수 `is_supervisor()` (security definer, 지금 로그인한 유저가 supervisor 인지) — RLS 정책·운영자 RPC 의 단일 기준. `supervisor_mfa.sql` 실행 후에는 **2단계 인증을 마친 로그인(토큰 `aal` = `aal2`)일 때만 true**. `anon` 은 실행 권한이 없으므로 정책에 쓸 땐 `to authenticated` 로 나눈다. 화면에서는 `fetchMyAccount` 로 본인 role 을 읽어 설정 > 운영 메뉴 노출, `/admin/*` 는 서버에서 role + aal 확인 (`lib/adminGuard.ts`, `components/admin/AdminPage.tsx`). 이메일로 판정하지 않는다. 계정 분리 기준은 `docs/account-separation.md`.
 
 **RPC `reset_user_nickname(p_user_id uuid, p_report_id uuid default null, p_note text default null)` → text** (`supervisor_nickname_reset.sql`, security definer, `authenticated` 만 실행 · anon 불가)
 - **운영자만** (아니면 42501) 다른 유저의 nickname 을 `미식가_xxxx`(앱 `generateRandomNickname` 과 같은 글자 규칙, 다른 유저와 겹치면 재생성)로 바꾸고 새 닉네임을 돌려준다. 회원 없음 P0002 / 메모 500자 초과 22023.
@@ -215,10 +216,25 @@ unique `(reporter_id, target_type, target_id)` — 같은 대상을 두 번 신�
 | created_at | timestamptz | not null, 기본 now() |
 
 - **본인 알림만 조회**, 앱에서 바꿀 수 있는 칸은 `is_read`·`read_at` 뿐(본인 것만). **insert·delete 정책 없음** — 일반 유저는 알림을 만들 수 없다.
-- **RPC `send_notification(p_title text, p_body text, p_link text default null, p_user_ids uuid[] default null)` → int** (security definer, `authenticated` 만 · anon 불가): **운영자만** (아니면 42501). `p_user_ids` 가 null·빈 배열이면 전체 사용자, 아니면 그 유저들에게. 보낸 알림 수 반환. 값 검사 실패 22023.
+- **RPC `send_notification(p_title text, p_body text, p_link text default null, p_user_ids uuid[] default null)` → int** (security definer, `authenticated` 만 · anon 불가): **운영자만** (아니면 42501). `p_user_ids` 가 null 이면 전체 사용자, 목록이면 그 유저들에게, **빈 배열이면 거부**(22023). 보낸 알림 수 반환. 값 검사 실패 22023.
 - **신고 처리 결과 자동 알림**: reports.status 가 `resolved`/`dismissed` 로 바뀌면 트리거(`reports_notify_result`)가 신고자에게 `report_result` 알림(이동 경로 `/settings/reports`)을 만든다 (`reset_user_nickname` 으로 처리된 신고 포함).
 - **이용 제한 알림** (`sanction_notifications.sql`): `user_sanction_logs` 에 기록이 생기면 트리거(`user_sanction_logs_notify`)가 대상 유저에게 `sanction` 알림을 만든다. 적용 = 제한 종류 · "기간: N일 (YYYY.MM.DD HH:mm 까지, KST)" 또는 "영구 제한" · 사유(있으면), 해제 = 해제 안내. 이동 경로: 리뷰 작성 제한 `/write`, 닉네임 변경 제한 `/mypage?edit=1`. 두 종류를 한 번에 적용하면 알림도 2개.
 - 화면: 홈 상단 🔔(안 읽은 수 배지) → `app/notifications/page.tsx` (열면 모두 읽음 처리) / 운영자 발송 `app/admin/notifications/page.tsx` (설정 > 운영 > 알림 발송, 알림함 [알림 발송]). 유틸 `lib/notifications.ts`.
+
+### admin_audit_logs — 운영자 행위 감사 로그 (`account_separation.sql`)
+| 컬럼 | 타입 | 비고 |
+| --- | --- | --- |
+| id | bigint | PK, identity |
+| actor_id | uuid | 한 사람 (`auth.uid()`). SQL Editor·서버면 null. 탈퇴해도 남도록 **외래키 없음** |
+| actor_kind | text | not null, `'user'` / `'service'`(서버 키) / `'database'`(SQL Editor 등) |
+| actor_aal | text | 그때의 인증 단계 (`aal1` / `aal2`) |
+| action | text | not null, `account.role_changed` · `account.test_flag_changed` · `account.supervisor_deleted` · `sanction.applied` · `sanction.lifted` · `nickname.reset` · `nickname.reverted` · `report.reviewed` · `notification.sent` · `content.review_deleted` · `content.matply_deleted` · `content.comment_deleted` · `content.team_pick_changed` |
+| target_type / target_id | text / uuid | 대상 (외래키 없음) |
+| metadata | jsonb | not null, 기본 `{}`. 바뀐 값·기록 번호·받은 사람 수 등 (닉네임·글 내용은 적지 않음) |
+| created_at | timestamptz | not null, 기본 now() |
+
+- **운영자만 조회**. 기록은 각 테이블의 DB 트리거가 자동으로 (`log_admin_action`, 앱에서 호출 불가 · service_role 만). **수정·삭제·truncate 는 누구도 불가** (트리거가 42501).
+- 새 운영자 기능을 만들면 감사 로그 트리거도 함께 추가한다.
 
 ### user_sanction_logs — 이용 제한 이력·사유 (`user_sanctions.sql`)
 | 컬럼 | 타입 | 비고 |
@@ -403,7 +419,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 
 | 테이블 | 조회 | 추가 | 수정 | 삭제 |
 | --- | --- | --- | --- | --- |
-| users | 누구나 (공개 칸만 — 나머지는 본인이 `get_my_account` RPC 로) | (트리거만) | 본인 (role·스푼 등급·이용 제한 칸은 불가, 동의 시각은 DB 가 기록, 초기화된 닉네임으로는 변경 불가, 닉네임 변경 제한 중이면 nickname 불가) | 불가 |
+| users | 누구나 (테스트 계정은 본인·운영자만, 공개 칸만 — 나머지는 본인이 `get_my_account` RPC 로) | (트리거만) | 본인 (role·스푼 등급·이용 제한 칸은 불가, 동의 시각은 DB 가 기록, 초기화된 닉네임으로는 변경 불가, 닉네임 변경 제한 중이면 nickname 불가) | 불가 |
 | places | 누구나 | 로그인 유저 (`created_by`는 본인 또는 null만) | 본인이 등록한 것 (+ 로그인 유저 누구나 `update_place_info` RPC 로 category·name·address 만, `update_place_hours` RPC 로 business_hours 만) | 불가 |
 | place_edit_logs | 누구나 | (RPC 만) | 불가 | 불가 |
 | place_external_links | 누구나 | (서버 RPC `record_place_external_auto` · 로그인 유저 RPC `set_place_external_link` 만) | (위 RPC 만) | 불가 |
@@ -418,6 +434,7 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 | menu_extract_logs | 본인 | 본인 | 불가 | 불가 |
 | nickname_reset_logs | 운영자만 | (RPC 만) | (RPC 만) | 불가 |
 | user_sanction_logs | 본인 + 운영자 | (운영자 RPC 만) | 불가 | 불가 |
+| admin_audit_logs | 운영자만 | (트리거 · service_role RPC 만) | 불가 | 불가 |
 | notifications | 본인 | (운영자 RPC `send_notification` · 신고 처리 트리거 · 이용 제한 트리거만) | 본인 (읽음 여부만) | 불가 |
 | reports | 본인 + 운영자(전체) | 본인 (내 리뷰는 신고 불가, reporter_id·target_type·target_id·reason·detail 칸만) | 운영자만 (처리 상태·메모) | 불가 |
 | matplies · matply_places · matply_events | (RPC 만) | (RPC 만) | (RPC 만) | (RPC 만) |
@@ -431,6 +448,9 @@ PK `(user_id, review_id)` — 한 리뷰에 한 번만. **내가 쓴 리뷰에�
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+# 공개 문의처 (화면에 보임 — 운영자 로그인·테스트·개인 메일 금지, lib/support.ts). 전체 목록은 .env.example
+NEXT_PUBLIC_SUPPORT_EMAIL=
+SUPPORT_CHANNEL_URL=
 # 서버 전용 (AI 메뉴판 읽기, 없으면 이 기능만 꺼짐)
 GEMINI_API_KEY=
 # 서버 전용 (외부 지도 버튼 → 매장 상세 찾기, 선택. 없으면 카카오는 지도 JS 키로, 네이버는 카카오에서 찾은 상호명 + 주소로)

@@ -248,7 +248,7 @@ export default function MatplyDetail({ id }: { id: string }) {
     if (!m) return;
     const { error } = await createClient().rpc("set_matply_team_pick", { p_id: id, p_on: !m.is_team_pick });
     setSheet(null);
-    if (error) return showToast(error.code === "P0002" ? error.message : "바꾸지 못했어요.");
+    if (error) return showToast(error.code === "P0002" ? error.message : error.code === "42501" ? "설정 > 운영자 보안에서 2단계 인증을 먼저 해 주세요." : "바꾸지 못했어요.");
     setM({ ...m, is_team_pick: !m.is_team_pick });
     showToast(m.is_team_pick ? "팀 추천에서 뺐어요" : "팀 추천에 올렸어요");
   }
