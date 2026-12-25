@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_TRUST_WEIGHT, OFFICIAL_MIN_REVIEWERS, weightedAverage } from "@/lib/spoonGrade";
 
 /**
- * 기록이 나 하나뿐인 매장에 빠른 별점 5.0 을 줬을 때 보이는 참고 별점 (지금 보정식 그대로 계산 → 약 3.4).
+ * 기록이 나 하나뿐인 매장에 빠른 별점 5.0 을 줬을 때 보이는 참고 별점 (지금 보정식 그대로 계산 → 3.26, 화면에는 약 3.3).
  * 보정값(RATING_PRIOR) · 빠른 별점 배수를 바꾸면 이 숫자도 함께 바뀐다.
  */
 export const SOLO_FIVE_REFERENCE = (
@@ -22,6 +22,23 @@ export const RATING_ANCHORS = {
   great: { score: "4.0", label: "일부러 찾아갈 엄청난 맛집" },
   life: { score: "5.0", label: "인생 맛집" },
 } as const;
+
+/**
+ * 내가 이 매장에 남긴 최신 리뷰의 원래 별점 — place_stats 와 같은 '최신 1개' 기준 (visited_at → created_at 순).
+ * 비로그인(myId 없음)이거나 내 리뷰가 없으면 null. 가게 상세 · 지도 바텀시트의 "내 별점" 줄 (PlaceRatingLine).
+ */
+export function myLatestRating(
+  rows: { user_id: string; rating: number; visited_at: string; created_at: string }[],
+  myId: string | null | undefined,
+): number | null {
+  if (!myId) return null;
+  let latest: (typeof rows)[number] | null = null;
+  for (const r of rows) {
+    if (r.user_id !== myId) continue;
+    if (!latest || r.visited_at > latest.visited_at || (r.visited_at === latest.visited_at && r.created_at > latest.created_at)) latest = r;
+  }
+  return latest ? Number(latest.rating) : null;
+}
 
 /** 별점 기준표 (높은 점수부터, 0.5점 단위 10단계) */
 export const RATING_GUIDE: { score: string; min: number; label: string }[] = [

@@ -11,7 +11,8 @@
 --    - 유저당 그 매장 가장 최근 리뷰 1개만 (visited_at → created_at)
 --    - effective_weight = users.trust_weight (모르면 0.60)
 --    - 3명 이상 = 공식 별점 / 1~2명 = 참고 별점 / 0명 = 행 없음 '평가 중' — 구분은 화면 (lib/ratingTier.ts), 그대로
---    - 베타 보정: prior_weight 2.0 · prior_score 3.20 (아래 함수 두 개만 바꾸면 사이트 전체에 반영)
+--    - 베타 보정: prior_weight 2.0 · prior_score 3.00 (= 앱 기준점 3.0 '충분히 맛있는 집', 아래 함수 두 개만 바꾸면 사이트 전체에 반영)
+--      3.20 → 3.00 변경(2026-12)은 운영 DB 에 rating_prior_3.sql 만 실행해 반영 — 이 파일을 다시 실행하면 place_stats 가 옛 정의로 돌아간다
 --      성숙기 목표 분포(4.5+ 약 0.07% · 4.0~4.49 약 3%)에 맞춰 나중에 prior_weight 를 올리거나 prior_score 를 조정
 --
 -- 2) 유저 가중치 (users.trust_weight) — 평점 반영용, 리뷰 활동만으로
@@ -29,7 +30,7 @@ create or replace function public.rating_prior_weight()
 returns numeric language sql immutable as $$ select 2.0::numeric $$;
 
 create or replace function public.rating_prior_score()
-returns numeric language sql immutable as $$ select 3.20::numeric $$;
+returns numeric language sql immutable as $$ select 3.00::numeric $$;
 
 grant execute on function public.rating_prior_weight() to anon, authenticated, service_role;
 grant execute on function public.rating_prior_score() to anon, authenticated, service_role;

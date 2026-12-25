@@ -28,6 +28,7 @@ import { usePlaceHours } from "@/components/place/BusinessHours";
 import { categoryLabel } from "@/lib/categories";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import { REVIEW_MEDIA_COLUMNS, reviewPhotosOf } from "@/lib/reviewMedia";
+import { myLatestRating } from "@/lib/ratingGuide";
 
 type Stats = { reviewer_count: number; avg_rating: number | null };
 /** 요약·탭 숫자 계산용 리뷰 (필요한 컬럼만) */
@@ -320,7 +321,12 @@ export default function PlaceDetail({ id }: { id: string }) {
               </h2>
 
               {/* 별점 · 리뷰 수 한 줄 (리뷰 수 누르면 리뷰 탭) */}
-              <PlaceRatingLine stats={stats} reviewCount={rows.length} onReviews={() => selectTab("review")} />
+              <PlaceRatingLine
+                stats={stats}
+                reviewCount={rows.length}
+                onReviews={() => selectTab("review")}
+                myRating={myLatestRating(rows, myId)}
+              />
               <PredictedRating placeId={place.id} stats={stats} />
 
               {fiveStarCount > 0 && (

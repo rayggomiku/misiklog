@@ -4,6 +4,7 @@ import { useEffect, useState, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp, X } from "lucide-react";
 import { OFFICIAL_MIN_REVIEWERS } from "@/lib/spoonGrade";
+import { RATING_ANCHORS } from "@/lib/ratingGuide";
 
 const DETAILS = [
   "리뷰어 신뢰도와 기록 방식(정식 리뷰·빠른 별점)이 함께 반영돼요.",
@@ -78,7 +79,8 @@ function RatingHelpSheet({ onClose }: { onClose: () => void }) {
           </button>
         </header>
         <p className="mt-1 rounded-xl bg-orange-50 px-4 py-3 text-sm font-semibold leading-relaxed text-orange-900">
-          기록이 적을 땐 점수 왜곡을 막기 위해 기준점 쪽으로 보정돼요.
+          {RATING_ANCHORS.base.score}점은 &lsquo;{RATING_ANCHORS.base.label}&rsquo;이에요. 점수는 {RATING_ANCHORS.base.score}에서 시작해, 기록이
+          쌓일수록 실제 평가에 가까워져요.
         </p>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-[13px] leading-relaxed text-gray-600 marker:text-gray-300">
           {DETAILS.map((text) => (

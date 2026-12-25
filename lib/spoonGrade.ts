@@ -86,9 +86,10 @@ export const TRUST_WEIGHT_MAX = 2.0;
  * 베이지안 보정 (공식·참고 별점 공통) — DB 함수 rating_prior_weight() · rating_prior_score() 와 같은 값.
  *   별점 = (weight × score + Σ 가중치×별점) / (weight + Σ 가중치)
  * 베타: 약하게 (리뷰 몇 개로도 점수 변화가 보이도록). 성숙기 목표 분포(4.5+ 약 0.07% · 4.0~4.49 약 3%)에 맞춰
- * weight 를 올리거나 score 를 조정한다 — 바꿀 땐 supabase/beta_rating.sql 의 두 함수도 함께.
+ * weight 를 올리거나 score 를 조정한다 — 바꿀 땐 supabase/beta_rating.sql 의 두 함수도 함께 (운영 DB 반영은 rating_prior_3.sql 처럼 함수만 담은 파일로).
+ * score 3.0 = RATING_ANCHORS.base (충분히 맛있는 집, lib/ratingGuide.ts) — 기록이 적으면 이 점수 쪽으로 당겨진다.
  */
-export const RATING_PRIOR = { weight: 2.0, score: 3.2 } as const;
+export const RATING_PRIOR = { weight: 2.0, score: 3.0 } as const;
 
 /**
  * 빠른 별점(코멘트 · 사진 없이 빠른 별점 화면에서 남긴 기록)의 가중치 배수 — DB 함수 quick_rating_factor() 와 같은 값.

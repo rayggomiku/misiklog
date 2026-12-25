@@ -13,6 +13,7 @@ import { shareLink } from "@/lib/share";
 import { setFollow } from "@/lib/social";
 import { dongOf, fetchMatply, isMatplyMissing, logMatplyEvent, matplyErrorMessage, matplyUrl, naverRouteLink, type Matply, type MatplyPlace } from "@/lib/matply";
 import { categoryLabel } from "@/lib/categories";
+import { RATING_ANCHORS } from "@/lib/ratingGuide";
 import FollowButton from "@/components/FollowButton";
 import ReportSheet from "@/components/ReportSheet";
 import ExpandableText from "@/components/ui/ExpandableText";
@@ -386,7 +387,7 @@ export default function MatplyDetail({ id }: { id: string }) {
         ))}
       </ol>
       )}
-      <p className="px-5 pb-6 text-xs text-gray-500">별점은 5점 만점, 3.0부터 맛집이에요.</p>
+      <p className="px-5 pb-6 text-xs text-gray-500">별점은 5점 만점, {RATING_ANCHORS.base.score}부터 {RATING_ANCHORS.base.label}이에요.</p>
 
       {m.status === "published" && (
         <MatplyComments

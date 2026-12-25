@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { ImageResponse } from "next/og";
 import { categoryLabel } from "@/lib/categories";
+import { RATING_ANCHORS } from "@/lib/ratingGuide";
 import { dongOf, formatRating, titleLines, type MatplyPlace, type MatplySnapshot } from "@/lib/matply";
 import { FEED_SIZE, STICKER_SIZE, STORY_SAFE, STORY_SIZE, type ExportFile, type StickerVariant } from "@/lib/matplyExport";
 
@@ -138,7 +139,7 @@ function feedCover(s: MatplySnapshot) {
     <div key="title" style={{ display: "flex", justifyContent: "center", marginTop: s.is_sponsored ? 22 : 46 }}><Title title={s.title} size={84} /></div>,
     <div key="by" style={{ display: "flex", justifyContent: "center", marginTop: 14, fontSize: 30, color: GRAY }}>{[s.nickname, `${s.place_total}곳`].filter(Boolean).join(" · ")}</div>,
     <div key="list" style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-around", margin: "22px 0" }}>{s.places.map((p) => <MenuLine key={p.id} p={p} />)}</div>,
-    <div key="note" style={{ display: "flex", justifyContent: "center", fontSize: 30, color: GRAY }}>{s.places.some((p) => p.rating != null) ? "별점은 5점 만점, 3.0부터 맛집이에요" : " "}</div>,
+    <div key="note" style={{ display: "flex", justifyContent: "center", fontSize: 30, color: GRAY }}>{s.places.some((p) => p.rating != null) ? `별점은 5점 만점, ${RATING_ANCHORS.base.score}부터 ${RATING_ANCHORS.base.label}이에요` : " "}</div>,
   ], s.is_sponsored);
 }
 
