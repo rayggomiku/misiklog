@@ -26,6 +26,12 @@ export const BADGE_TIERS: { id: BadgeTier; label: string }[] = [
 export const badgeTierOf = (tier: BadgeTier) => BADGE_TIERS.find((t) => t.id === tier)!;
 
 /**
+ * 히든 뱃지 화면 표시 스위치 — false 면 마이페이지 [뱃지] 탭 · 대표 뱃지 메달 · 이름 옆 장착 뱃지를 모두 숨긴다.
+ * 화면에서만 숨기는 것: 뱃지 규칙 · users.equipped_badge 값은 그대로 두므로 true 로 바꾸면 그대로 다시 보인다.
+ */
+export const BADGES_ENABLED = false;
+
+/**
  * 고난도 히든 뱃지 10종. 기존 DB 데이터(reviews · places · place_menus · place_menu_photos · review_likes)로 자동 판정한다.
  * 별점을 일부러 높이거나 낮춰서 얻을 수 있는 조건은 두지 않는다 (예전 '완벽한 다섯 별' · '얼음 송곳' 은 교체).
  * 반복 · 복붙 같은 비정상 기록은 세지 않는다.

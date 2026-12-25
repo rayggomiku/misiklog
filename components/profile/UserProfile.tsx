@@ -11,6 +11,7 @@ import { formatVisitLabel } from "@/lib/visitDate";
 import { UserAvatar } from "@/components/UserListItem";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
 import BadgeMedal from "@/components/BadgeMedal";
+import { BADGES_ENABLED } from "@/lib/badges";
 import FollowButton from "@/components/FollowButton";
 import LoginRequiredDialog from "@/components/LoginRequiredDialog";
 import { categoryLabel } from "@/lib/categories";
@@ -187,7 +188,7 @@ export default function UserProfile({ id }: { id: string }) {
               )}
             </div>
             {/* 대표 뱃지 (있을 때만) */}
-            {profile.equipped_badge?.startsWith("badge:") && <BadgeMedal value={profile.equipped_badge} />}
+            {BADGES_ENABLED && profile.equipped_badge?.startsWith("badge:") && <BadgeMedal value={profile.equipped_badge} />}
           </div>
 
           <div className="mt-4 flex items-center gap-3">

@@ -14,6 +14,7 @@ import TasteTab from "@/components/mypage/TasteTab";
 import TasteLock from "@/components/mypage/TasteLock";
 import BadgeTab from "@/components/mypage/BadgeTab";
 import { REVIEW_MEDIA_COLUMNS } from "@/lib/reviewMedia";
+import { BADGES_ENABLED } from "@/lib/badges";
 
 const TABS = [
   { key: "home", label: "홈" },
@@ -22,6 +23,8 @@ const TABS = [
   { key: "badges", label: "뱃지" },
 ] as const;
 export type TabKey = (typeof TABS)[number]["key"];
+/** 화면에 보이는 탭 — 뱃지 숨김 중이면 [뱃지] 탭 제외 (lib/badges.ts BADGES_ENABLED) */
+const VISIBLE_TABS = TABS.filter((t) => BADGES_ENABLED || t.key !== "badges");
 
 /** 새 SQL(hall_of_fame.sql · menus.sql) 실행 전 DB 에는 없을 수 있는 칸 */
 const OPTIONAL_REVIEW_COLUMNS = [
@@ -86,7 +89,7 @@ export default function MyActivity({
   // 파라미터가 없으면 그대로(기본 [홈]). 화면이 캐시돼 있다가 다시 보일 때도 effect 가 다시 돌아 주소를 읽는다.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("tab");
-    const match = TABS.find((t) => t.key === wanted);
+    const match = VISIBLE_TABS.find((t) => t.key === wanted);
     if (!match) return;
     window.history.replaceState(null, "", "/mypage");
     // 주소(외부 상태)를 읽어 한 번 맞추는 것이라 effect 에서 연다
@@ -209,7 +212,7 @@ export default function MyActivity({
         aria-label="마이페이지 메뉴"
         className="sticky top-0 z-10 -mx-5 mt-5 flex border-b border-gray-200 bg-white px-5"
       >
-        {TABS.map((t) => (
+        {VISIBLE_TABS.map((t) => (
           <button
             key={t.key}
             type="button"
@@ -255,7 +258,7 @@ export default function MyActivity({
             <TasteTab userId={userId} reviews={reviews} />
           </TasteLock>
         )}
-        {tab === "badges" && <BadgeTab userId={userId} reviews={reviews} equipped={equipped} onEquip={onEquip} />}
+        {BADGES_ENABLED && tab === "badges" && <BadgeTab userId={userId} reviews={reviews} equipped={equipped} onEquip={onEquip} />}
       </div>
 
       {sheet && (

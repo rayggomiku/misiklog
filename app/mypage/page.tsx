@@ -10,6 +10,7 @@ import { BLOCKED_NICKNAME_MESSAGE, isBlockedNicknameError, isNicknameBlocked, va
 import NicknameField from "@/components/NicknameField";
 import MyActivity from "@/components/mypage/MyActivity";
 import BadgeMedal from "@/components/BadgeMedal";
+import { BADGES_ENABLED } from "@/lib/badges";
 import { isMissingSchema } from "@/lib/placeMenus";
 import { withOptionalColumns } from "@/lib/optionalColumns";
 import SpoonGradeBadge from "@/components/SpoonGradeBadge";
@@ -240,10 +241,12 @@ function MemberView({ profile, onProfileChange }: { profile: Profile; onProfileC
                 )}
               </div>
               {/* 대표 뱃지 메달 (없으면 빈 슬롯) — 누르면 [뱃지] 탭 */}
-              <BadgeMedal
-                value={profile.equipped_badge}
-                onClick={() => setTabRequest((r) => ({ tab: "badges", n: (r?.n ?? 0) + 1 }))}
-              />
+              {BADGES_ENABLED && (
+                <BadgeMedal
+                  value={profile.equipped_badge}
+                  onClick={() => setTabRequest((r) => ({ tab: "badges", n: (r?.n ?? 0) + 1 }))}
+                />
+              )}
             </>
           )}
         </div>

@@ -1,5 +1,5 @@
 import BadgeEmblem from "@/components/BadgeEmblem";
-import { badgeById, badgeTierOf, parseEquipped } from "@/lib/badges";
+import { BADGES_ENABLED, badgeById, badgeTierOf, parseEquipped } from "@/lib/badges";
 
 /**
  * 이름 옆 장착 뱃지 ('badge:…').
@@ -7,6 +7,7 @@ import { badgeById, badgeTierOf, parseEquipped } from "@/lib/badges";
  *  - size="md": 뱃지 모양 + 이름 알약
  */
 export default function EquippedBadge({ value, size = "md" }: { value: string | null | undefined; size?: "sm" | "md" }) {
+  if (!BADGES_ENABLED) return null; // 뱃지 화면 숨김 중 (lib/badges.ts)
   const parsed = parseEquipped(value);
   if (!parsed) return null;
 
