@@ -223,7 +223,7 @@ ${url}`);
     <div className="fixed inset-0 z-[60] mx-auto max-w-[430px] bg-white" role="dialog" aria-modal aria-label={`${who}의 입맛 리포트`}>
       <div ref={scrollerRef} onScroll={onScroll} className="h-full snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {/* ── 1) 인트로 ───────────────────────────── */}
-        <Chapter bg="from-orange-100 via-amber-50 to-rose-100">
+        <Chapter bg="from-orange-100 via-amber-50 to-rose-100 dark:from-[#2e1d12] dark:via-[#1f1a18] dark:to-[#24181a]">
           <Deco items={[{ k: "star", top: "14%", right: "10%", size: 18 }, { k: "dot", top: "22%", right: "28%" }, { k: "spoon", bottom: "30%", left: "6%", size: 22 }, { k: "spark", bottom: "16%", right: "8%", size: 20 }]} />
           <Top>
             <Eyebrow>입맛 리포트 · 기록할 때마다 업데이트</Eyebrow>
@@ -256,7 +256,7 @@ ${url}`);
           <Bottom>
             <div className="flex items-end justify-between">
               <BigNumber value={a.total} unit="개" label="지금까지 남긴 기록" />
-              <BigNumber value={a.placeCount} unit="곳" label="다녀온 가게" align="right" tone="text-rose-500" />
+              <BigNumber value={a.placeCount} unit="곳" label="다녀온 가게" align="right" tone="text-rose-500 dark:text-rose-400" />
             </div>
             <p className="mt-4 text-sm text-gray-600">
               {r.since ? `${formatVisitDate(r.since, "month")}부터 차곡차곡 쌓은 맛의 기록.` : "차곡차곡 쌓아 가는 맛의 기록."}
@@ -266,7 +266,7 @@ ${url}`);
         </Chapter>
 
         {/* ── 2) 최애 장르 & 동네 ───────────────────── */}
-        <Chapter bg="from-rose-100 via-orange-50 to-amber-50">
+        <Chapter bg="from-rose-100 via-orange-50 to-amber-50 dark:from-[#2b191c] dark:via-[#1f1a18] dark:to-[#221c14]">
           <Deco items={[{ k: "dot", top: "12%", right: "12%" }, { k: "star", top: "40%", right: "6%", size: 14 }, { k: "pin", bottom: "22%", right: "10%", size: 20 }]} />
           <Top>
             <Eyebrow>가장 많이 찾은 장르</Eyebrow>
@@ -286,7 +286,7 @@ ${url}`);
                     <span className={`truncate font-black tracking-tight text-gray-900 ${i === 0 ? "text-[34px] leading-none" : "text-xl"}`}>{name}</span>
                     <span className="ml-auto text-sm font-semibold tabular-nums text-gray-500">{pct(n, a.total)}%</span>
                   </div>
-                  <div className="mt-2 h-2 rounded-full bg-white/70">
+                  <div className="mt-2 h-2 rounded-full bg-white/70 dark:bg-gray-200!">
                     <div
                       className={`h-full rounded-full ${i === 0 ? "bg-gradient-to-r from-orange-500 to-rose-400" : "bg-orange-300/70"}`}
                       style={{ width: `${Math.max(6, pct(n, a.categories[0][1]))}%` }}
@@ -322,7 +322,7 @@ ${url}`);
         </Chapter>
 
         {/* ── 3) 인생 맛집 스포트라이트 ─────────────── */}
-        <Chapter bg="from-amber-100 via-yellow-50 to-orange-50">
+        <Chapter bg="from-amber-100 via-yellow-50 to-orange-50 dark:from-[#2b2212] dark:via-[#1f1c16] dark:to-[#221a14]">
           <Deco items={[{ k: "star", top: "10%", right: "12%", size: 22 }, { k: "star", top: "17%", right: "24%", size: 12 }, { k: "spark", bottom: "12%", left: "8%", size: 18 }]} />
           <Top>
             <Eyebrow>{r.spotlight?.rating === 5 ? "나의 인생 맛집" : "가장 높은 별점을 준 곳"}</Eyebrow>
@@ -341,8 +341,8 @@ ${url}`);
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={r.spotlight.photo} alt={`${r.spotlight.name} 사진`} className="h-full w-full object-cover" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-amber-200/70 via-orange-100 to-rose-100">
-                  <Star size={120} strokeWidth={1} className="text-white/80" fill="currentColor" />
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-amber-200/70 via-orange-100 to-rose-100 dark:from-[#4a3716] dark:via-[#3a2414] dark:to-[#3a2024]">
+                  <Star size={120} strokeWidth={1} className="text-white/80 dark:text-white/25" fill="currentColor" />
                 </div>
               )}
               {r.spotlight && (
@@ -370,7 +370,7 @@ ${url}`);
         </Chapter>
 
         {/* ── 4) 나의 기록 디테일 ───────────────────── */}
-        <Chapter bg="from-emerald-100/80 via-teal-50 to-lime-50">
+        <Chapter bg="from-emerald-100/80 via-teal-50 to-lime-50 dark:from-[#12261f] dark:via-[#151d1c] dark:to-[#1a1f15]">
           <Deco items={[{ k: "dot", top: "14%", right: "14%" }, { k: "spoon", top: "46%", right: "5%", size: 18 }, { k: "dot", bottom: "30%", left: "4%" }]} />
           <Top>
             <Eyebrow>나의 기록 디테일</Eyebrow>
@@ -392,7 +392,7 @@ ${url}`);
         </Chapter>
 
         {/* ── 5) 미식 흐름 ──────────────────────────── */}
-        <Chapter bg="from-sky-100 via-indigo-50 to-violet-50">
+        <Chapter bg="from-sky-100 via-indigo-50 to-violet-50 dark:from-[#14212e] dark:via-[#181b28] dark:to-[#1e1a2a]">
           <Deco items={[{ k: "star", top: "12%", right: "12%", size: 14 }, { k: "dot", top: "20%", right: "22%" }, { k: "spark", bottom: "26%", right: "6%", size: 16 }]} />
           <Top>
             <Eyebrow>미식 흐름</Eyebrow>
@@ -414,20 +414,20 @@ ${url}`);
 
           <Bottom>
             <div className="flex items-end justify-between">
-              <BigNumber value={a.placeCount} unit="곳" label="지금까지 탐험한 가게" tone="text-indigo-500" />
-              {r.newPlaces6m > 0 && <BigNumber value={r.newPlaces6m} unit="곳" label="최근 6개월 새로 발견" align="right" tone="text-violet-500" small />}
+              <BigNumber value={a.placeCount} unit="곳" label="지금까지 탐험한 가게" tone="text-indigo-500 dark:text-indigo-300" />
+              {r.newPlaces6m > 0 && <BigNumber value={r.newPlaces6m} unit="곳" label="최근 6개월 새로 발견" align="right" tone="text-violet-500 dark:text-violet-300" small />}
             </div>
             <p className="mt-3 text-sm text-gray-600">{a.topMonth ? `${a.topMonth.label}에 특히 바빴던 숟가락.` : "꾸준함이 최고의 소스예요."}</p>
           </Bottom>
         </Chapter>
 
         {/* ── 6) 과거 시대에 태어났다면 ──────────────── */}
-        <Chapter bg="from-amber-100 via-orange-50 to-rose-100">
+        <Chapter bg="from-amber-100 via-orange-50 to-rose-100 dark:from-[#2e1d12] dark:via-[#1f1a18] dark:to-[#24181a]">
           <Deco items={[{ k: "star", top: "10%", right: "26%", size: 12 }, { k: "dot", top: "30%", right: "5%" }, { k: "spoon", bottom: "27%", left: "4%", size: 16 }, { k: "spark", bottom: "33%", right: "7%", size: 16 }]} />
           <Top>
             <Eyebrow>{who}의 전생 일대기</Eyebrow>
             <h2 className="mt-1.5 break-keep pr-12 font-serif text-[26px] font-black leading-[1.2] tracking-tight text-gray-900">
-              <span className="block text-base font-bold text-orange-600/90">
+              <span className="block text-base font-bold text-orange-600/90 dark:text-orange-400">
                 {era.emoji} {era.era}
               </span>
               {era.role}
@@ -477,7 +477,7 @@ ${url}`);
               <button
                 type="button"
                 onClick={sharePastLife}
-                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white/70 text-sm font-semibold text-gray-700 active:bg-white"
+                className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white/70 text-sm font-semibold text-gray-700 active:bg-white dark:active:bg-gray-200"
               >
                 <Share2 size={16} />
                 공유하기
@@ -505,7 +505,7 @@ ${url}`);
         type="button"
         onClick={close}
         aria-label="닫기"
-        className="absolute right-3 top-[calc(0.5rem+env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center rounded-full bg-white/60 text-gray-700 backdrop-blur active:bg-white"
+        className="absolute right-3 top-[calc(0.5rem+env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center rounded-full bg-white/60 text-gray-700 backdrop-blur active:bg-white dark:active:bg-gray-200"
       >
         <X size={22} />
       </button>
@@ -542,7 +542,7 @@ const Bottom = ({ children, className = "" }: { children: ReactNode; className?:
 );
 
 function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="text-[13px] font-semibold tracking-wide text-orange-600/80">{children}</p>;
+  return <p className="text-[13px] font-semibold tracking-wide text-orange-600/80 dark:text-orange-400">{children}</p>;
 }
 function BigTitle({ children }: { children: ReactNode }) {
   return <h2 className="mt-1.5 break-keep text-[30px] font-black leading-[1.12] tracking-tight text-gray-900">{children}</h2>;
@@ -586,12 +586,12 @@ function RatioRow({ value, label, sub }: { value: number; label: string; sub: st
           <p className="text-[15px] font-bold text-gray-900">{label}</p>
           <p className="text-xs text-gray-500">{sub}</p>
         </div>
-        <p className="text-5xl font-black tabular-nums leading-none tracking-tight text-emerald-600">
+        <p className="text-5xl font-black tabular-nums leading-none tracking-tight text-emerald-600 dark:text-emerald-400">
           {value}
           <span className="text-xl">%</span>
         </p>
       </div>
-      <div className="mt-2.5 h-2 rounded-full bg-white/70">
+      <div className="mt-2.5 h-2 rounded-full bg-white/70 dark:bg-gray-200!">
         <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-lime-400" style={{ width: `${Math.max(3, value)}%` }} />
       </div>
     </div>
@@ -616,10 +616,10 @@ function Bars({ items, max, height }: { items: { key: string; label: string; val
         const top = max > 0 && x.value === max;
         return (
           <div key={x.key} className="flex flex-1 flex-col items-center gap-1">
-            <span className={`text-[11px] tabular-nums ${top ? "font-bold text-indigo-600" : "text-gray-400"}`}>{x.value || ""}</span>
+            <span className={`text-[11px] tabular-nums ${top ? "font-bold text-indigo-600 dark:text-indigo-300" : "text-gray-400"}`}>{x.value || ""}</span>
             <div className={`flex w-full items-end justify-center ${height}`}>
               <div
-                className={`w-full max-w-[26px] rounded-xl ${top ? "bg-gradient-to-t from-indigo-500 to-sky-300" : "bg-white/80"}`}
+                className={`w-full max-w-[26px] rounded-xl ${top ? "bg-gradient-to-t from-indigo-500 to-sky-300" : "bg-white/80 dark:bg-gray-300!"}`}
                 style={{ height: max ? `${Math.max(x.value ? 10 : 4, (x.value / max) * 100)}%` : "4%" }}
               />
             </div>
@@ -639,7 +639,7 @@ function NavButton({ label, disabled, onClick, children }: { label: string; disa
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70 text-gray-700 backdrop-blur transition-opacity active:bg-white disabled:opacity-30"
+      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70 text-gray-700 backdrop-blur transition-opacity active:bg-white dark:active:bg-gray-200 disabled:opacity-30"
     >
       {children}
     </button>
@@ -660,8 +660,8 @@ const COLLAGE: CSSProperties[] = [
 function PlateArt() {
   return (
     <div className="relative flex h-full w-full items-center justify-center">
-      <div className="aspect-square h-[85%] max-h-72 rounded-full bg-gradient-to-br from-white via-orange-50 to-amber-100" />
-      <div className="absolute aspect-square h-[55%] max-h-48 rounded-full bg-gradient-to-br from-orange-100 to-rose-100" />
+      <div className="aspect-square h-[85%] max-h-72 rounded-full bg-gradient-to-br from-white via-orange-50 to-amber-100 dark:from-[#3b332d] dark:via-[#33271e] dark:to-[#2e2314]" />
+      <div className="absolute aspect-square h-[55%] max-h-48 rounded-full bg-gradient-to-br from-orange-100 to-rose-100 dark:from-[#4a2e1a] dark:to-[#432529]" />
       <Utensils size={56} strokeWidth={1.25} className="absolute text-orange-400/80" />
     </div>
   );

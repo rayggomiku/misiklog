@@ -21,8 +21,8 @@ export default function TasteLock({ reviewCount, children }: { reviewCount: numb
         {children}
       </div>
 
-      {/* 흰 막: 글자가 또렷하게 읽히도록 가운데로 갈수록 진하게 */}
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,#FFFFFF_0%,rgba(255,250,248,0.74)_14%,rgba(255,255,255,0.82)_78%,#FFFFFF_100%)] px-6 pt-14">
+      {/* 바탕색 막: 글자가 또렷하게 읽히도록 가운데로 갈수록 진하게 */}
+      <div className="absolute inset-0 taste-veil px-6 pt-14">
         <p className="text-balance break-keep text-[26px] font-bold leading-[1.25] tracking-[-0.03em] text-neutral-900">
           {remaining}개만 더 남기면 내 입맛 분석이 열려요
         </p>
@@ -41,7 +41,7 @@ export default function TasteLock({ reviewCount, children }: { reviewCount: numb
             aria-valuenow={reviewCount}
           >
             {Array.from({ length: TASTE_UNLOCK_COUNT }, (_, i) => (
-              <span key={i} className={`h-1.5 flex-1 rounded-full ${i < reviewCount ? "bg-orange-500" : "bg-[#EDEDED]"}`} />
+              <span key={i} className={`h-1.5 flex-1 rounded-full ${i < reviewCount ? "bg-orange-500" : "bg-[var(--taste-empty)]"}`} />
             ))}
           </div>
           <span className="shrink-0 text-[15px] tabular-nums text-neutral-500">
@@ -50,7 +50,7 @@ export default function TasteLock({ reviewCount, children }: { reviewCount: numb
         </div>
 
         {/* 빠른 별점 추천 → /write?quick=1 (다 매기면 [입맛 분석 보러 가기] 로 이 탭에 돌아온다) */}
-        <div className="mt-10 border-t border-[#EDEDED] pt-6">
+        <div className="mt-10 border-t border-[var(--taste-line)] pt-6">
           <p className="text-[17px] font-bold text-neutral-900">가장 빠른 방법은 빠른 별점이에요</p>
           <p className="mt-1.5 break-keep text-[14px] leading-relaxed text-neutral-600">
             가 본 식당에 별점만 톡톡 누르면 끝이에요. 코멘트와 사진은 나중에 언제든 더할 수 있어요.

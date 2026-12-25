@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { readThemePref, setThemePref, subscribeTheme, type ThemePref } from "@/lib/theme";
+import { DEFAULT_THEME_PREF, readThemePref, setThemePref, subscribeTheme, type ThemePref } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePref; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "시스템", icon: Monitor },
@@ -12,8 +12,8 @@ const OPTIONS: { value: ThemePref; label: string; icon: typeof Sun }[] = [
 
 /** 화면 테마 고르기 (시스템 · 라이트 · 다크) — 설정 > 개인 설정 */
 export default function ThemeControl() {
-  // 서버 렌더링 때는 '시스템'으로 그리고, 브라우저에서 저장값으로 맞춘다
-  const pref = useSyncExternalStore(subscribeTheme, readThemePref, () => "system" as ThemePref);
+  // 서버 렌더링 때는 기본값(라이트)으로 그리고, 브라우저에서 저장값으로 맞춘다
+  const pref = useSyncExternalStore(subscribeTheme, readThemePref, () => DEFAULT_THEME_PREF);
   return (
     <div className="px-5 py-3">
       <p className="text-[15px] text-gray-900">화면 테마</p>
@@ -47,6 +47,6 @@ export default function ThemeControl() {
  * 루트 레이아웃에 한 번. 그리는 것은 없다.
  */
 export function ThemeSync() {
-  useSyncExternalStore(subscribeTheme, readThemePref, () => "system" as ThemePref);
+  useSyncExternalStore(subscribeTheme, readThemePref, () => DEFAULT_THEME_PREF);
   return null;
 }

@@ -551,7 +551,9 @@ export default function MapView() {
           const position = new kakao.LatLng(coords.latitude, coords.longitude);
           myLocationRef.current?.setMap(null);
           const dot = document.createElement("div");
-          dot.className = "h-4 w-4 rounded-full border-[3px] border-white bg-blue-500 shadow-[0_0_0_6px_rgba(59,130,246,0.25)]";
+          // 테두리 없는 파란 원 + 옅은 후광. 다크 모드 전역 규칙(.border-white 등)이 걸리지 않게 클래스 대신 직접 지정
+          dot.style.cssText =
+            "width:16px;height:16px;border:0;outline:0;filter:none;border-radius:9999px;background:#3b82f6;box-shadow:0 0 0 6px rgba(59,130,246,0.25);";
           myLocationRef.current = new kakao.CustomOverlay({ position, content: dot, yAnchor: 0.5, zIndex: 5 });
           myLocationRef.current.setMap(map);
           map.setLevel(DEFAULT_LEVEL);
@@ -910,7 +912,7 @@ export default function MapView() {
 
   return (
     <div className="relative h-[calc(100dvh-var(--nav-space))] w-full overflow-hidden">
-      <div ref={containerRef} className="h-full w-full bg-gray-100" />
+      <div ref={containerRef} className="kakao-map h-full w-full bg-gray-100" />
 
       {mapError && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-50 px-8 text-center text-sm text-gray-500">

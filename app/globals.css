@@ -22,6 +22,16 @@
   --border-subtle: #ececee;
   --brand-accent: #ff6900;
   --btn-primary: #cc4400;
+  /* 입맛 분석 (components/mypage/Taste* · RatingChart) */
+  --taste-tint: #fff8f5;
+  --taste-tint-soft: #fffaf8;
+  --taste-card: #ffeee1;
+  --taste-line: #ededed;
+  --taste-empty: #ededed;
+  --taste-bar: #ffdcc8;
+  --taste-track: #ffb37a;
+  --taste-track-mid: #ffd3b0;
+  --taste-strong: #b8480a;
   --background: var(--bg-surface);
   --foreground: var(--text-primary);
   /* 화면 아래 떠 있는 알약 탭바가 차지하는 높이 (탭바 4rem + 아래 띄움 0.75rem + 여유 0.5rem + 홈 바) */
@@ -34,6 +44,15 @@
   --text-primary: #eceef1;
   --text-secondary: #a3aab4;
   --border-subtle: #2c3036;
+  --taste-tint: #1f1b19;
+  --taste-tint-soft: #1b1a1b;
+  --taste-card: #2a1b10;
+  --taste-line: var(--border-subtle);
+  --taste-empty: #3b4048;
+  --taste-bar: #6e4327;
+  --taste-track: #a3581f;
+  --taste-track-mid: #5c3a22;
+  --taste-strong: #fb9a52;
 
   /*
    * 다크에서 기존 화면을 한 번에 맞추는 팔레트 보정 (클래스를 하나하나 바꾸지 않고).
@@ -130,10 +149,10 @@
   :where(.dark) :is(.bg-gray-900, .bg-gray-800, .bg-neutral-900, .bg-stone-900, .bg-gray-950) {
     background-color: #2f343b;
   }
-  :where(.dark) :is(.bg-gray-900\/90, .bg-gray-900\/80) {
+  :where(.dark) :is(.bg-gray-900\/90, .bg-gray-900\/85, .bg-gray-900\/80) {
     background-color: color-mix(in srgb, #2f343b 92%, transparent);
   }
-  :where(.dark) :is(.bg-gray-900, .bg-gray-800, .bg-neutral-900, .bg-stone-900, .bg-gray-950, .bg-gray-900\/90, .bg-gray-900\/80) {
+  :where(.dark) :is(.bg-gray-900, .bg-gray-800, .bg-neutral-900, .bg-stone-900, .bg-gray-950, .bg-gray-900\/90, .bg-gray-900\/85, .bg-gray-900\/80) {
     --color-gray-200: #dfe2e6;
     --color-gray-300: #c6cbd1;
     --color-gray-400: #a9b0b9;
@@ -203,6 +222,38 @@ html.dark {
 body {
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+/*
+ * 다크 모드 카카오맵: 지도 그림(타일 이미지)만 어둡게 바꾼다. 웹용 카카오맵에는 다크 스타일 옵션이 없다.
+ * 핀 · 라벨 · 내 위치 원은 타일과 다른 층이라 필터가 걸리지 않아 원래 색 그대로 (역보정 불필요).
+ * 색 반전 후 색상을 180도 되돌려 공원 = 초록 · 물 = 파랑 계열을 유지한다.
+ */
+.dark .kakao-map {
+  /* 타일을 받기 전 바탕: 카카오가 style 로 넣는 밝은 격자 그림을 덮는다 */
+  background: #1b1e23 !important;
+}
+.dark .kakao-map img[src*="/tile/"] {
+  filter: invert(0.9) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.7);
+}
+/* 왼쪽 아래 축척 · 카카오 로고: 어두운 지도 위에서도 보이게 */
+.dark .kakao-map > div:nth-child(2) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* 입맛 분석 배경: 화면 바탕에서 시작해 옅은 피치빛이 스쳤다 사라진다 */
+.taste-wash {
+  background-image: linear-gradient(180deg, var(--bg-surface) 0, var(--taste-tint) 160px, var(--taste-tint-soft) 60%, var(--bg-surface) 100%);
+}
+/* 입맛 분석 잠금 막: 흐린 미리보기 위에서 글자가 또렷하게 */
+.taste-veil {
+  background-image: linear-gradient(
+    180deg,
+    var(--bg-surface) 0%,
+    color-mix(in srgb, var(--taste-tint-soft) 74%, transparent) 14%,
+    color-mix(in srgb, var(--bg-surface) 82%, transparent) 78%,
+    var(--bg-surface) 100%
+  );
 }
 
 /* 바텀시트가 아래에서 올라오는 애니메이션 (animate-[sheet-up_0.22s_ease-out]) */

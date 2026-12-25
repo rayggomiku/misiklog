@@ -60,7 +60,7 @@ export default function TasteTab({
 
   if (reviews.length === 0) {
     return (
-      <div className="-mx-5 -mt-4 bg-[linear-gradient(180deg,#FFFFFF_0px,#FFF8F5_160px,#FFFAF8_60%,#FFFFFF_100%)] px-6 py-16">
+      <div className="-mx-5 -mt-4 taste-wash px-6 py-16">
         <p className="text-[20px] font-bold tracking-tight text-neutral-900">아직 분석할 기록이 없어요</p>
         <p className="mt-2 text-[14px] leading-relaxed text-neutral-600">
           {isMine ? "기록을 남기면 나만의 입맛 분석이 채워져요" : "기록이 쌓이면 미식 MBTI와 별점 분포가 채워져요"}
@@ -76,7 +76,7 @@ export default function TasteTab({
   return (
     // 박스 없이 화면 폭 그대로: 흰 바탕에서 시작해 아주 연한 피치빛이 스쳤다 사라지는 MBTI → 별점 분포 → 리포트
     <div className="-mx-5 -mt-4">
-      <section className="bg-[linear-gradient(180deg,#FFFFFF_0px,#FFF8F5_160px,#FFFAF8_60%,#FFFFFF_100%)] px-6 pb-10 pt-8">
+      <section className="taste-wash px-6 pb-10 pt-8">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-neutral-600">{mbtiLabel}</h2>
           {/* 맨 아래까지 내리지 않아도 리포트를 여는 옅은 바로가기 (내 것만) */}
@@ -133,7 +133,7 @@ export default function TasteTab({
           <button
             type="button"
             onClick={() => setDetailOpen(true)}
-            className="flex min-h-[80px] w-full items-center gap-4 rounded-2xl bg-[#FFEEE1] px-5 py-4 text-left text-neutral-900 transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-[0.98]"
+            className="flex min-h-[80px] w-full items-center gap-4 rounded-2xl bg-[var(--taste-card)] px-5 py-4 text-left text-neutral-900 transition-transform duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none active:scale-[0.98]"
           >
             <span className="min-w-0 flex-1">
               <span className="block text-[18px] font-bold tracking-tight">내 분석 더보기</span>
@@ -164,7 +164,7 @@ function AxisRow({ axis }: { axis: MbtiAxis }) {
   const at = Math.min(100, Math.max(0, 100 - axis.leftScore));
   const label = (side: "left" | "right") =>
     side === win ? (
-      <span className="text-[16px] font-bold text-[#B8480A]">
+      <span className="text-[16px] font-bold text-[var(--taste-strong)]">
         {axis[side].name} <span className="tabular-nums">{percent}%</span>
       </span>
     ) : (
@@ -179,7 +179,7 @@ function AxisRow({ axis }: { axis: MbtiAxis }) {
       </div>
       {/* 마커가 양 끝에서 잘리지 않게 트랙 안쪽 11px 범위에서만 움직인다 */}
       <div
-        className="relative mt-2.5 h-2.5 rounded-full bg-[linear-gradient(90deg,#FFB37A_0%,#FFD3B0_50%,#FFB37A_100%)] px-[11px]"
+        className="relative mt-2.5 h-2.5 rounded-full bg-[linear-gradient(90deg,var(--taste-track)_0%,var(--taste-track-mid)_50%,var(--taste-track)_100%)] px-[11px]"
         aria-hidden
       >
         <div className="relative h-full">

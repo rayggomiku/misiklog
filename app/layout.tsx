@@ -49,11 +49,8 @@ export const viewport: Viewport = {
   // 안드로이드 상단 상태바 · 하단 시스템 바 · 작업 전환 화면 색.
   // 오렌지로 두면 갤럭시(Chrome·삼성 인터넷·홈 화면 앱)에서 상·하단 바가 주황색으로 칠해지므로 앱 배경과 같은 흰색
   // (iPhone 은 이 값을 상태바에 쓰지 않음 — appleWebApp.statusBarStyle 'default' = 흰 바탕)
-  // 기본은 기기 설정 기준 (라이트 흰색 · 다크 앱 바탕색). 앱에서 테마를 직접 고르면 ThemeScript · lib/theme.ts 가 이 값을 바꾼다
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: THEME_COLORS.light },
-    { media: "(prefers-color-scheme: dark)", color: THEME_COLORS.dark },
-  ],
+  // 기본은 라이트(흰색). 저장된 테마가 다크면 ThemeScript · lib/theme.ts 가 이 값을 바꾼다
+  themeColor: THEME_COLORS.light,
   // 라이트 · 다크 둘 다 지원 — 실제 값은 <html style="color-scheme"> 로 테마에 맞춰 정한다
   colorScheme: "light dark",
   // 하단 탭바가 쓰는 env(safe-area-inset-bottom) 이 iPhone 홈 바 영역에서 실제 값을 갖도록

@@ -68,13 +68,13 @@ export default function RatingChart({ ratings, children }: { ratings: number[]; 
                   {counts[i] > 0 ? (
                     <span
                       className={`w-full max-w-[24px] rounded-lg ${
-                        top ? "bg-[linear-gradient(180deg,#FF9A57_0%,#FF7A1A_100%)]" : "bg-[#FFDCC8]"
+                        top ? "bg-[linear-gradient(180deg,#FF9A57_0%,#FF7A1A_100%)]" : "bg-[var(--taste-bar)]"
                       }`}
                       style={{ height: barHeight(counts[i]) }}
                     />
                   ) : (
                     // 준 적 없는 별점: 바닥에 얇은 회색 자리만
-                    <span className="h-1 w-full max-w-[24px] rounded-full bg-neutral-100" />
+                    <span className="h-1 w-full max-w-[24px] rounded-full bg-neutral-100 dark:bg-[var(--taste-empty)]" />
                   )}
                 </div>
                 <span className={`mt-2.5 text-[12px] leading-none tabular-nums ${top ? "font-bold text-neutral-900" : "text-neutral-500"}`}>

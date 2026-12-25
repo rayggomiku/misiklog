@@ -1,5 +1,6 @@
 /**
- * 화면 테마: 시스템(기본) · 라이트 · 다크.
+ * 화면 테마: 라이트(기본) · 다크 · 시스템.
+ *  - 저장된 값이 없으면(첫 진입) 기기 설정과 상관없이 라이트
  *  - 고른 값은 이 기기(localStorage)에만 저장. 'system' 이면 기기 설정(prefers-color-scheme)을 따라간다
  *  - 실제 적용 = <html> 에 class="dark" + data-theme="light|dark" + color-scheme, 그리고 <meta name="theme-color">
  *  - 첫 화면 깜빡임 방지: components/ThemeScript.tsx 가 같은 규칙을 <head> 에서 그리기 전에 먼저 적용한다
@@ -9,6 +10,8 @@ export type ThemePref = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "spoonmark:theme";
+/** 저장된 값이 없을 때의 기본 테마 */
+export const DEFAULT_THEME_PREF: ThemePref = "light";
 /** 상태바 · 시스템 바 색 (globals.css 의 --bg-surface 와 같은 값) */
 export const THEME_COLORS: Record<ResolvedTheme, string> = { light: "#ffffff", dark: "#16181c" };
 
@@ -17,9 +20,9 @@ const isPref = (v: unknown): v is ThemePref => v === "system" || v === "light" |
 export function readThemePref(): ThemePref {
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY);
-    return isPref(v) ? v : "system";
+    return isPref(v) ? v : DEFAULT_THEME_PREF;
   } catch {
-    return "system";
+    return DEFAULT_THEME_PREF;
   }
 }
 
@@ -47,8 +50,8 @@ const listeners = new Set<() => void>();
 
 export function setThemePref(pref: ThemePref) {
   try {
-    if (pref === "system") localStorage.removeItem(THEME_STORAGE_KEY);
-    else localStorage.setItem(THEME_STORAGE_KEY, pref);
+    // 기본값이 라이트이므로 '시스템'도 고른 값 그대로 저장해야 다음에 유지된다
+    localStorage.setItem(THEME_STORAGE_KEY, pref);
   } catch {
     // 저장할 수 없는 환경(사생활 보호 모드 등) → 이번 방문에만 적용
   }

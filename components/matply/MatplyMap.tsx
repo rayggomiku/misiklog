@@ -47,5 +47,5 @@ export default function MatplyMap({ places, onSelect }: { places: MatplyPlace[];
   }, [places]);
 
   if (failed) return <p className="rounded-2xl bg-gray-50 py-8 break-keep text-center text-sm text-gray-500">지도를 불러오지 못했어요. 아래 길찾기는 그대로 쓸 수 있어요.</p>;
-  return <div ref={box} className="relative isolate h-64 w-full overflow-hidden rounded-2xl bg-gray-100" />;
+  return <div ref={box} className="kakao-map relative isolate h-64 w-full overflow-hidden rounded-2xl bg-gray-100" />;
 }
