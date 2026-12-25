@@ -14,13 +14,10 @@ const stddev = (xs: number[]) => {
   return Math.sqrt(mean(xs.map((x) => (x - m) ** 2)));
 };
 
-/** 내가 직접 한 제보 (메뉴 등록 · 메뉴판 사진) — 모르면 0 */
-export type Contributions = { menus: number; menuPhotos: number };
-
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
 /** [입맛 분석] 전체 계산 (메인 요약 + 내 분석 더보기 공용) */
-export function analyzeTaste(reviews: MyReview[], contrib: Contributions = { menus: 0, menuPhotos: 0 }) {
+export function analyzeTaste(reviews: MyReview[]) {
   const total = reviews.length;
   const ratings = reviews.map((r) => Number(r.rating));
   const average = total ? mean(ratings) : null;
@@ -36,7 +33,6 @@ export function analyzeTaste(reviews: MyReview[], contrib: Contributions = { men
   const monthCounts = new Map<string, number>();
   let photoReviews = 0;
   let photoTotal = 0;
-  let longReviews = 0;
   let commentChars = 0;
   let commentCount = 0;
   let menuPicks = 0;
@@ -69,7 +65,6 @@ export function analyzeTaste(reviews: MyReview[], contrib: Contributions = { men
     if (text) {
       commentCount++;
       commentChars += text.length;
-      if (text.replace(/\s/g, "").length >= 30) longReviews++;
     }
     // 요일 · 달: 날짜를 아는 기록만 (월까지만 · 날짜 미지정은 요일 제외)
     const precision = r.visited_precision as string;
@@ -127,11 +122,9 @@ export function analyzeTaste(reviews: MyReview[], contrib: Contributions = { men
     menus: [...menuCounts.values()].sort((x, y) => y.count - x.count),
     photoReviews,
     photoTotal,
-    longReviews,
     commentCount,
     averageCommentLength: commentCount ? Math.round(commentChars / commentCount) : 0,
     menuPicks,
-    contrib,
     topWeekday: topWeekday ? { label: `${WEEKDAYS[topWeekday[0]]}요일`, count: topWeekday[1] } : null,
     topMonth: topMonth ? { label: `${Number(topMonth[0])}월`, count: topMonth[1] } : null,
   };
@@ -176,13 +169,13 @@ const MBTI_TYPES: Record<string, { name: string; line: string }> = {
 const WARM_AVERAGE = 3.5; // 평균 별점 이 이상이면 후한 편
 const WIDE_SPREAD = 0.8; // 별점 표준편차 이 이상이면 폭이 넓은 편
 const LOYAL_REVISIT = 35; // 재방문 비율(%) 이 이상이면 단골
-const RICH_RECORD = 0.6; // 리뷰 1개당 기록 점수 이 이상이면 정성 기록
+const RICH_RECORD = 0.4; // 리뷰 1개당 (사진 리뷰 + 추천 메뉴) 수가 이 이상이면 정성 기록
 
 /** 0~100 으로 자르기 (반올림하지 않음 — 기준값 바로 아래가 50 으로 반올림돼 반대 글자가 나오지 않게) */
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 
 /**
- * 내 미식 MBTI: 평가 성향(평균 · 편차) + 발길(재방문 · 다양성) + 기록 스타일(사진 · 글 · 추천 메뉴 · 메뉴/메뉴판 제보) 4축.
+ * 내 미식 MBTI: 평가 성향(평균 · 편차) + 발길(재방문 · 다양성) + 기록 스타일(사진 리뷰 · 추천 메뉴) 4축.
  * 각 축의 leftScore 는 기준값을 50 으로 둔 위치 (막대 표시용).
  */
 export function tasteMbti(a: TasteAnalysis) {
@@ -194,13 +187,10 @@ export function tasteMbti(a: TasteAnalysis) {
   // 3) 발길: 재방문 비율 (기준 35%) — 카테고리 다양성(5종 이상)이면 탐험 쪽으로 조금 기운다
   const diversity = a.categories.length;
   const explore = clamp(50 + (LOYAL_REVISIT - a.revisitRate) * 1.4 + (diversity >= 5 ? 8 : diversity <= 2 ? -8 : 0));
-  // 4) 기록 스타일: 리뷰당 (사진 리뷰 + 30자 이상 글 + 추천 메뉴) + 메뉴 등록 · 메뉴판 사진 제보(가중 2)
-  const richness =
-    a.total > 0
-      ? (a.photoReviews + a.longReviews + Math.min(a.menuPicks, a.total) + (a.contrib.menus + a.contrib.menuPhotos * 2) * 0.5) /
-        a.total
-      : 0;
-  const rich = clamp(50 + (richness - RICH_RECORD) * 60);
+  // 4) 기록 스타일: 리뷰당 (사진 리뷰 수 + 추천 메뉴 수) 두 가지만 (둘 다 누적 개수). 기록이 없으면 0
+  //    (0 → 14, 0.4 → 50, 약 0.96 이상 → 100)
+  const richness = a.total > 0 ? (a.photoReviews + a.menuPicks) / a.total : 0;
+  const rich = clamp(50 + (richness - RICH_RECORD) * 90);
 
   const axes: MbtiAxis[] = [
     {
@@ -233,9 +223,7 @@ export function tasteMbti(a: TasteAnalysis) {
       left: { letter: "R", name: "정성 기록" },
       right: { letter: "Q", name: "간결 별점" },
       leftScore: rich,
-      detail: `사진 리뷰 ${a.photoReviews} · 추천 메뉴 ${a.menuPicks} · 메뉴 제보 ${
-        a.contrib.menus + a.contrib.menuPhotos
-      }`,
+      detail: `사진 리뷰 ${a.photoReviews}개 · 추천 메뉴 ${a.menuPicks}개`,
     },
   ];
   const code = axes.map((x) => (x.leftScore >= 50 ? x.left.letter : x.right.letter)).join("");

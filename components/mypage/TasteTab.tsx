@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { ratingTitle } from "@/lib/ratingTitles";
-import { isMissingSchema } from "@/lib/placeMenus";
-import { analyzeTaste, tasteMbti, type Contributions, type MbtiAxis } from "@/lib/tasteAnalysis";
+import { analyzeTaste, tasteMbti, type MbtiAxis } from "@/lib/tasteAnalysis";
 import RatingChart from "@/components/mypage/RatingChart";
 import TasteDetail from "@/components/mypage/TasteDetail";
 import { TASTE_UNLOCK_COUNT } from "@/components/mypage/TasteLock";
@@ -27,35 +26,29 @@ export default function TasteTab({
   reviews: MyReview[];
   isMine?: boolean;
 }) {
-  const [contrib, setContrib] = useState<Contributions>({ menus: 0, menuPhotos: 0 });
   const [nickname, setNickname] = useState<string>("");
   const [detailOpen, setDetailOpen] = useState(false);
 
-  // 메뉴 등록 · 메뉴판 사진 제보 수 (MBTI 기록 스타일 · 리포트용, 테이블이 없으면 0) + 리포트 제목용 닉네임
+  // MBTI · 리포트 제목용 닉네임
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
-    const count = async (table: "place_menus" | "place_menu_photos", column: string) => {
-      const { count: n, error } = await supabase.from(table).select("id", { count: "exact", head: true }).eq(column, userId);
-      if (error && !isMissingSchema(error)) console.error(`[TasteTab] ${table} 수 조회 실패`, error);
-      return n ?? 0;
-    };
-    Promise.all([
-      count("place_menus", "created_by"),
-      count("place_menu_photos", "user_id"),
-      supabase.from("users").select("nickname").eq("id", userId).maybeSingle<{ nickname: string | null }>(),
-    ]).then(([menus, menuPhotos, userRes]) => {
-      if (cancelled) return;
-      setContrib({ menus, menuPhotos });
-      if (userRes.error) console.error("[TasteTab] 닉네임 조회 실패", userRes.error);
-      setNickname(userRes.data?.nickname ?? "");
-    });
+    supabase
+      .from("users")
+      .select("nickname")
+      .eq("id", userId)
+      .maybeSingle<{ nickname: string | null }>()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) console.error("[TasteTab] 닉네임 조회 실패", error);
+        setNickname(data?.nickname ?? "");
+      });
     return () => {
       cancelled = true;
     };
   }, [userId]);
 
-  const a = useMemo(() => analyzeTaste(reviews, contrib), [reviews, contrib]);
+  const a = useMemo(() => analyzeTaste(reviews), [reviews]);
   const mbti = useMemo(() => tasteMbti(a), [a]);
 
   if (reviews.length === 0) {
@@ -112,7 +105,7 @@ export default function TasteTab({
                 <AxisRow key={axis.key} axis={axis} />
               ))}
             </ul>
-            <p className="mt-8 text-[12px] leading-relaxed text-neutral-500">평가 성향 · 방문 활동 · 사진/메뉴 제보를 함께 보고 정해져요</p>
+            <p className="mt-8 text-[12px] leading-relaxed text-neutral-500">평가 성향 · 방문 활동 · 사진 리뷰와 추천 메뉴를 함께 보고 정해져요</p>
           </>
         )}
       </section>
